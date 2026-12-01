@@ -509,7 +509,7 @@ class BillingController
     {
         $billable = $this->resolveBillable($request);
 
-        return response()->json(app(ReportsUsage::class)->forBillable($billable));
+        return response()->json(JsonObject::map(app(ReportsUsage::class)->forBillable($billable)));
     }
 
     /**
