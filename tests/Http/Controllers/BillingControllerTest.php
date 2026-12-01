@@ -510,6 +510,31 @@ class BillingControllerTest extends TestCase
     }
 
     /**
+     * A consumer that binds the contract but meters nothing still answers a JSON
+     * object, because the client decodes the body as a map and refuses a list.
+     *
+     * Asserted on the raw body: `assertJson` decodes to an array and cannot tell
+     * `[]` from `{}`.
+     */
+    public function test_the_usage_endpoint_answers_an_empty_object_when_nothing_is_metered(): void
+    {
+        $this->app->bind(ReportsUsage::class, fn (): ReportsUsage => new class implements ReportsUsage
+        {
+            public function forBillable(Model $billable): array
+            {
+                return [];
+            }
+        });
+        $this->bootBillingRoutes('user');
+
+        $user = $this->createUser('usage-empty@example.test');
+
+        $response = $this->ask($user, '/billing/usage')->assertOk();
+
+        $this->assertSame('{}', $response->getContent());
+    }
+
+    /**
      * A caller pointed at a billable that is not theirs is answered 404.
      *
      * `current_team_id` survives the membership it points at being removed, so
