@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **A host can choose the support desk's language per conversation.** A host that binds the new optional `ResolvesSupportLocale` has `SupportHandoff::locale()` ask it first, so the AI turn, its article cards, the handoff line and the proposal lines can follow the language the customer writes in rather than the account's `locale`. An answer that is null or not one of `magic-starter.supported_locales` is ignored, and a resolver that throws is reported and ignored too, so it never blocks a reply or a handoff; unbound, the desk writes in the opener's `locale`, else `app.locale`, as before. (`src/Contracts/ResolvesSupportLocale.php`, `src/Support/SupportAi/SupportHandoff.php`, `doc/basics/support.md`)
+
 ## [1.0.7] - 2026-12-02
 
 ### Fixed

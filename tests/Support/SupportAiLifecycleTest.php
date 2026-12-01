@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Contracts\AssistsSupportStaff;
 use AnilcanCakir\MagicStarter\Contracts\OpensSupportConversations;
 use AnilcanCakir\MagicStarter\Contracts\PostsCustomerSupportMessages;
 use AnilcanCakir\MagicStarter\Contracts\RepliesToSupport;
+use AnilcanCakir\MagicStarter\Contracts\ResolvesSupportLocale;
 use AnilcanCakir\MagicStarter\Contracts\RespondsToSupport;
 use AnilcanCakir\MagicStarter\Enums\SupportAiPool;
 use AnilcanCakir\MagicStarter\Enums\SupportConversationStatus;
@@ -37,6 +38,7 @@ use Closure;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -49,6 +51,7 @@ use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\SanctumServiceProvider;
 use Mockery;
 use RuntimeException;
+use Throwable;
 
 /**
  * The AI desk's lifecycle: which conversations go pending, what the responder
@@ -869,8 +872,121 @@ class SupportAiLifecycleTest extends TestCase
     }
 
     // -----------------------------------------------------------------
+    // The desk's language
+    // -----------------------------------------------------------------
+
+    public function test_with_no_locale_resolver_bound_the_desk_writes_in_the_openers_locale(): void
+    {
+        $customer = $this->customer();
+        $customer->update(['locale' => 'tr']);
+
+        $this->assertSame('tr', app(SupportHandoff::class)->locale($this->open($customer)));
+    }
+
+    public function test_a_bound_locale_resolver_naming_a_supported_locale_wins_over_the_openers_locale(): void
+    {
+        $customer = $this->customer();
+        $customer->update(['locale' => 'en']);
+        $this->bindLocaleResolver('tr');
+
+        $this->assertSame('tr', app(SupportHandoff::class)->locale($this->open($customer)));
+    }
+
+    public function test_a_locale_resolver_answering_null_keeps_the_openers_locale(): void
+    {
+        $customer = $this->customer();
+        $customer->update(['locale' => 'tr']);
+        $this->bindLocaleResolver(null);
+
+        $this->assertSame('tr', app(SupportHandoff::class)->locale($this->open($customer)));
+    }
+
+    public function test_a_locale_resolver_answer_outside_the_supported_locales_is_ignored(): void
+    {
+        $customer = $this->customer();
+        $customer->update(['locale' => 'tr']);
+        $conversation = $this->open($customer);
+
+        foreach ([
+            'de',
+            '',
+            'TR',
+        ] as $answer) {
+            $this->bindLocaleResolver($answer);
+
+            $this->assertSame('tr', app(SupportHandoff::class)->locale($conversation), "Answer '{$answer}'.");
+        }
+    }
+
+    public function test_the_handoff_line_is_written_in_the_resolved_locale(): void
+    {
+        $this->bindResponder();
+        $customer = $this->customer();
+        $customer->update(['locale' => 'en']);
+        $this->bindLocaleResolver('tr');
+        $conversation = $this->open($customer);
+
+        $this->assertTrue(app(SupportHandoff::class)->handoff($conversation, SupportHandoffReason::HUMAN_REQUESTED));
+
+        $this->assertSame(
+            Lang::get('magic-starter::support.ai.handoff', [], 'tr'),
+            $this->handoffLines()->sole()->body,
+        );
+        $this->assertNotSame(
+            Lang::get('magic-starter::support.ai.handoff', [], 'en'),
+            $this->handoffLines()->sole()->body,
+        );
+    }
+
+    public function test_a_throwing_locale_resolver_is_reported_and_never_blocks_the_handoff(): void
+    {
+        $reported = [];
+        $this->app->make(ExceptionHandler::class)->reportable(function (Throwable $exception) use (&$reported): bool {
+            $reported[] = $exception->getMessage();
+
+            return false;
+        });
+
+        $this->bindResponder();
+        $customer = $this->customer();
+        $customer->update(['locale' => 'de']);
+        $this->app->instance(ResolvesSupportLocale::class, new class implements ResolvesSupportLocale
+        {
+            public function locale(SupportConversation $conversation): ?string
+            {
+                throw new RuntimeException('language detector timed out');
+            }
+        });
+        $conversation = $this->open($customer);
+
+        $this->assertSame('de', app(SupportHandoff::class)->locale($conversation));
+        $this->assertTrue(app(SupportHandoff::class)->handoff($conversation, SupportHandoffReason::HUMAN_REQUESTED));
+        $this->assertSame(
+            Lang::get('magic-starter::support.ai.handoff', [], 'de'),
+            $this->handoffLines()->sole()->body,
+        );
+        $this->assertContains('language detector timed out', $reported);
+    }
+
+    // -----------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------
+
+    /**
+     * Bind a locale resolver that answers `$locale` for every conversation.
+     */
+    private function bindLocaleResolver(?string $locale): void
+    {
+        $this->app->instance(ResolvesSupportLocale::class, new class($locale) implements ResolvesSupportLocale
+        {
+            public function __construct(private readonly ?string $answer) {}
+
+            public function locale(SupportConversation $conversation): ?string
+            {
+                return $this->answer;
+            }
+        });
+    }
 
     /**
      * Bind a responder that records each turn and answers through `$respond`, or with a fixed safe answer.
