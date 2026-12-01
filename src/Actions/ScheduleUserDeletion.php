@@ -236,10 +236,12 @@ class ScheduleUserDeletion implements SchedulesUserDeletion
     /**
      * The rail billing each of these teams, keyed by team id.
      *
-     * A store is named from `plan_provider`, which is what the store guard read
-     * to refuse. Anything else that refused did so on Cashier's own rows, so it
-     * is Stripe whatever the provenance column says: that column is written by
-     * the webhook and can lag or be absent on a team Cashier is already billing.
+     * A store is named from `plan_provider` when the store guard is what
+     * refused ({@see SubscriptionGuardedDeleteTeam::storeBlocksDeletion()}), so
+     * a cancelled store subscription is never named. Anything else that refused
+     * did so on Cashier's own rows, so it is Stripe whatever the provenance
+     * column says: that column is written by the webhook and can lag or be
+     * absent on a team Cashier is already billing.
      *
      * @param  Collection<int, Model>  $teams
      * @return array<string, BillingProvider>
@@ -249,7 +251,7 @@ class ScheduleUserDeletion implements SchedulesUserDeletion
         $providers = [];
 
         foreach ($teams as $team) {
-            $providers[(string) $team->getKey()] = SubscriptionGuardedDeleteTeam::storeIsBilling($team)
+            $providers[(string) $team->getKey()] = SubscriptionGuardedDeleteTeam::storeBlocksDeletion($team)
                 ? BillingProvider::fromWire($this->stringAttribute($team, 'plan_provider'))
                 : BillingProvider::STRIPE;
         }

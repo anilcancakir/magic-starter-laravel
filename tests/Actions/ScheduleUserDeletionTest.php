@@ -378,6 +378,37 @@ class ScheduleUserDeletionTest extends TestCase
     }
 
     /**
+     * A team whose store subscription is cancelled but whose card subscription
+     * is still valid refuses on the card rail, so the refusal names Stripe: the
+     * store no longer holds it back, and "cancel it in the store" would send the
+     * owner to a subscription they already cancelled.
+     */
+    public function test_a_cancelled_store_team_refused_on_its_card_names_stripe(): void
+    {
+        MagicStarter::useTeamModel(ScheduleUserDeletionTestBillableTeam::class);
+
+        $user = $this->createUser('both-rails@example.test');
+        $team = $this->createBillableTeam($user, 'Both');
+        $team->forceFill([
+            'plan' => 'pro',
+            'plan_status' => 'active',
+            'plan_provider' => 'app_store',
+            'plan_renews' => false,
+        ])->save();
+        $team->subscriptions()->create([
+            'type' => 'default',
+            'stripe_id' => 'sub_' . bin2hex(random_bytes(6)),
+            'stripe_status' => 'active',
+            'stripe_price' => 'price_pro',
+            'quantity' => 1,
+        ]);
+
+        $body = $this->refusalBody(fn () => $this->app->make(SchedulesUserDeletion::class)->schedule($user));
+
+        $this->assertSame([(string) $team->getKey() => 'stripe'], $body['team_providers']);
+    }
+
+    /**
      * Under user billing the money is on the user's own row: a valid Cashier
      * subscription refuses DELETE /user with the user-level code, and the
      * account keeps its tokens and its schedule stays empty.

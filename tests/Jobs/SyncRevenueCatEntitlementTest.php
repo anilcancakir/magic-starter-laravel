@@ -21,12 +21,15 @@ use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Carbon\CarbonImmutable;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Queue\Jobs\FakeJob;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -207,6 +210,49 @@ class SyncRevenueCatEntitlementTest extends TestCase
         $this->assertSame(PlanStatus::ACTIVE->value, $billable->getAttribute('plan_status'));
         $this->assertFalse((bool) $billable->getAttribute('plan_renews'));
         $this->assertSame(self::MANAGE_URL, $billable->getAttribute('plan_manage_url'));
+    }
+
+    /**
+     * A trashed billable still receives its entitlement writes.
+     *
+     * A cancelled store subscription no longer holds a deletion back, so a
+     * soft-deleting billable can be trashed while its paid period runs. If the
+     * owner then turns auto-renew back on, the `UNCANCELLATION` has to land on
+     * the trashed row, or `plan_renews` stays false and the purge force-deletes
+     * a subject the store is charging again.
+     */
+    public function test_a_trashed_billable_still_receives_its_entitlement(): void
+    {
+        Schema::table('users', fn (Blueprint $table) => $table->softDeletes());
+        MagicStarter::useUserModel(TrashableUser::class);
+
+        try {
+            $billable = TrashableUser::query()->create([
+                'name' => 'Payer',
+                'email' => 'trashed-' . Str::random(8) . '@example.test',
+                'password' => 'secret',
+                'plan_source_event_at' => $this->grantedAt(),
+                'plan' => 'business',
+                'plan_status' => PlanStatus::ACTIVE->value,
+                'plan_provider' => BillingProvider::APP_STORE->value,
+                'plan_renews' => false,
+            ]);
+            $billable->delete();
+
+            $this->fakeAuthoritativeReads([
+                (string) $billable->getKey() => $this->subscriber([
+                    self::APP_STORE_BUSINESS => $this->subscription([]),
+                ]),
+            ]);
+
+            $this->sync($this->event('UNCANCELLATION', $billable));
+
+            $trashed = TrashableUser::withTrashed()->findOrFail($billable->getKey());
+            $this->assertTrue($trashed->trashed());
+            $this->assertTrue((bool) $trashed->getAttribute('plan_renews'), 'The uncancellation was dropped.');
+        } finally {
+            MagicStarter::useUserModel(ConcreteUser::class);
+        }
     }
 
     /**
@@ -2058,6 +2104,16 @@ class SyncRevenueCatEntitlementTest extends TestCase
 
         $migration->up();
     }
+}
+
+/**
+ * A billable that soft-deletes, as the published team stub does.
+ */
+class TrashableUser extends ConcreteUser
+{
+    use SoftDeletes;
+
+    protected $table = 'users';
 }
 
 /**

@@ -253,6 +253,23 @@ class SubscriptionGuardedDeleteTeamTest extends TestCase
      * and a row whose rail never reported the flag (null) both stay inside
      * it, because either one may still be charged next period.
      */
+    public function test_a_cancelled_store_subscription_in_dunning_still_refuses(): void
+    {
+        foreach (['past_due', 'grace'] as $status) {
+            $team = $this->makeTeam([
+                'plan' => 'pro',
+                'plan_status' => $status,
+                'plan_provider' => 'app_store',
+                'plan_renews' => false,
+            ]);
+
+            $this->assertTrue(
+                SubscriptionGuardedDeleteTeam::storeBlocksDeletion($team),
+                sprintf('A [%s] store subscription may still be retrying a charge.', $status),
+            );
+        }
+    }
+
     public function test_a_renewing_or_unreported_store_subscription_still_refuses(): void
     {
         foreach ([true, null] as $renews) {

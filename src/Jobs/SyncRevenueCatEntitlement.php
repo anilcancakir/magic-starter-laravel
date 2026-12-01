@@ -17,12 +17,14 @@ use AnilcanCakir\MagicStarter\Support\BillingLog;
 use AnilcanCakir\MagicStarter\Support\EntitlementWrite;
 use AnilcanCakir\MagicStarter\Support\ReadsBillableAttributes;
 use AnilcanCakir\MagicStarter\Support\RevenueCatClient;
+use AnilcanCakir\MagicStarter\Support\SoftDeletingTeams;
 use AnilcanCakir\MagicStarter\Support\TeamKey;
 use Carbon\CarbonImmutable;
 use Carbon\Exceptions\InvalidFormatException;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Foundation\Queue\Queueable as FoundationQueueable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
@@ -405,7 +407,16 @@ class SyncRevenueCatEntitlement implements ShouldQueue
         /** @var class-string<Model> $model */
         $model = MagicStarter::billableModel();
 
-        $billable = $model::query()->find($appUserId);
+        // A trashed billable is hidden, not gone: a cancelled store subscription
+        // lets it be trashed mid-period, and an uncancellation must still reach
+        // it, or the purge would force-delete a subject the store charges again.
+        $query = $model::query();
+
+        if (SoftDeletingTeams::usedBy($model)) {
+            $query->withoutGlobalScope(SoftDeletingScope::class);
+        }
+
+        $billable = $query->find($appUserId);
 
         if (! $billable instanceof Model) {
             $this->warn(

@@ -189,13 +189,25 @@ class SubscriptionGuardedDeleteTeam extends DeleteTeam
      * store still counts a cancelled subscription as active until it expires.
      *
      * Only an explicit `false` in `plan_renews` releases the guard: null means
-     * the rail has not said, and that subscription may still renew.
+     * the rail has not said, and that subscription may still renew. A dunning
+     * status (`past_due`, `grace`) keeps the refusal whatever `plan_renews`
+     * says, because the store may still be retrying a charge.
      *
      * @param  Model  $team  Any team-shaped model; see {@see self::storeIsBilling()}.
      */
     public static function storeBlocksDeletion(Model $team): bool
     {
-        return self::storeIsBilling($team)
-            && (new self)->booleanAttribute($team, 'plan_renews') !== false;
+        if (! self::storeIsBilling($team)) {
+            return false;
+        }
+
+        $reader = new self;
+        $status = PlanStatus::fromWire($reader->stringAttribute($team, 'plan_status'));
+
+        if (in_array($status, [PlanStatus::PAST_DUE, PlanStatus::GRACE], true)) {
+            return true;
+        }
+
+        return $reader->booleanAttribute($team, 'plan_renews') !== false;
     }
 }
