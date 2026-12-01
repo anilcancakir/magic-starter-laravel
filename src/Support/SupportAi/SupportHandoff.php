@@ -181,11 +181,18 @@ final class SupportHandoff
     /**
      * The language the desk writes to the opener in: the bound {@see ResolvesSupportLocale}'s answer when it
      * is one of `magic-starter.supported_locales`, else their own locale, else the application's.
+     *
+     * A resolver that throws is reported and read as no answer: the handoff and the turn both run through here,
+     * and a failing language guess must never strand a conversation without a reply or a person.
      */
     public function locale(SupportConversation $conversation): string
     {
         if ($this->container->bound(ResolvesSupportLocale::class)) {
-            $resolved = $this->container->make(ResolvesSupportLocale::class)->locale($conversation);
+            $resolved = rescue(
+                fn (): ?string => $this->container->make(ResolvesSupportLocale::class)->locale($conversation),
+                null,
+                report: true,
+            );
 
             if (is_string($resolved) && in_array($resolved, (array) config('magic-starter.supported_locales'), true)) {
                 return $resolved;

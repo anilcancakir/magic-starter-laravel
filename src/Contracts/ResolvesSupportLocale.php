@@ -15,7 +15,8 @@ use AnilcanCakir\MagicStarter\Models\SupportConversation;
  * {@see \AnilcanCakir\MagicStarter\Support\SupportAi\SupportHandoff::locale()} asks
  * first, so the AI turn, its article cards, the handoff line and the proposal
  * lines all follow the answer. An answer outside `magic-starter.supported_locales`
- * is ignored, as is null.
+ * is ignored, as is null. An exception is reported and read as null, so a
+ * failing resolver never blocks a reply or a handoff.
  */
 interface ResolvesSupportLocale
 {

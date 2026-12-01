@@ -38,6 +38,7 @@ use Closure;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -50,6 +51,7 @@ use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\SanctumServiceProvider;
 use Mockery;
 use RuntimeException;
+use Throwable;
 
 /**
  * The AI desk's lifecycle: which conversations go pending, what the responder
@@ -934,6 +936,36 @@ class SupportAiLifecycleTest extends TestCase
             Lang::get('magic-starter::support.ai.handoff', [], 'en'),
             $this->handoffLines()->sole()->body,
         );
+    }
+
+    public function test_a_throwing_locale_resolver_is_reported_and_never_blocks_the_handoff(): void
+    {
+        $reported = [];
+        $this->app->make(ExceptionHandler::class)->reportable(function (Throwable $exception) use (&$reported): bool {
+            $reported[] = $exception->getMessage();
+
+            return false;
+        });
+
+        $this->bindResponder();
+        $customer = $this->customer();
+        $customer->update(['locale' => 'de']);
+        $this->app->instance(ResolvesSupportLocale::class, new class implements ResolvesSupportLocale
+        {
+            public function locale(SupportConversation $conversation): ?string
+            {
+                throw new RuntimeException('language detector timed out');
+            }
+        });
+        $conversation = $this->open($customer);
+
+        $this->assertSame('de', app(SupportHandoff::class)->locale($conversation));
+        $this->assertTrue(app(SupportHandoff::class)->handoff($conversation, SupportHandoffReason::HUMAN_REQUESTED));
+        $this->assertSame(
+            Lang::get('magic-starter::support.ai.handoff', [], 'de'),
+            $this->handoffLines()->sole()->body,
+        );
+        $this->assertContains('language detector timed out', $reported);
     }
 
     // -----------------------------------------------------------------
