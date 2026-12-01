@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.0.6] - 2026-12-01
+
 ### Added
 
 - **`plan_charging_provider` names the store that will charge a billable again.** A new nullable column from `add_plan_charging_provider_to_billable_table.php` (published with billing, ahead of the provenance migration), written by the RevenueCat feeder from the same authoritative read as the entitlement: the store of the furthest-reaching subscription that renews or is in billing retry, `null` when none will charge. The account deletion refusal's `team_providers` reads it, so a team whose cancelled App Store annual sets the tier while a Play monthly still renews is sent to Play rather than to the plan it already cancelled; it falls back to `plan_provider` while the column is unset or unpublished. Publish the migration and migrate: without it the pin is skipped, not failed. (`database/migrations/add_plan_charging_provider_to_billable_table.php`, `src/Jobs/SyncRevenueCatEntitlement.php`, `src/Actions/ScheduleUserDeletion.php`, `src/Console/InstallCommand.php`)
