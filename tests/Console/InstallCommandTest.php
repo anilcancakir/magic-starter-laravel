@@ -376,9 +376,13 @@ final class InstallCommandTest extends TestCase
         $currency = $published('add_billing_currency_to_billable_table');
         $provenance = $published('add_entitlement_provenance_to_billable_table');
 
+        $charging = $published('add_plan_charging_provider_to_billable_table');
+
         $this->assertCount(1, $currency, 'Billing must publish the billing currency migration once.');
+        $this->assertCount(1, $charging, 'Billing must publish the charging store migration once.');
         $this->assertTrue(basename($grants[0]) < basename($currency[0]), 'The currency column follows the grants.');
-        $this->assertTrue(basename($currency[0]) < basename($provenance[0]), 'Provenance stays last.');
+        $this->assertTrue(basename($currency[0]) < basename($charging[0]), 'The charging store follows the currency.');
+        $this->assertTrue(basename($charging[0]) < basename($provenance[0]), 'Provenance stays last.');
     }
 
     public function test_without_billing_the_billing_events_table_is_not_published(): void

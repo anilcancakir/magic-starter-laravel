@@ -73,6 +73,7 @@ class ScheduleUserDeletionTest extends TestCase
             $table->string('plan_status')->nullable();
             $table->string('plan_provider')->nullable();
             $table->boolean('plan_renews')->nullable();
+            $table->string('plan_charging_provider')->nullable();
             $table->timestamps();
         });
 
@@ -375,6 +376,28 @@ class ScheduleUserDeletionTest extends TestCase
             ],
             $body['team_providers'],
         );
+    }
+
+    /**
+     * A cancelled App Store annual sets the tier while a Play monthly still
+     * renews: the refusal names Play, the store the owner still has to cancel,
+     * not the App Store plan they already cancelled.
+     */
+    public function test_a_store_refusal_names_the_store_that_will_charge_again(): void
+    {
+        $user = $this->createUser('two-stores@example.test');
+        $team = $this->createTeam($user, 'Two stores');
+        $team->forceFill([
+            'plan' => 'pro',
+            'plan_status' => 'active',
+            'plan_provider' => 'app_store',
+            'plan_renews' => true,
+            'plan_charging_provider' => 'play_store',
+        ])->save();
+
+        $body = $this->refusalBody(fn () => $this->app->make(SchedulesUserDeletion::class)->schedule($user));
+
+        $this->assertSame([(string) $team->getKey() => 'play_store'], $body['team_providers']);
     }
 
     /**

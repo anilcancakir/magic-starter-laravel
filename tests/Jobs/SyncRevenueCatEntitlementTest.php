@@ -245,6 +245,75 @@ class SyncRevenueCatEntitlementTest extends TestCase
         $billable->refresh();
         $this->assertSame('business', $billable->getAttribute('plan'), 'The furthest-reaching subscription decides the tier.');
         $this->assertTrue((bool) $billable->getAttribute('plan_renews'), 'A renewing Play plan was recorded as not renewing.');
+        $this->assertSame(
+            BillingProvider::PLAY_STORE->value,
+            $billable->getAttribute('plan_charging_provider'),
+            'The store that will charge again is Play, not the cancelled App Store plan that set the tier.',
+        );
+    }
+
+    /**
+     * A cancelled subscription the store is still retrying a charge for will
+     * charge again. RevenueCat reports a billing issue with
+     * `unsubscribe_detected_at` set, so the renewal answer alone reads false;
+     * the billing issue is what says the store has not let go.
+     */
+    public function test_a_cancelled_subscription_in_billing_retry_on_the_other_store_keeps_renews_true(): void
+    {
+        $billable = $this->makeBillable([
+            'plan' => 'business',
+            'plan_status' => PlanStatus::ACTIVE->value,
+            'plan_provider' => BillingProvider::APP_STORE->value,
+        ]);
+
+        $this->fakeAuthoritativeReads([
+            (string) $billable->getKey() => $this->subscriber([
+                self::APP_STORE_BUSINESS => $this->subscription([
+                    'unsubscribe_detected_at' => $this->grantedAt()->toIso8601ZuluString(),
+                ]),
+                self::PLAY_PRO => $this->subscription([
+                    'store' => 'play_store',
+                    'expires_date' => $this->periodEnd()->subDays(5)->toIso8601ZuluString(),
+                    'unsubscribe_detected_at' => $this->grantedAt()->toIso8601ZuluString(),
+                    'billing_issues_detected_at' => $this->grantedAt()->toIso8601ZuluString(),
+                    'grace_period_expires_date' => $this->grantedAt()->addDays(16)->toIso8601ZuluString(),
+                ]),
+            ]),
+        ]);
+
+        $this->sync($this->event('BILLING_ISSUE', $billable, ['store' => 'PLAY_STORE']));
+
+        $billable->refresh();
+        $this->assertSame('business', $billable->getAttribute('plan'));
+        $this->assertTrue((bool) $billable->getAttribute('plan_renews'), 'A store retrying a charge was read as done.');
+        $this->assertSame(BillingProvider::PLAY_STORE->value, $billable->getAttribute('plan_charging_provider'));
+    }
+
+    /**
+     * An adopter who has not published the charging-store migration still gets
+     * the entitlement written: the pin is skipped, not failed, because a job
+     * that can never succeed would retry and drop the grant beside it.
+     */
+    public function test_a_billable_table_without_the_charging_column_is_still_written(): void
+    {
+        Schema::table('users', fn (Blueprint $table) => $table->dropColumn('plan_charging_provider'));
+
+        $billable = $this->makeBillable([
+            'plan' => 'business',
+            'plan_status' => PlanStatus::ACTIVE->value,
+            'plan_provider' => BillingProvider::APP_STORE->value,
+        ]);
+
+        $this->fakeAuthoritativeReads([
+            (string) $billable->getKey() => $this->subscriber([
+                self::APP_STORE_BUSINESS => $this->subscription([]),
+            ]),
+        ]);
+
+        $this->sync($this->event('RENEWAL', $billable));
+
+        $billable->refresh();
+        $this->assertTrue((bool) $billable->getAttribute('plan_renews'));
     }
 
     /**
@@ -448,6 +517,7 @@ class SyncRevenueCatEntitlementTest extends TestCase
         $billable->refresh();
         $this->assertSame('business', $billable->getAttribute('plan'));
         $this->assertFalse((bool) $billable->getAttribute('plan_renews'), 'An expired subscription was read as renewing.');
+        $this->assertNull($billable->getAttribute('plan_charging_provider'), 'No store will charge again.');
     }
 
     /**
@@ -2327,6 +2397,7 @@ class SyncRevenueCatEntitlementTest extends TestCase
     {
         $this->runPackageMigration('create_users_table.php');
         $this->runPackageMigration('add_entitlement_provenance_to_billable_table.php');
+        $this->runPackageMigration('add_plan_charging_provider_to_billable_table.php');
         $this->runPackageMigration('create_processed_webhook_events_table.php');
         $this->runPackageMigration('create_billing_events_table.php');
 

@@ -571,6 +571,11 @@ class SyncRevenueCatEntitlement implements ShouldQueue
 
         $ranked = $this->rankedByExpiry($owned);
         $live = array_filter($ranked, fn (array $subscription): bool => $this->isLive($subscription));
+        $pending = array_filter($ranked, fn (array $subscription): bool => $this->mayStillCharge($subscription));
+
+        // The store that will charge again is a fact of this read, whatever the
+        // write below decides, so it is pinned beside the claim.
+        $this->pinChargingProvider($billable, $this->chargingProvider($pending));
 
         // 4. The subscription that decides is the live one reaching furthest
         //    into the future. Deliberately NOT "the highest tier among the live
@@ -584,9 +589,7 @@ class SyncRevenueCatEntitlement implements ShouldQueue
                 $subscriber,
                 (string) array_key_first($live),
                 (array) reset($live),
-                $this->anyRenews(
-                    array_filter($ranked, fn (array $subscription): bool => $this->mayStillCharge($subscription)),
-                ),
+                $this->anyRenews($pending),
             );
     }
 
@@ -817,7 +820,8 @@ class SyncRevenueCatEntitlement implements ShouldQueue
     }
 
     /**
-     * Whether any subscription that has not ended still rolls over.
+     * Whether any subscription that has not ended will charge again: it rolls
+     * over, or the store is retrying a charge ({@see self::chargesAgain()}).
      *
      * The deciding subscription sets the tier, but the renewal flag answers a
      * different question, "will a store charge this subject again", which the
@@ -832,13 +836,76 @@ class SyncRevenueCatEntitlement implements ShouldQueue
      */
     protected function anyRenews(array $pending): ?bool
     {
-        $answers = array_map(fn (array $subscription): ?bool => $this->renews($subscription), $pending);
+        $answers = array_map(fn (array $subscription): ?bool => $this->chargesAgain($subscription), $pending);
 
         if (in_array(true, $answers, true)) {
             return true;
         }
 
         return in_array(null, $answers, true) ? null : false;
+    }
+
+    /**
+     * Whether the store will charge for this subscription again.
+     *
+     * It renews, or the store is still retrying a charge for it: RevenueCat
+     * reports a billing issue together with `unsubscribe_detected_at`, so the
+     * renewal answer alone would read a subscription in billing retry as done.
+     *
+     * @param  array<string, mixed>  $subscription
+     */
+    protected function chargesAgain(array $subscription): ?bool
+    {
+        if (($subscription['billing_issues_detected_at'] ?? null) !== null) {
+            return true;
+        }
+
+        return $this->renews($subscription);
+    }
+
+    /**
+     * The store of the furthest-reaching subscription that will charge again,
+     * or null when none will.
+     *
+     * It can differ from the tier's provider: a cancelled App Store annual sets
+     * the tier while a Play monthly still renews, and the deletion refusal has
+     * to name Play.
+     *
+     * @param  array<string, array<string, mixed>>  $pending  Ranked furthest first.
+     */
+    protected function chargingProvider(array $pending): ?BillingProvider
+    {
+        foreach ($pending as $subscription) {
+            if ($this->chargesAgain($subscription) === true) {
+                return BillingProvider::fromRevenueCatStore($subscription['store'] ?? null);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Record the store that will charge this billable again.
+     *
+     * Through the base query builder, so `updated_at` does not move for a
+     * column the customer never touched, and only where the adopter has
+     * published `add_plan_charging_provider_to_billable_table.php`: a job that
+     * could never succeed would retry and drop the grant beside it.
+     */
+    protected function pinChargingProvider(Model $billable, ?BillingProvider $provider): void
+    {
+        $schema = $billable->getConnection()->getSchemaBuilder();
+
+        if (! $schema->hasColumn($billable->getTable(), 'plan_charging_provider')) {
+            return;
+        }
+
+        $billable->newQueryWithoutScopes()
+            ->whereKey($billable->getKey())
+            ->toBase()
+            ->update([
+                'plan_charging_provider' => $provider?->value,
+            ]);
     }
 
     /**

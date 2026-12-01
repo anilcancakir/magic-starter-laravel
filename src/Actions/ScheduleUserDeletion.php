@@ -236,9 +236,12 @@ class ScheduleUserDeletion implements SchedulesUserDeletion
     /**
      * The rail billing each of these teams, keyed by team id.
      *
-     * A store is named from `plan_provider` when the store guard is what
-     * refused ({@see SubscriptionGuardedDeleteTeam::storeBlocksDeletion()}), so
-     * a cancelled store subscription is never named. Anything else that refused
+     * A store is named when the store guard is what refused
+     * ({@see SubscriptionGuardedDeleteTeam::storeBlocksDeletion()}), so a
+     * cancelled store subscription is never named: `plan_charging_provider`,
+     * the store that will charge again, which can differ from the tier's
+     * `plan_provider` when a team holds a subscription on each store, and
+     * `plan_provider` while that column is unset. Anything else that refused
      * did so on Cashier's own rows, so it is Stripe whatever the provenance
      * column says: that column is written by the webhook and can lag or be
      * absent on a team Cashier is already billing.
@@ -252,11 +255,27 @@ class ScheduleUserDeletion implements SchedulesUserDeletion
 
         foreach ($teams as $team) {
             $providers[(string) $team->getKey()] = SubscriptionGuardedDeleteTeam::storeBlocksDeletion($team)
-                ? BillingProvider::fromWire($this->stringAttribute($team, 'plan_provider'))
+                ? BillingProvider::fromWire(
+                    $this->chargingProviderOf($team) ?? $this->stringAttribute($team, 'plan_provider'),
+                )
                 : BillingProvider::STRIPE;
         }
 
         return $providers;
+    }
+
+    /**
+     * The store that will charge this team again, or null when the row does not
+     * carry the column (the adopter has not published its migration, and a
+     * strict model would throw on reading a missing attribute) or holds none.
+     */
+    protected function chargingProviderOf(Model $team): ?string
+    {
+        if (! array_key_exists('plan_charging_provider', $team->getAttributes())) {
+            return null;
+        }
+
+        return $this->stringAttribute($team, 'plan_charging_provider');
     }
 
     /**
