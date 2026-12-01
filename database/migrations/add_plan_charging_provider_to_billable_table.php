@@ -38,7 +38,7 @@ return new class extends Migration
         }
 
         Schema::table($table, function (Blueprint $blueprint): void {
-            $blueprint->string('plan_charging_provider')->nullable();
+            $blueprint->string('plan_charging_provider', 32)->nullable();
         });
     }
 
