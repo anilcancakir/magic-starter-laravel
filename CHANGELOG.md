@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.0.7] - 2026-12-02
+
 ### Fixed
 
 - **`GET api/v1/billing/usage` answers `{}` instead of `[]` when the usage report is empty.** A consumer that binds `ReportsUsage` but meters nothing returned an empty array, which PHP encodes as a JSON list, and the Flutter client decodes the body as a map and refuses a list ("Malformed usage response."). The body now goes through `JsonObject::map()`, as the `usage` key of `SubscriptionResource` already did. A non-empty report is unchanged. (`src/Http/Controllers/BillingController.php`)
