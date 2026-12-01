@@ -21,12 +21,15 @@ use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Carbon\CarbonImmutable;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Queue\Jobs\FakeJob;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -207,6 +210,357 @@ class SyncRevenueCatEntitlementTest extends TestCase
         $this->assertSame(PlanStatus::ACTIVE->value, $billable->getAttribute('plan_status'));
         $this->assertFalse((bool) $billable->getAttribute('plan_renews'));
         $this->assertSame(self::MANAGE_URL, $billable->getAttribute('plan_manage_url'));
+    }
+
+    /**
+     * `plan_renews` is true while ANY live subscription still renews.
+     *
+     * The deciding subscription is the live one reaching furthest, but a
+     * cancelled App Store plan in front of a renewing Play one must not record
+     * "will not renew": the deletion guard reads that flag, and Play would keep
+     * charging a subject the guard let go.
+     */
+    public function test_a_renewing_live_subscription_behind_a_cancelled_one_keeps_renews_true(): void
+    {
+        $billable = $this->makeBillable([
+            'plan' => 'business',
+            'plan_status' => PlanStatus::ACTIVE->value,
+            'plan_provider' => BillingProvider::APP_STORE->value,
+        ]);
+
+        $this->fakeAuthoritativeReads([
+            (string) $billable->getKey() => $this->subscriber([
+                self::APP_STORE_BUSINESS => $this->subscription([
+                    'unsubscribe_detected_at' => $this->grantedAt()->toIso8601ZuluString(),
+                ]),
+                self::PLAY_PRO => $this->subscription([
+                    'store' => 'play_store',
+                    'expires_date' => $this->periodEnd()->subDays(5)->toIso8601ZuluString(),
+                ]),
+            ]),
+        ]);
+
+        $this->sync($this->event('CANCELLATION', $billable));
+
+        $billable->refresh();
+        $this->assertSame('business', $billable->getAttribute('plan'), 'The furthest-reaching subscription decides the tier.');
+        $this->assertTrue((bool) $billable->getAttribute('plan_renews'), 'A renewing Play plan was recorded as not renewing.');
+        $this->assertSame(
+            BillingProvider::PLAY_STORE->value,
+            $billable->getAttribute('plan_charging_provider'),
+            'The store that will charge again is Play, not the cancelled App Store plan that set the tier.',
+        );
+    }
+
+    /**
+     * A cancelled subscription the store is still retrying a charge for will
+     * charge again. RevenueCat reports a billing issue with
+     * `unsubscribe_detected_at` set, so the renewal answer alone reads false;
+     * the billing issue is what says the store has not let go.
+     */
+    public function test_a_cancelled_subscription_in_billing_retry_on_the_other_store_keeps_renews_true(): void
+    {
+        $billable = $this->makeBillable([
+            'plan' => 'business',
+            'plan_status' => PlanStatus::ACTIVE->value,
+            'plan_provider' => BillingProvider::APP_STORE->value,
+        ]);
+
+        $this->fakeAuthoritativeReads([
+            (string) $billable->getKey() => $this->subscriber([
+                self::APP_STORE_BUSINESS => $this->subscription([
+                    'unsubscribe_detected_at' => $this->grantedAt()->toIso8601ZuluString(),
+                ]),
+                self::PLAY_PRO => $this->subscription([
+                    'store' => 'play_store',
+                    'expires_date' => $this->periodEnd()->subDays(5)->toIso8601ZuluString(),
+                    'unsubscribe_detected_at' => $this->grantedAt()->toIso8601ZuluString(),
+                    'billing_issues_detected_at' => $this->grantedAt()->toIso8601ZuluString(),
+                    'grace_period_expires_date' => $this->grantedAt()->addDays(16)->toIso8601ZuluString(),
+                ]),
+            ]),
+        ]);
+
+        $this->sync($this->event('BILLING_ISSUE', $billable, ['store' => 'PLAY_STORE']));
+
+        $billable->refresh();
+        $this->assertSame('business', $billable->getAttribute('plan'));
+        $this->assertTrue((bool) $billable->getAttribute('plan_renews'), 'A store retrying a charge was read as done.');
+        $this->assertSame(BillingProvider::PLAY_STORE->value, $billable->getAttribute('plan_charging_provider'));
+    }
+
+    /**
+     * An adopter who has not published the charging-store migration still gets
+     * the entitlement written: the pin is skipped, not failed, because a job
+     * that can never succeed would retry and drop the grant beside it.
+     */
+    public function test_a_billable_table_without_the_charging_column_is_still_written(): void
+    {
+        Schema::table('users', fn (Blueprint $table) => $table->dropColumn('plan_charging_provider'));
+
+        $billable = $this->makeBillable([
+            'plan' => 'business',
+            'plan_status' => PlanStatus::ACTIVE->value,
+            'plan_provider' => BillingProvider::APP_STORE->value,
+        ]);
+
+        $this->fakeAuthoritativeReads([
+            (string) $billable->getKey() => $this->subscriber([
+                self::APP_STORE_BUSINESS => $this->subscription([]),
+            ]),
+        ]);
+
+        $this->sync($this->event('RENEWAL', $billable));
+
+        $billable->refresh();
+        $this->assertTrue((bool) $billable->getAttribute('plan_renews'));
+    }
+
+    /**
+     * A deferred Play replacement still counts as renewing before it begins.
+     *
+     * The customer cancelled the business plan after a deferred downgrade, so
+     * the subscription that decides the tier carries `unsubscribe_detected_at`.
+     * The replacement is not live yet (its `purchase_date` is in the future),
+     * but Play will charge for it once the business period runs out. Recording
+     * "will not renew" would let the deletion guard release a subject Play is
+     * about to bill.
+     */
+    public function test_a_pending_deferred_replacement_keeps_renews_true(): void
+    {
+        config(['magic-starter.billing.products.business_monthly.refs.play' => 'starter_business:monthly']);
+
+        $billable = $this->makeBillable([
+            'plan' => 'business',
+            'plan_status' => PlanStatus::ACTIVE->value,
+            'plan_provider' => BillingProvider::PLAY_STORE->value,
+        ]);
+        $businessEnds = $this->grantedAt()->addDays(10);
+
+        $this->fakeAuthoritativeReads([
+            (string) $billable->getKey() => $this->subscriber([
+                'starter_business' => $this->subscription([
+                    'store' => 'play_store',
+                    'product_plan_identifier' => 'monthly',
+                    'expires_date' => $businessEnds->toIso8601ZuluString(),
+                    'unsubscribe_detected_at' => $this->grantedAt()->toIso8601ZuluString(),
+                ]),
+                'starter_pro' => $this->subscription([
+                    'store' => 'play_store',
+                    'product_plan_identifier' => 'monthly',
+                    'purchase_date' => $businessEnds->toIso8601ZuluString(),
+                    'expires_date' => $businessEnds->addMonth()->toIso8601ZuluString(),
+                ]),
+            ]),
+        ]);
+
+        $this->sync($this->event('CANCELLATION', $billable, ['store' => 'PLAY_STORE']));
+
+        $billable->refresh();
+        $this->assertSame('business', $billable->getAttribute('plan'), 'The pending replacement moved the tier early.');
+        $this->assertTrue(
+            (bool) $billable->getAttribute('plan_renews'),
+            'A pending deferred replacement was recorded as not renewing.',
+        );
+    }
+
+    /**
+     * A paused Play subscription with a future resume date still counts as
+     * renewing.
+     *
+     * Once the pause is in effect the subscription is no longer live (its
+     * `expires_date` has passed), yet Play resumes it and charges again on
+     * `auto_resume_date`. A cancelled App Store plan in front of it must not
+     * record "will not renew".
+     */
+    public function test_a_paused_subscription_with_a_future_resume_keeps_renews_true(): void
+    {
+        $billable = $this->makeBillable([
+            'plan' => 'business',
+            'plan_status' => PlanStatus::ACTIVE->value,
+            'plan_provider' => BillingProvider::APP_STORE->value,
+        ]);
+
+        $this->fakeAuthoritativeReads([
+            (string) $billable->getKey() => $this->subscriber([
+                self::APP_STORE_BUSINESS => $this->subscription([
+                    'unsubscribe_detected_at' => $this->grantedAt()->toIso8601ZuluString(),
+                ]),
+                self::PLAY_PRO => $this->subscription([
+                    'store' => 'play_store',
+                    'expires_date' => $this->grantedAt()->subDays(3)->toIso8601ZuluString(),
+                    'auto_resume_date' => $this->grantedAt()->addMonths(2)->toIso8601ZuluString(),
+                ]),
+            ]),
+        ]);
+
+        $this->sync($this->event('CANCELLATION', $billable));
+
+        $billable->refresh();
+        $this->assertSame('business', $billable->getAttribute('plan'), 'The live subscription decides the tier.');
+        $this->assertTrue(
+            (bool) $billable->getAttribute('plan_renews'),
+            'A paused Play plan due to resume was recorded as not renewing.',
+        );
+    }
+
+    /**
+     * A paused Play subscription the customer also cancelled does not hold the
+     * flag up.
+     *
+     * The future `auto_resume_date` puts it in the renewal set, but the
+     * cancellation means Play will not resume it, so beside a cancelled live
+     * plan the subject records "will not renew" and the owner may delete.
+     */
+    public function test_a_paused_subscription_that_was_also_cancelled_records_renews_false(): void
+    {
+        $billable = $this->makeBillable([
+            'plan' => 'business',
+            'plan_status' => PlanStatus::ACTIVE->value,
+            'plan_provider' => BillingProvider::APP_STORE->value,
+            'plan_renews' => true,
+        ]);
+
+        $this->fakeAuthoritativeReads([
+            (string) $billable->getKey() => $this->subscriber([
+                self::APP_STORE_BUSINESS => $this->subscription([
+                    'unsubscribe_detected_at' => $this->grantedAt()->toIso8601ZuluString(),
+                ]),
+                self::PLAY_PRO => $this->subscription([
+                    'store' => 'play_store',
+                    'expires_date' => $this->grantedAt()->subDays(3)->toIso8601ZuluString(),
+                    'auto_resume_date' => $this->grantedAt()->addMonths(2)->toIso8601ZuluString(),
+                    'unsubscribe_detected_at' => $this->grantedAt()->toIso8601ZuluString(),
+                ]),
+            ]),
+        ]);
+
+        $this->sync($this->event('CANCELLATION', $billable));
+
+        $billable->refresh();
+        $this->assertSame('business', $billable->getAttribute('plan'), 'The live subscription decides the tier.');
+        $this->assertNotNull($billable->getAttribute('plan_renews'), 'The renewal answer was recorded as unknown.');
+        $this->assertFalse(
+            (bool) $billable->getAttribute('plan_renews'),
+            'A paused Play plan the customer cancelled was recorded as renewing.',
+        );
+    }
+
+    /**
+     * An unknown renewal answer outranks a cancelled one.
+     *
+     * A live subscription the rail never described (no `unsubscribe_detected_at`
+     * key at all) may still renew, so beside a cancelled one the flag is null,
+     * which the deletion guard treats as "still renews". `plan_renews` starts
+     * true so a null written by the sync is distinguishable from one never
+     * written.
+     */
+    public function test_an_undescribed_subscription_beside_a_cancelled_one_records_renews_null(): void
+    {
+        $billable = $this->makeBillable([
+            'plan' => 'business',
+            'plan_status' => PlanStatus::ACTIVE->value,
+            'plan_provider' => BillingProvider::APP_STORE->value,
+            'plan_renews' => true,
+        ]);
+
+        $undescribed = $this->subscription([
+            'store' => 'play_store',
+            'expires_date' => $this->periodEnd()->subDays(5)->toIso8601ZuluString(),
+        ]);
+        unset($undescribed['unsubscribe_detected_at']);
+
+        $this->fakeAuthoritativeReads([
+            (string) $billable->getKey() => $this->subscriber([
+                self::APP_STORE_BUSINESS => $this->subscription([
+                    'unsubscribe_detected_at' => $this->grantedAt()->toIso8601ZuluString(),
+                ]),
+                self::PLAY_PRO => $undescribed,
+            ]),
+        ]);
+
+        $this->sync($this->event('CANCELLATION', $billable));
+
+        $billable->refresh();
+        $this->assertSame('business', $billable->getAttribute('plan'));
+        $this->assertNull($billable->getAttribute('plan_renews'), 'An unknown renewal answer was recorded as known.');
+    }
+
+    /**
+     * An ENDED subscription says nothing about the next charge, even one the
+     * store never marked cancelled: it expired, so it cannot bill again. Only
+     * the cancelled live plan speaks, and the flag records false.
+     */
+    public function test_an_ended_subscription_does_not_keep_renews_true(): void
+    {
+        $billable = $this->makeBillable([
+            'plan' => 'business',
+            'plan_status' => PlanStatus::ACTIVE->value,
+            'plan_provider' => BillingProvider::APP_STORE->value,
+        ]);
+
+        $this->fakeAuthoritativeReads([
+            (string) $billable->getKey() => $this->subscriber([
+                self::APP_STORE_BUSINESS => $this->subscription([
+                    'unsubscribe_detected_at' => $this->grantedAt()->toIso8601ZuluString(),
+                ]),
+                self::PLAY_PRO => $this->subscription([
+                    'store' => 'play_store',
+                    'purchase_date' => $this->grantedAt()->subMonths(3)->toIso8601ZuluString(),
+                    'expires_date' => $this->grantedAt()->subMonth()->toIso8601ZuluString(),
+                ]),
+            ]),
+        ]);
+
+        $this->sync($this->event('CANCELLATION', $billable));
+
+        $billable->refresh();
+        $this->assertSame('business', $billable->getAttribute('plan'));
+        $this->assertFalse((bool) $billable->getAttribute('plan_renews'), 'An expired subscription was read as renewing.');
+        $this->assertNull($billable->getAttribute('plan_charging_provider'), 'No store will charge again.');
+    }
+
+    /**
+     * A trashed billable still receives its entitlement writes.
+     *
+     * A cancelled store subscription no longer holds a deletion back, so a
+     * soft-deleting billable can be trashed while its paid period runs. If the
+     * owner then turns auto-renew back on, the `UNCANCELLATION` has to land on
+     * the trashed row, or `plan_renews` stays false and the purge force-deletes
+     * a subject the store is charging again.
+     */
+    public function test_a_trashed_billable_still_receives_its_entitlement(): void
+    {
+        Schema::table('users', fn (Blueprint $table) => $table->softDeletes());
+        MagicStarter::useUserModel(TrashableUser::class);
+
+        try {
+            $billable = TrashableUser::query()->create([
+                'name' => 'Payer',
+                'email' => 'trashed-' . Str::random(8) . '@example.test',
+                'password' => 'secret',
+                'plan_source_event_at' => $this->grantedAt(),
+                'plan' => 'business',
+                'plan_status' => PlanStatus::ACTIVE->value,
+                'plan_provider' => BillingProvider::APP_STORE->value,
+                'plan_renews' => false,
+            ]);
+            $billable->delete();
+
+            $this->fakeAuthoritativeReads([
+                (string) $billable->getKey() => $this->subscriber([
+                    self::APP_STORE_BUSINESS => $this->subscription([]),
+                ]),
+            ]);
+
+            $this->sync($this->event('UNCANCELLATION', $billable));
+
+            $trashed = TrashableUser::withTrashed()->findOrFail($billable->getKey());
+            $this->assertTrue($trashed->trashed());
+            $this->assertTrue((bool) $trashed->getAttribute('plan_renews'), 'The uncancellation was dropped.');
+        } finally {
+            MagicStarter::useUserModel(ConcreteUser::class);
+        }
     }
 
     /**
@@ -2043,6 +2397,7 @@ class SyncRevenueCatEntitlementTest extends TestCase
     {
         $this->runPackageMigration('create_users_table.php');
         $this->runPackageMigration('add_entitlement_provenance_to_billable_table.php');
+        $this->runPackageMigration('add_plan_charging_provider_to_billable_table.php');
         $this->runPackageMigration('create_processed_webhook_events_table.php');
         $this->runPackageMigration('create_billing_events_table.php');
 
@@ -2058,6 +2413,16 @@ class SyncRevenueCatEntitlementTest extends TestCase
 
         $migration->up();
     }
+}
+
+/**
+ * A billable that soft-deletes, as the published team stub does.
+ */
+class TrashableUser extends ConcreteUser
+{
+    use SoftDeletes;
+
+    protected $table = 'users';
 }
 
 /**

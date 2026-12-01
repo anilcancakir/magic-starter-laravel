@@ -17,12 +17,14 @@ use AnilcanCakir\MagicStarter\Support\BillingLog;
 use AnilcanCakir\MagicStarter\Support\EntitlementWrite;
 use AnilcanCakir\MagicStarter\Support\ReadsBillableAttributes;
 use AnilcanCakir\MagicStarter\Support\RevenueCatClient;
+use AnilcanCakir\MagicStarter\Support\SoftDeletingTeams;
 use AnilcanCakir\MagicStarter\Support\TeamKey;
 use Carbon\CarbonImmutable;
 use Carbon\Exceptions\InvalidFormatException;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Foundation\Queue\Queueable as FoundationQueueable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
@@ -405,7 +407,16 @@ class SyncRevenueCatEntitlement implements ShouldQueue
         /** @var class-string<Model> $model */
         $model = MagicStarter::billableModel();
 
-        $billable = $model::query()->find($appUserId);
+        // A trashed billable is hidden, not gone: a cancelled store subscription
+        // lets it be trashed mid-period, and an uncancellation must still reach
+        // it, or the purge would force-delete a subject the store charges again.
+        $query = $model::query();
+
+        if (SoftDeletingTeams::usedBy($model)) {
+            $query->withoutGlobalScope(SoftDeletingScope::class);
+        }
+
+        $billable = $query->find($appUserId);
 
         if (! $billable instanceof Model) {
             $this->warn(
@@ -560,6 +571,11 @@ class SyncRevenueCatEntitlement implements ShouldQueue
 
         $ranked = $this->rankedByExpiry($owned);
         $live = array_filter($ranked, fn (array $subscription): bool => $this->isLive($subscription));
+        $pending = array_filter($ranked, fn (array $subscription): bool => $this->mayStillCharge($subscription));
+
+        // The store that will charge again is a fact of this read, whatever the
+        // write below decides, so it is pinned beside the claim.
+        $this->pinChargingProvider($billable, $this->chargingProvider($pending));
 
         // 4. The subscription that decides is the live one reaching furthest
         //    into the future. Deliberately NOT "the highest tier among the live
@@ -568,7 +584,13 @@ class SyncRevenueCatEntitlement implements ShouldQueue
         //    the one the action already enforces.
         return $live === []
             ? $this->revocation($billable, $subscriber, $ranked)
-            : $this->grant($billable, $subscriber, (string) array_key_first($live), (array) reset($live));
+            : $this->grant(
+                $billable,
+                $subscriber,
+                (string) array_key_first($live),
+                (array) reset($live),
+                $this->anyRenews($pending),
+            );
     }
 
     /**
@@ -576,12 +598,15 @@ class SyncRevenueCatEntitlement implements ShouldQueue
      *
      * @param  array<string, mixed>  $subscriber
      * @param  array<string, mixed>  $subscription
+     * @param  bool|null  $renews  Across every subscription that has not ended, not only this one; see
+     *                             {@see self::anyRenews()}.
      */
     protected function grant(
         Model $billable,
         array $subscriber,
         string $productId,
         array $subscription,
+        ?bool $renews,
     ): ?EntitlementWrite {
         // The store is known to be one this feeder owns: `claimFor` filters the
         // whole set before ranking it, so a foreign rail's subscription can no
@@ -645,7 +670,7 @@ class SyncRevenueCatEntitlement implements ShouldQueue
             providerStatus: $this->eventType(),
             productId: $storedProductId,
             currentPeriodEnd: $this->instant($subscription['expires_date'] ?? null),
-            renews: $this->renews($subscription),
+            renews: $renews,
             gracePeriodEndsAt: $this->instant($subscription['grace_period_expires_date'] ?? null),
             manageUrl: $this->manageUrl($subscriber),
             eventId: $this->deliveryId(),
@@ -792,6 +817,95 @@ class SyncRevenueCatEntitlement implements ShouldQueue
         }
 
         return $subscription['unsubscribe_detected_at'] === null;
+    }
+
+    /**
+     * Whether any subscription that has not ended will charge again: it rolls
+     * over, or the store is retrying a charge ({@see self::chargesAgain()}).
+     *
+     * The deciding subscription sets the tier, but the renewal flag answers a
+     * different question, "will a store charge this subject again", which the
+     * deletion guard reads. So it reads every subscription that may still
+     * charge ({@see self::mayStillCharge()}), not only the live ones: a
+     * cancelled plan in front of a renewing one on the other store, a deferred
+     * Play replacement that has not begun, or a paused Play subscription due to
+     * resume must each record true. Unknown (null) outranks false: a
+     * subscription the rail has not described may still renew.
+     *
+     * @param  array<string, array<string, mixed>>  $pending
+     */
+    protected function anyRenews(array $pending): ?bool
+    {
+        $answers = array_map(fn (array $subscription): ?bool => $this->chargesAgain($subscription), $pending);
+
+        if (in_array(true, $answers, true)) {
+            return true;
+        }
+
+        return in_array(null, $answers, true) ? null : false;
+    }
+
+    /**
+     * Whether the store will charge for this subscription again.
+     *
+     * It renews, or the store is still retrying a charge for it: RevenueCat
+     * reports a billing issue together with `unsubscribe_detected_at`, so the
+     * renewal answer alone would read a subscription in billing retry as done.
+     *
+     * @param  array<string, mixed>  $subscription
+     */
+    protected function chargesAgain(array $subscription): ?bool
+    {
+        if (($subscription['billing_issues_detected_at'] ?? null) !== null) {
+            return true;
+        }
+
+        return $this->renews($subscription);
+    }
+
+    /**
+     * The store of the furthest-reaching subscription that will charge again,
+     * or null when none will.
+     *
+     * It can differ from the tier's provider: a cancelled App Store annual sets
+     * the tier while a Play monthly still renews, and the deletion refusal has
+     * to name Play.
+     *
+     * @param  array<string, array<string, mixed>>  $pending  Ranked furthest first.
+     */
+    protected function chargingProvider(array $pending): ?BillingProvider
+    {
+        foreach ($pending as $subscription) {
+            if ($this->chargesAgain($subscription) === true) {
+                return BillingProvider::fromRevenueCatStore($subscription['store'] ?? null);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Record the store that will charge this billable again.
+     *
+     * Through the base query builder, so `updated_at` does not move for a
+     * column the customer never touched, and only where the adopter has
+     * published `add_plan_charging_provider_to_billable_table.php`: a job that
+     * could never succeed would retry and drop the grant beside it.
+     */
+    protected function pinChargingProvider(Model $billable, ?BillingProvider $provider): void
+    {
+        $schema = $billable->getConnection()->getSchemaBuilder();
+
+        if (! $schema->hasColumn($billable->getTable(), 'plan_charging_provider')) {
+            return;
+        }
+
+        $billable->newQueryWithoutScopes()
+            ->whereKey($billable->getKey())
+            ->toBase()
+            ->update([
+                'plan_charging_provider' => $provider?->value,
+            ]);
     }
 
     /**
@@ -972,6 +1086,39 @@ class SyncRevenueCatEntitlement implements ShouldQueue
         // {@see revokedStatus()} still reads the field, which is correct: there
         // it only NAMES a revocation the dates already decided.
         foreach (['expires_date', 'grace_period_expires_date'] as $field) {
+            $instant = $this->instant($subscription[$field] ?? null);
+
+            if ($instant !== null && $instant->greaterThan($now)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether a subscription has not ended and so may still charge: it is live,
+     * or it is a deferred Play replacement whose `purchase_date` is still ahead,
+     * or it is a paused Play subscription whose `auto_resume_date` is still
+     * ahead.
+     *
+     * Wider than {@see self::isLive()} on purpose. Neither of the two extra
+     * states entitles today, so neither may decide the tier, but the store will
+     * bill both later, and the renewal flag built from this set is what holds
+     * the deletion guard. Reading too much here costs a refused deletion;
+     * reading too little lets a subject go that a store then charges.
+     *
+     * @param  array<string, mixed>  $subscription
+     */
+    protected function mayStillCharge(array $subscription): bool
+    {
+        if ($this->isLive($subscription)) {
+            return true;
+        }
+
+        $now = CarbonImmutable::now();
+
+        foreach (['purchase_date', 'auto_resume_date'] as $field) {
             $instant = $this->instant($subscription[$field] ?? null);
 
             if ($instant !== null && $instant->greaterThan($now)) {

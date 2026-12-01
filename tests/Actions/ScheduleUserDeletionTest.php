@@ -72,6 +72,8 @@ class ScheduleUserDeletionTest extends TestCase
             $table->string('plan')->nullable();
             $table->string('plan_status')->nullable();
             $table->string('plan_provider')->nullable();
+            $table->boolean('plan_renews')->nullable();
+            $table->string('plan_charging_provider')->nullable();
             $table->timestamps();
         });
 
@@ -314,6 +316,27 @@ class ScheduleUserDeletionTest extends TestCase
     }
 
     /**
+     * Once the owner cancels in the store (auto-renew off), the solo team no
+     * longer holds the account: nothing more will be charged, so the deletion
+     * is scheduled during the paid period, as Apple 5.1.1(v) asks.
+     */
+    public function test_a_cancelled_store_subscription_on_a_solo_team_schedules(): void
+    {
+        $user = $this->createUser('cancelled@example.test');
+        $team = $this->createTeam($user, 'Cancelled');
+        $team->forceFill([
+            'plan' => 'pro',
+            'plan_status' => 'active',
+            'plan_provider' => 'app_store',
+            'plan_renews' => false,
+        ])->save();
+
+        $this->app->make(SchedulesUserDeletion::class)->schedule($user);
+
+        $this->assertNotNull($user->refresh()->deletion_scheduled_at);
+    }
+
+    /**
      * A client tells a card-billed team from a store-billed one by the provider
      * the refusal names for each team, even when `plan_provider` was never
      * written because only Cashier's rows say who is billing.
@@ -353,6 +376,59 @@ class ScheduleUserDeletionTest extends TestCase
             ],
             $body['team_providers'],
         );
+    }
+
+    /**
+     * A cancelled App Store annual sets the tier while a Play monthly still
+     * renews: the refusal names Play, the store the owner still has to cancel,
+     * not the App Store plan they already cancelled.
+     */
+    public function test_a_store_refusal_names_the_store_that_will_charge_again(): void
+    {
+        $user = $this->createUser('two-stores@example.test');
+        $team = $this->createTeam($user, 'Two stores');
+        $team->forceFill([
+            'plan' => 'pro',
+            'plan_status' => 'active',
+            'plan_provider' => 'app_store',
+            'plan_renews' => true,
+            'plan_charging_provider' => 'play_store',
+        ])->save();
+
+        $body = $this->refusalBody(fn () => $this->app->make(SchedulesUserDeletion::class)->schedule($user));
+
+        $this->assertSame([(string) $team->getKey() => 'play_store'], $body['team_providers']);
+    }
+
+    /**
+     * A team whose store subscription is cancelled but whose card subscription
+     * is still valid refuses on the card rail, so the refusal names Stripe: the
+     * store no longer holds it back, and "cancel it in the store" would send the
+     * owner to a subscription they already cancelled.
+     */
+    public function test_a_cancelled_store_team_refused_on_its_card_names_stripe(): void
+    {
+        MagicStarter::useTeamModel(ScheduleUserDeletionTestBillableTeam::class);
+
+        $user = $this->createUser('both-rails@example.test');
+        $team = $this->createBillableTeam($user, 'Both');
+        $team->forceFill([
+            'plan' => 'pro',
+            'plan_status' => 'active',
+            'plan_provider' => 'app_store',
+            'plan_renews' => false,
+        ])->save();
+        $team->subscriptions()->create([
+            'type' => 'default',
+            'stripe_id' => 'sub_' . bin2hex(random_bytes(6)),
+            'stripe_status' => 'active',
+            'stripe_price' => 'price_pro',
+            'quantity' => 1,
+        ]);
+
+        $body = $this->refusalBody(fn () => $this->app->make(SchedulesUserDeletion::class)->schedule($user));
+
+        $this->assertSame([(string) $team->getKey() => 'stripe'], $body['team_providers']);
     }
 
     /**

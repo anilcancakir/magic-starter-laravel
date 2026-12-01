@@ -135,7 +135,7 @@ The status is 422, and the client switches on `code` and uses `team_ids` to poin
 }
 ```
 
-A value is `stripe`, `app_store` or `play_store`. A store is named from the team's `plan_provider`; anything else that refused did so on Cashier's own subscription rows and is `stripe`, since the provenance column is written by a webhook and can lag. The key is left out when there is nothing to name. A store subscription counts only while the team holds a paid tier, the same test `HasEntitlement::entitled()` answers: a plan above the free floor on a status that still grants. See [Billing](billing.md#reading-the-entitlement).
+A value is `stripe`, `app_store` or `play_store`. A store is named from the team's `plan_charging_provider`, the store that will charge it again, and from `plan_provider` while that column is unset or unpublished; the two differ when a team holds a cancelled subscription on one store and a renewing one on the other. Anything else that refused did so on Cashier's own subscription rows and is `stripe`, since the provenance column is written by a webhook and can lag. The key is left out when there is nothing to name. A store subscription counts only while the team holds a paid tier, the same test `HasEntitlement::entitled()` answers: a plan above the free floor on a status that still grants. See [Billing](billing.md#reading-the-entitlement).
 
 | Code | Cause |
 |------|-------|
@@ -324,7 +324,7 @@ Event::listen(UserDeletionCancelled::class, fn (UserDeletionCancelled $event) =>
 
 `DeletesTeams` is bound to `Actions\SubscriptionGuardedDeleteTeam`. It refuses to delete a team while either payment rail is billing it, for both `DELETE {prefix}/teams/{team}` and the purge:
 
-- a **store** subscription lives in the customer's App Store or Play account, which the application cannot cancel, so the owner has to cancel it there;
+- a **store** subscription lives in the customer's App Store or Play account, which the application cannot cancel, so the owner has to cancel it there. Once the store reports it cancelled (`plan_renews` false), nothing more will be charged, so the team can be deleted for the rest of the paid period, as Apple guideline 5.1.1(v) asks. A `plan_renews` of `null` still refuses, since that subscription may renew, and so does a dunning status (`past_due`, `grace`) whatever `plan_renews` says, because the store may still retry a charge. The flag reads every store subscription that may still charge, so a deferred Play replacement that has not begun, a paused Play subscription due to resume, or a cancelled subscription the store is still retrying a charge for (a billing issue) keeps it from going `false` while the current plan alone is cancelled. `SubscriptionGuardedDeleteTeam::storeBlocksDeletion()` is this test; `storeIsBilling()`, which the purchase gate reads, still counts a cancelled subscription until it expires;
 - a **Stripe** subscription that Cashier reports as `valid()`, through the grace period of a cancelled one.
 
 Each rail refuses with its own sentence, as a 422 validation error on the `team` field. The guard runs before the parent action detaches any member, so a refused team is left whole.
