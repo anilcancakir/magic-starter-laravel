@@ -579,7 +579,13 @@ class SyncRevenueCatEntitlement implements ShouldQueue
         //    the one the action already enforces.
         return $live === []
             ? $this->revocation($billable, $subscriber, $ranked)
-            : $this->grant($billable, $subscriber, (string) array_key_first($live), (array) reset($live));
+            : $this->grant(
+                $billable,
+                $subscriber,
+                (string) array_key_first($live),
+                (array) reset($live),
+                $this->anyRenews($live),
+            );
     }
 
     /**
@@ -587,12 +593,14 @@ class SyncRevenueCatEntitlement implements ShouldQueue
      *
      * @param  array<string, mixed>  $subscriber
      * @param  array<string, mixed>  $subscription
+     * @param  bool|null  $renews  Across every live subscription, not only this one; see {@see self::anyRenews()}.
      */
     protected function grant(
         Model $billable,
         array $subscriber,
         string $productId,
         array $subscription,
+        ?bool $renews,
     ): ?EntitlementWrite {
         // The store is known to be one this feeder owns: `claimFor` filters the
         // whole set before ranking it, so a foreign rail's subscription can no
@@ -656,7 +664,7 @@ class SyncRevenueCatEntitlement implements ShouldQueue
             providerStatus: $this->eventType(),
             productId: $storedProductId,
             currentPeriodEnd: $this->instant($subscription['expires_date'] ?? null),
-            renews: $this->renews($subscription),
+            renews: $renews,
             gracePeriodEndsAt: $this->instant($subscription['grace_period_expires_date'] ?? null),
             manageUrl: $this->manageUrl($subscriber),
             eventId: $this->deliveryId(),
@@ -803,6 +811,28 @@ class SyncRevenueCatEntitlement implements ShouldQueue
         }
 
         return $subscription['unsubscribe_detected_at'] === null;
+    }
+
+    /**
+     * Whether any of the live subscriptions still rolls over.
+     *
+     * The deciding subscription sets the tier, but the renewal flag answers a
+     * different question, "will a store charge this subject again", which the
+     * deletion guard reads. A cancelled plan in front of a renewing one on the
+     * other store must therefore record true. Unknown (null) outranks false:
+     * a subscription the rail has not described may still renew.
+     *
+     * @param  array<string, array<string, mixed>>  $live
+     */
+    protected function anyRenews(array $live): ?bool
+    {
+        $answers = array_map(fn (array $subscription): ?bool => $this->renews($subscription), $live);
+
+        if (in_array(true, $answers, true)) {
+            return true;
+        }
+
+        return in_array(null, $answers, true) ? null : false;
     }
 
     /**

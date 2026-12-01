@@ -213,6 +213,41 @@ class SyncRevenueCatEntitlementTest extends TestCase
     }
 
     /**
+     * `plan_renews` is true while ANY live subscription still renews.
+     *
+     * The deciding subscription is the live one reaching furthest, but a
+     * cancelled App Store plan in front of a renewing Play one must not record
+     * "will not renew": the deletion guard reads that flag, and Play would keep
+     * charging a subject the guard let go.
+     */
+    public function test_a_renewing_live_subscription_behind_a_cancelled_one_keeps_renews_true(): void
+    {
+        $billable = $this->makeBillable([
+            'plan' => 'business',
+            'plan_status' => PlanStatus::ACTIVE->value,
+            'plan_provider' => BillingProvider::APP_STORE->value,
+        ]);
+
+        $this->fakeAuthoritativeReads([
+            (string) $billable->getKey() => $this->subscriber([
+                self::APP_STORE_BUSINESS => $this->subscription([
+                    'unsubscribe_detected_at' => $this->grantedAt()->toIso8601ZuluString(),
+                ]),
+                self::PLAY_PRO => $this->subscription([
+                    'store' => 'play_store',
+                    'expires_date' => $this->periodEnd()->subDays(5)->toIso8601ZuluString(),
+                ]),
+            ]),
+        ]);
+
+        $this->sync($this->event('CANCELLATION', $billable));
+
+        $billable->refresh();
+        $this->assertSame('business', $billable->getAttribute('plan'), 'The furthest-reaching subscription decides the tier.');
+        $this->assertTrue((bool) $billable->getAttribute('plan_renews'), 'A renewing Play plan was recorded as not renewing.');
+    }
+
+    /**
      * A trashed billable still receives its entitlement writes.
      *
      * A cancelled store subscription no longer holds a deletion back, so a
