@@ -584,7 +584,9 @@ class SyncRevenueCatEntitlement implements ShouldQueue
                 $subscriber,
                 (string) array_key_first($live),
                 (array) reset($live),
-                $this->anyRenews($live),
+                $this->anyRenews(
+                    array_filter($ranked, fn (array $subscription): bool => $this->mayStillCharge($subscription)),
+                ),
             );
     }
 
@@ -593,7 +595,8 @@ class SyncRevenueCatEntitlement implements ShouldQueue
      *
      * @param  array<string, mixed>  $subscriber
      * @param  array<string, mixed>  $subscription
-     * @param  bool|null  $renews  Across every live subscription, not only this one; see {@see self::anyRenews()}.
+     * @param  bool|null  $renews  Across every subscription that has not ended, not only this one; see
+     *                             {@see self::anyRenews()}.
      */
     protected function grant(
         Model $billable,
@@ -814,19 +817,22 @@ class SyncRevenueCatEntitlement implements ShouldQueue
     }
 
     /**
-     * Whether any of the live subscriptions still rolls over.
+     * Whether any subscription that has not ended still rolls over.
      *
      * The deciding subscription sets the tier, but the renewal flag answers a
      * different question, "will a store charge this subject again", which the
-     * deletion guard reads. A cancelled plan in front of a renewing one on the
-     * other store must therefore record true. Unknown (null) outranks false:
-     * a subscription the rail has not described may still renew.
+     * deletion guard reads. So it reads every subscription that may still
+     * charge ({@see self::mayStillCharge()}), not only the live ones: a
+     * cancelled plan in front of a renewing one on the other store, a deferred
+     * Play replacement that has not begun, or a paused Play subscription due to
+     * resume must each record true. Unknown (null) outranks false: a
+     * subscription the rail has not described may still renew.
      *
-     * @param  array<string, array<string, mixed>>  $live
+     * @param  array<string, array<string, mixed>>  $pending
      */
-    protected function anyRenews(array $live): ?bool
+    protected function anyRenews(array $pending): ?bool
     {
-        $answers = array_map(fn (array $subscription): ?bool => $this->renews($subscription), $live);
+        $answers = array_map(fn (array $subscription): ?bool => $this->renews($subscription), $pending);
 
         if (in_array(true, $answers, true)) {
             return true;
@@ -1013,6 +1019,39 @@ class SyncRevenueCatEntitlement implements ShouldQueue
         // {@see revokedStatus()} still reads the field, which is correct: there
         // it only NAMES a revocation the dates already decided.
         foreach (['expires_date', 'grace_period_expires_date'] as $field) {
+            $instant = $this->instant($subscription[$field] ?? null);
+
+            if ($instant !== null && $instant->greaterThan($now)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether a subscription has not ended and so may still charge: it is live,
+     * or it is a deferred Play replacement whose `purchase_date` is still ahead,
+     * or it is a paused Play subscription whose `auto_resume_date` is still
+     * ahead.
+     *
+     * Wider than {@see self::isLive()} on purpose. Neither of the two extra
+     * states entitles today, so neither may decide the tier, but the store will
+     * bill both later, and the renewal flag built from this set is what holds
+     * the deletion guard. Reading too much here costs a refused deletion;
+     * reading too little lets a subject go that a store then charges.
+     *
+     * @param  array<string, mixed>  $subscription
+     */
+    protected function mayStillCharge(array $subscription): bool
+    {
+        if ($this->isLive($subscription)) {
+            return true;
+        }
+
+        $now = CarbonImmutable::now();
+
+        foreach (['purchase_date', 'auto_resume_date'] as $field) {
             $instant = $this->instant($subscription[$field] ?? null);
 
             if ($instant !== null && $instant->greaterThan($now)) {

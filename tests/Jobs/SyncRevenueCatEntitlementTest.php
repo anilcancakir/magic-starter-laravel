@@ -248,6 +248,134 @@ class SyncRevenueCatEntitlementTest extends TestCase
     }
 
     /**
+     * A deferred Play replacement still counts as renewing before it begins.
+     *
+     * The customer cancelled the business plan after a deferred downgrade, so
+     * the subscription that decides the tier carries `unsubscribe_detected_at`.
+     * The replacement is not live yet (its `purchase_date` is in the future),
+     * but Play will charge for it once the business period runs out. Recording
+     * "will not renew" would let the deletion guard release a subject Play is
+     * about to bill.
+     */
+    public function test_a_pending_deferred_replacement_keeps_renews_true(): void
+    {
+        config(['magic-starter.billing.products.business_monthly.refs.play' => 'starter_business:monthly']);
+
+        $billable = $this->makeBillable([
+            'plan' => 'business',
+            'plan_status' => PlanStatus::ACTIVE->value,
+            'plan_provider' => BillingProvider::PLAY_STORE->value,
+        ]);
+        $businessEnds = $this->grantedAt()->addDays(10);
+
+        $this->fakeAuthoritativeReads([
+            (string) $billable->getKey() => $this->subscriber([
+                'starter_business' => $this->subscription([
+                    'store' => 'play_store',
+                    'product_plan_identifier' => 'monthly',
+                    'expires_date' => $businessEnds->toIso8601ZuluString(),
+                    'unsubscribe_detected_at' => $this->grantedAt()->toIso8601ZuluString(),
+                ]),
+                'starter_pro' => $this->subscription([
+                    'store' => 'play_store',
+                    'product_plan_identifier' => 'monthly',
+                    'purchase_date' => $businessEnds->toIso8601ZuluString(),
+                    'expires_date' => $businessEnds->addMonth()->toIso8601ZuluString(),
+                ]),
+            ]),
+        ]);
+
+        $this->sync($this->event('CANCELLATION', $billable, ['store' => 'PLAY_STORE']));
+
+        $billable->refresh();
+        $this->assertSame('business', $billable->getAttribute('plan'), 'The pending replacement moved the tier early.');
+        $this->assertTrue(
+            (bool) $billable->getAttribute('plan_renews'),
+            'A pending deferred replacement was recorded as not renewing.',
+        );
+    }
+
+    /**
+     * A paused Play subscription with a future resume date still counts as
+     * renewing.
+     *
+     * Once the pause is in effect the subscription is no longer live (its
+     * `expires_date` has passed), yet Play resumes it and charges again on
+     * `auto_resume_date`. A cancelled App Store plan in front of it must not
+     * record "will not renew".
+     */
+    public function test_a_paused_subscription_with_a_future_resume_keeps_renews_true(): void
+    {
+        $billable = $this->makeBillable([
+            'plan' => 'business',
+            'plan_status' => PlanStatus::ACTIVE->value,
+            'plan_provider' => BillingProvider::APP_STORE->value,
+        ]);
+
+        $this->fakeAuthoritativeReads([
+            (string) $billable->getKey() => $this->subscriber([
+                self::APP_STORE_BUSINESS => $this->subscription([
+                    'unsubscribe_detected_at' => $this->grantedAt()->toIso8601ZuluString(),
+                ]),
+                self::PLAY_PRO => $this->subscription([
+                    'store' => 'play_store',
+                    'expires_date' => $this->grantedAt()->subDays(3)->toIso8601ZuluString(),
+                    'auto_resume_date' => $this->grantedAt()->addMonths(2)->toIso8601ZuluString(),
+                ]),
+            ]),
+        ]);
+
+        $this->sync($this->event('CANCELLATION', $billable));
+
+        $billable->refresh();
+        $this->assertSame('business', $billable->getAttribute('plan'), 'The live subscription decides the tier.');
+        $this->assertTrue(
+            (bool) $billable->getAttribute('plan_renews'),
+            'A paused Play plan due to resume was recorded as not renewing.',
+        );
+    }
+
+    /**
+     * An unknown renewal answer outranks a cancelled one.
+     *
+     * A live subscription the rail never described (no `unsubscribe_detected_at`
+     * key at all) may still renew, so beside a cancelled one the flag is null,
+     * which the deletion guard treats as "still renews". `plan_renews` starts
+     * true so a null written by the sync is distinguishable from one never
+     * written.
+     */
+    public function test_an_undescribed_subscription_beside_a_cancelled_one_records_renews_null(): void
+    {
+        $billable = $this->makeBillable([
+            'plan' => 'business',
+            'plan_status' => PlanStatus::ACTIVE->value,
+            'plan_provider' => BillingProvider::APP_STORE->value,
+            'plan_renews' => true,
+        ]);
+
+        $undescribed = $this->subscription([
+            'store' => 'play_store',
+            'expires_date' => $this->periodEnd()->subDays(5)->toIso8601ZuluString(),
+        ]);
+        unset($undescribed['unsubscribe_detected_at']);
+
+        $this->fakeAuthoritativeReads([
+            (string) $billable->getKey() => $this->subscriber([
+                self::APP_STORE_BUSINESS => $this->subscription([
+                    'unsubscribe_detected_at' => $this->grantedAt()->toIso8601ZuluString(),
+                ]),
+                self::PLAY_PRO => $undescribed,
+            ]),
+        ]);
+
+        $this->sync($this->event('CANCELLATION', $billable));
+
+        $billable->refresh();
+        $this->assertSame('business', $billable->getAttribute('plan'));
+        $this->assertNull($billable->getAttribute('plan_renews'), 'An unknown renewal answer was recorded as known.');
+    }
+
+    /**
      * A trashed billable still receives its entitlement writes.
      *
      * A cancelled store subscription no longer holds a deletion back, so a
