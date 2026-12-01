@@ -144,18 +144,20 @@ final class OwnedTeams
     }
 
     /**
-     * Whether a store or a valid Cashier subscription is billing this subject.
+     * Whether a store or a valid Cashier subscription is billing this subject
+     * in a way that holds its deletion back.
      *
      * Applied to a team by {@see self::billing()} and to the user row itself by
      * the pipeline, since under `magic-starter.billing.billable = 'user'` the
      * money is on the user. A subject that is not the configured billable
-     * answers false on both rails.
+     * answers false on both rails. A store subscription its owner has
+     * cancelled does not count ({@see SubscriptionGuardedDeleteTeam::storeBlocksDeletion()}).
      */
     public static function isBilling(Model $billable): bool
     {
         // The card-rail predicate is an instance method on the shared trait, so
         // a throwaway instance reads through it rather than carrying a copy.
-        return SubscriptionGuardedDeleteTeam::storeIsBilling($billable)
+        return SubscriptionGuardedDeleteTeam::storeBlocksDeletion($billable)
             || (new self)->stripeIsBilling($billable);
     }
 }

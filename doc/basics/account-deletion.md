@@ -324,7 +324,7 @@ Event::listen(UserDeletionCancelled::class, fn (UserDeletionCancelled $event) =>
 
 `DeletesTeams` is bound to `Actions\SubscriptionGuardedDeleteTeam`. It refuses to delete a team while either payment rail is billing it, for both `DELETE {prefix}/teams/{team}` and the purge:
 
-- a **store** subscription lives in the customer's App Store or Play account, which the application cannot cancel, so the owner has to cancel it there;
+- a **store** subscription lives in the customer's App Store or Play account, which the application cannot cancel, so the owner has to cancel it there. Once the store reports it cancelled (`plan_renews` false), nothing more will be charged, so the team can be deleted for the rest of the paid period, as Apple guideline 5.1.1(v) asks. A `plan_renews` of `null` still refuses, since that subscription may renew. `SubscriptionGuardedDeleteTeam::storeBlocksDeletion()` is this test; `storeIsBilling()`, which the purchase gate reads, still counts a cancelled subscription until it expires;
 - a **Stripe** subscription that Cashier reports as `valid()`, through the grace period of a cancelled one.
 
 Each rail refuses with its own sentence, as a 422 validation error on the `team` field. The guard runs before the parent action detaches any member, so a refused team is left whole.

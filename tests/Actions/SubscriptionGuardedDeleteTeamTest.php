@@ -116,14 +116,16 @@ class SubscriptionGuardedDeleteTeamTest extends TestCase
     }
 
     /**
-     * The two provenance columns this guard reads; the `plan` tier column is
-     * added by the caller since most cases here vary it.
+     * The entitlement columns this guard reads: tier, status, rail and the
+     * renewal flag. `plan_renews` stays null unless a case sets it, which is
+     * the "rail has not said" state every older row carries.
      */
     private function addEntitlementColumns(Blueprint $table): void
     {
         $table->string('plan')->nullable();
         $table->string('plan_status')->nullable();
         $table->string('plan_provider')->nullable();
+        $table->boolean('plan_renews')->nullable();
     }
 
     /**
@@ -212,6 +214,59 @@ class SubscriptionGuardedDeleteTeamTest extends TestCase
 
             $this->expectException(ValidationException::class);
             (new SubscriptionGuardedDeleteTeam)->delete($team);
+        }
+    }
+
+    /**
+     * A store subscription its owner has cancelled takes no further payment,
+     * so it holds nothing back: the team is deletable while the paid period
+     * still runs. Apple 5.1.1(v) asks exactly this of an app: ask the user to
+     * cancel first, then let them delete, immediately if they choose.
+     */
+    public function test_a_cancelled_store_subscription_no_longer_refuses(): void
+    {
+        foreach (['app_store', 'play_store'] as $provider) {
+            $team = $this->makeTeam([
+                'plan' => 'pro',
+                'plan_status' => 'active',
+                'plan_provider' => $provider,
+                'plan_renews' => false,
+            ]);
+
+            $this->assertFalse(
+                SubscriptionGuardedDeleteTeam::storeBlocksDeletion($team),
+                sprintf('A cancelled [%s] subscription must not hold the deletion back.', $provider),
+            );
+            $this->assertTrue(
+                SubscriptionGuardedDeleteTeam::storeIsBilling($team),
+                'The purchase gate keeps the wider predicate: the store still counts it active.',
+            );
+
+            (new SubscriptionGuardedDeleteTeam)->delete($team);
+
+            $this->assertNull(ConcreteTeam::query()->find($team->getKey()));
+        }
+    }
+
+    /**
+     * Only an explicit `false` releases the guard. A renewing subscription
+     * and a row whose rail never reported the flag (null) both stay inside
+     * it, because either one may still be charged next period.
+     */
+    public function test_a_renewing_or_unreported_store_subscription_still_refuses(): void
+    {
+        foreach ([true, null] as $renews) {
+            $team = $this->makeTeam([
+                'plan' => 'pro',
+                'plan_status' => 'active',
+                'plan_provider' => 'app_store',
+                'plan_renews' => $renews,
+            ]);
+
+            $this->assertTrue(
+                SubscriptionGuardedDeleteTeam::storeBlocksDeletion($team),
+                sprintf('plan_renews [%s] must still hold the deletion back.', var_export($renews, true)),
+            );
         }
     }
 

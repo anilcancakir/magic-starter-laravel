@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A cancelled store subscription no longer holds an account or team deletion back.** The deletion guard refused while a store subscription was active, and a store keeps a cancelled subscription active until its paid period ends, so an owner who cancelled in the App Store or Play as told could not delete their account for up to a year. Apple guideline 5.1.1(v) asks an app to send the user to cancel first and then let them delete, immediately if they choose. The guard now reads the new `SubscriptionGuardedDeleteTeam::storeBlocksDeletion()`: a store is billing the team and `plan_renews` is not `false`. A cancelled subscription (`plan_renews` false, written from RevenueCat's `unsubscribe_detected_at`) lets the deletion through; a renewing one, or one whose rail never reported the flag (`null`), still refuses. `storeIsBilling()` is unchanged and still drives the purchase gate on a caller's other teams, since the store counts a cancelled subscription as active until it expires. `OwnedTeams::isBilling()` and so the account deletion refusal, the purge and the user deleter follow the new predicate. (`src/Actions/SubscriptionGuardedDeleteTeam.php`, `src/Support/OwnedTeams.php`, `doc/basics/account-deletion.md`)
+
 ## [1.0.5] - 2026-11-24
 
 ### Changed

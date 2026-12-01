@@ -29,7 +29,10 @@ use Illuminate\Validation\ValidationException;
  * the entitlement while the store keeps taking money every month, and the
  * only person who can stop it is the owner, in the store's own account
  * surface. Refusing the deletion until they have been there is the difference
- * between an ex-customer and a customer being charged for nothing.
+ * between an ex-customer and a customer being charged for nothing. Once they
+ * have cancelled there (the store reports auto-renew off), nothing more will
+ * be charged, so the refusal lifts for the rest of the paid period: see
+ * {@see self::storeBlocksDeletion()}.
  *
  * WHY THE CARD RAIL REFUSES TOO
  *
@@ -88,7 +91,7 @@ class SubscriptionGuardedDeleteTeam extends DeleteTeam
      */
     public function refuseWhileBilling(Model $team): void
     {
-        if (self::storeIsBilling($team)) {
+        if (self::storeBlocksDeletion($team)) {
             throw ValidationException::withMessages([
                 'team' => __('magic-starter::billing.refusals.store_subscription_active'),
             ])->errorBag('deleteTeam');
@@ -171,5 +174,28 @@ class SubscriptionGuardedDeleteTeam extends DeleteTeam
             $reader->stringAttribute($team, 'plan'),
             PlanStatus::fromWire($reader->stringAttribute($team, 'plan_status')),
         );
+    }
+
+    /**
+     * Whether a store subscription still holds this team's deletion back: a
+     * store is billing it ({@see self::storeIsBilling()}) and has not reported
+     * the subscription cancelled.
+     *
+     * Narrower than {@see self::storeIsBilling()} on purpose. A cancelled store
+     * subscription takes no further payment, so deleting strands no charge and
+     * the owner may delete during the paid period, which is what Apple
+     * 5.1.1(v) asks: send the user to cancel first, then let them delete
+     * immediately. The purchase gate keeps the wider predicate, because the
+     * store still counts a cancelled subscription as active until it expires.
+     *
+     * Only an explicit `false` in `plan_renews` releases the guard: null means
+     * the rail has not said, and that subscription may still renew.
+     *
+     * @param  Model  $team  Any team-shaped model; see {@see self::storeIsBilling()}.
+     */
+    public static function storeBlocksDeletion(Model $team): bool
+    {
+        return self::storeIsBilling($team)
+            && (new self)->booleanAttribute($team, 'plan_renews') !== false;
     }
 }

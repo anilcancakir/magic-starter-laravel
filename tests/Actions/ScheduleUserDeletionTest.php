@@ -72,6 +72,7 @@ class ScheduleUserDeletionTest extends TestCase
             $table->string('plan')->nullable();
             $table->string('plan_status')->nullable();
             $table->string('plan_provider')->nullable();
+            $table->boolean('plan_renews')->nullable();
             $table->timestamps();
         });
 
@@ -311,6 +312,27 @@ class ScheduleUserDeletionTest extends TestCase
         $this->assertSame([(string) $team->getKey() => 'play_store'], $body['team_providers']);
         $this->assertNull($user->refresh()->deletion_scheduled_at);
         $this->assertSame('pro', $team->refresh()->plan, 'Nothing is cancelled on the customer\'s behalf.');
+    }
+
+    /**
+     * Once the owner cancels in the store (auto-renew off), the solo team no
+     * longer holds the account: nothing more will be charged, so the deletion
+     * is scheduled during the paid period, as Apple 5.1.1(v) asks.
+     */
+    public function test_a_cancelled_store_subscription_on_a_solo_team_schedules(): void
+    {
+        $user = $this->createUser('cancelled@example.test');
+        $team = $this->createTeam($user, 'Cancelled');
+        $team->forceFill([
+            'plan' => 'pro',
+            'plan_status' => 'active',
+            'plan_provider' => 'app_store',
+            'plan_renews' => false,
+        ])->save();
+
+        $this->app->make(SchedulesUserDeletion::class)->schedule($user);
+
+        $this->assertNotNull($user->refresh()->deletion_scheduled_at);
     }
 
     /**
