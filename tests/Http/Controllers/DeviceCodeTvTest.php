@@ -18,6 +18,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
@@ -394,6 +395,30 @@ class DeviceCodeTvTest extends TestCase
             'tv',
             'read',
         ], Sanctum::personalAccessTokenModel()::findToken($plain)?->abilities);
+    }
+
+    /**
+     * The token is committed before the notice goes; a failing dispatch must not cost the device the token it can
+     * never fetch again.
+     */
+    public function test_a_failing_notification_still_answers_the_committed_token(): void
+    {
+        Exceptions::fake();
+        Notification::shouldReceive('send')->once()->andThrow(new RuntimeException('Mail transport is down.'));
+        $deviceCode = $this->seedRow(status: DeviceCode::STATUS_APPROVED, user: $this->makeUser());
+
+        $response = $this->poll($deviceCode);
+
+        $response->assertOk();
+        $this->assertNoStore($response);
+        $this->assertInstanceOf(
+            PersonalAccessToken::class,
+            Sanctum::personalAccessTokenModel()::findToken((string) $response->json('data.token')),
+        );
+        $this->assertSame(DeviceCode::STATUS_CONSUMED, DeviceCode::query()->sole()->status);
+        Exceptions::assertReported(
+            fn (RuntimeException $exception): bool => $exception->getMessage() === 'Mail transport is down.',
+        );
     }
 
     public function test_every_poll_after_the_mint_answers_expired_token(): void

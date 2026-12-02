@@ -16,7 +16,7 @@ final class DeviceSignedInNotificationTest extends TestCase
 {
     public function test_it_is_queued_and_goes_in_app_live_and_by_mail(): void
     {
-        config(['magic-starter.features' => []]);
+        config(['magic-starter.features' => ['notifications']]);
         $notification = $this->notification();
 
         $this->assertInstanceOf(ShouldQueue::class, $notification);
@@ -27,14 +27,36 @@ final class DeviceSignedInNotificationTest extends TestCase
         ], $notification->via($this->recipient()));
     }
 
+    /**
+     * Without the notifications feature the host may have no `notifications` table, so only the mail goes.
+     */
+    public function test_without_the_notifications_feature_it_goes_by_mail_only(): void
+    {
+        config(['magic-starter.features' => []]);
+
+        $this->assertSame([
+            'mail',
+        ], $this->notification()->via($this->recipient()));
+    }
+
     public function test_it_also_goes_by_push_when_onesignal_is_on(): void
     {
-        config(['magic-starter.features' => ['onesignal']]);
+        config(['magic-starter.features' => ['notifications', 'onesignal']]);
 
         $this->assertSame([
             'database',
             'onesignal',
             'broadcast',
+            'mail',
+        ], $this->notification()->via($this->recipient()));
+    }
+
+    public function test_push_and_mail_go_without_the_notifications_feature(): void
+    {
+        config(['magic-starter.features' => ['onesignal']]);
+
+        $this->assertSame([
+            'onesignal',
             'mail',
         ], $this->notification()->via($this->recipient()));
     }

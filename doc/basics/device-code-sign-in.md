@@ -191,7 +191,7 @@ The approver reads the code off the TV (or follows its QR code) and looks it up 
 }
 ```
 
-`device.agent` is the issuing user agent as the session list parses it (`SessionAgent::parse`). The issuing address and the raw user agent never leave. `issue_country` and `approver_country` are read from Cloudflare's `CF-IPCountry` header and are `null` when it is absent or `XX`; they are informational only. `same_network` says whether the approver's address and the device's stand for one network (an IPv6 address stands for its /64).
+`device.agent` is the issuing user agent as the session list parses it (`SessionAgent::parse`). The issuing address and the raw user agent never leave. `issue_country` and `approver_country` are read from Cloudflare's `CF-IPCountry` header and are `null` when it is absent or `XX`; they are informational only. Any caller can send that header, and only Cloudflare in front overwrites it at the edge, so the package never decides anything on a country. `same_network` says whether the approver's address and the device's stand for one network (an IPv6 address stands for its /64, and an IPv4-mapped one such as `::ffff:198.51.100.7` for its IPv4 address).
 
 **Response (404):** `{"error": "invalid_code"}`, identical for a code that is unknown, expired, already decided or spent.
 
@@ -262,13 +262,13 @@ An account without confirmed two-factor needs no proof.
 <a name="the-sign-in-notification"></a>
 ## The Sign-in Notification
 
-Every mint sends `DeviceSignedInNotification` to the account, once the token is committed. It is queued and goes out on:
+Every mint sends `DeviceSignedInNotification` to the account, once the token is committed. A dispatch that throws is reported through `report()` and the device still receives its token. It is queued and goes out on:
 
 | Channel | When |
 |:--------|:-----|
-| `database` | Always; the row feeds `GET notifications`. |
+| `database` | `Features::hasNotificationFeatures()`; the row feeds `GET notifications`. |
 | `onesignal` | `Features::hasOnesignalFeatures()`. |
-| `broadcast` | Always; the live delivery of the database row (`notification.created`). |
+| `broadcast` | With `database`; the live delivery of the database row (`notification.created`). |
 | `mail` | Always; skipped for an account without an address. |
 
 The row carries `title`, `body`, `device` (the token's label), `token_id`, `issue_country` and `revoke_path` (`sessions/{token_id}`), the path a client sends a `DELETE` to in order to sign that device out. That route exists with the `sessions` feature on, so enable it beside `device-code`; the mail cannot revoke by itself and points the person at the sessions list instead. The device label is partly the device's own, so the mail escapes it. The minted token's label also shows as `name` in the sessions list (`GET sessions`).

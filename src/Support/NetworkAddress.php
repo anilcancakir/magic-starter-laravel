@@ -9,13 +9,19 @@ use Illuminate\Http\Request;
  *
  * One IPv6 subscriber is routinely handed a whole /64, so an IPv6 address stands for its /64: keyed on the full
  * address, one host would hold 2^64 fresh limiter buckets, and two devices on one home network would read as two
- * networks. An IPv4 address stands for itself.
+ * networks. An IPv4 address stands for itself, and so does one a dual-stack socket reports IPv4-mapped
+ * (`::ffff:a.b.c.d`): read as IPv6, every IPv4 client would share `::/64`.
  */
 final class NetworkAddress
 {
     /**
-     * The IPv4 address as is, an IPv6 address as its `/64` prefix (`2001:db8:1:2::/64`); anything that is not an
-     * address comes back unchanged.
+     * The first twelve bytes of an IPv4-mapped IPv6 address (RFC 4291 section 2.5.5.2).
+     */
+    private const IPV4_MAPPED_PREFIX = "\0\0\0\0\0\0\0\0\0\0\xff\xff";
+
+    /**
+     * The IPv4 address as is (an IPv4-mapped one unwrapped), an IPv6 address as its `/64` prefix
+     * (`2001:db8:1:2::/64`); anything that is not an address comes back unchanged.
      */
     public static function key(string $ip): string
     {
@@ -23,7 +29,13 @@ final class NetworkAddress
             return $ip;
         }
 
-        return inet_ntop(substr((string) inet_pton($ip), 0, 8) . str_repeat("\0", 8)) . '/64';
+        $packed = (string) inet_pton($ip);
+
+        if (str_starts_with($packed, self::IPV4_MAPPED_PREFIX)) {
+            return (string) inet_ntop(substr($packed, 12));
+        }
+
+        return inet_ntop(substr($packed, 0, 8) . str_repeat("\0", 8)) . '/64';
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Contracts\ApprovesDeviceCodes;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
@@ -11,10 +12,12 @@ use AnilcanCakir\MagicStarter\Support\SessionAgent;
 use AnilcanCakir\MagicStarter\Support\TwoFactorAuthenticationProvider;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\TwoFactorAuthenticatable;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
@@ -391,6 +394,33 @@ class DeviceCodeApprovalTest extends TestCase
         $this->assertSame(DeviceCode::STATUS_PENDING, DeviceCode::query()->sole()->status);
     }
 
+    /**
+     * The select's `expires_at` bound is read before the row lock is granted; the clock moved past the expiry while
+     * the decision waited for the lock must still refuse it. The listener advances the clock once the select ran.
+     */
+    public function test_a_code_that_expires_while_the_decision_waits_for_the_lock_is_not_decided(): void
+    {
+        $this->seedRow(expiresAt: now()->addSeconds(5));
+        $user = $this->makeUser();
+        $this->advanceClockAfterTheRowIsRead(seconds: 6);
+
+        $error = app(ApprovesDeviceCodes::class)->approve($user, self::DISPLAY_CODE, true, self::DEVICE_IP);
+
+        $this->assertSame(ApprovesDeviceCodes::INVALID_CODE, $error);
+        $this->assertSame(DeviceCode::STATUS_PENDING, DeviceCode::query()->sole()->status);
+
+        $this->travelBack();
+        $this->freezeSecond();
+        $this->seedRow(code: 'CCCCCCCC', deviceCode: 'other', expiresAt: now()->addSeconds(5));
+        $this->advanceClockAfterTheRowIsRead(seconds: 6);
+
+        $this->assertFalse(app(ApprovesDeviceCodes::class)->deny($user, 'CCCC-CCCC'));
+        $this->assertSame(
+            DeviceCode::STATUS_PENDING,
+            DeviceCode::query()->where('user_code', 'CCCCCCCC')->sole()->status,
+        );
+    }
+
     public function test_denying_answers_the_device_access_denied(): void
     {
         $this->seedRow();
@@ -521,6 +551,20 @@ class DeviceCodeApprovalTest extends TestCase
         $this->poll()->assertStatus(400)->assertExactJson([
             'error' => $error,
         ]);
+    }
+
+    private function advanceClockAfterTheRowIsRead(int $seconds): void
+    {
+        $advanced = false;
+
+        DB::listen(function (QueryExecuted $query) use (&$advanced, $seconds): void {
+            if ($advanced || ! str_starts_with($query->sql, 'select') || ! str_contains($query->sql, 'device_codes')) {
+                return;
+            }
+
+            $advanced = true;
+            $this->travel($seconds)->seconds();
+        });
     }
 
     private function path(?string $action = null): string

@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * Default action for a device's poll of its device code.
@@ -114,10 +115,18 @@ class ExchangeDeviceCode implements ExchangesDeviceCodes
         $row->consumed_at = now();
         $row->save();
 
-        // 3. Tell the account only once the token is committed; a rolled-back mint signed nobody in.
+        // 3. Tell the account only once the token is committed; a rolled-back mint signed nobody in. A failed dispatch
+        //    is reported, never thrown: the token is committed and spent, and an error answer would lose it to the
+        //    device for good.
         $notification = new DeviceSignedInNotification($label, Str::before($token, '|'), $row->issue_country);
 
-        DB::afterCommit(static fn () => Notification::send($user, $notification));
+        DB::afterCommit(static function () use ($user, $notification): void {
+            try {
+                Notification::send($user, $notification);
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        });
 
         return [
             'user' => $user,

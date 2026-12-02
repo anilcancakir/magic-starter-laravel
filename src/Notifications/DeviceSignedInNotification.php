@@ -17,8 +17,9 @@ use onesignal\client\model\Notification as OneSignalNotification;
  * Tells an account that a device signed in to it through a device-code approval, so a sign-in the person did not
  * mean to make is seen and revoked.
  *
- * Sent on every device-code mint, in app (database, and live by broadcast), by push when OneSignal is on, and by
- * mail; a mail to an account without an address is skipped by the mail channel. The row carries the token id and
+ * Sent on every device-code mint, in app (database, and live by broadcast) when the notifications feature is on, by
+ * push when OneSignal is on, and always by mail; a mail to an account without an address is skipped by the mail
+ * channel. The row carries the token id and
  * `revoke_path`, the `sessions/{token}` path the client sends its `DELETE` to; the mail cannot revoke by itself, so
  * it points the person at the sessions list instead.
  *
@@ -47,19 +48,16 @@ class DeviceSignedInNotification extends Notification implements ShouldQueue
      */
     public function via(mixed $notifiable): array
     {
-        // The broadcast is the live delivery of the database row, so it follows it.
-        return Features::hasOnesignalFeatures()
-            ? [
-                'database',
-                'onesignal',
-                'broadcast',
-                'mail',
-            ]
-            : [
-                'database',
-                'broadcast',
-                'mail',
-            ];
+        // The in-app row needs the notifications feature (its table); the broadcast is the live delivery of that
+        // row, so it follows it. The mail always goes.
+        $inApp = Features::hasNotificationFeatures();
+
+        return array_values(array_filter([
+            $inApp ? 'database' : null,
+            Features::hasOnesignalFeatures() ? 'onesignal' : null,
+            $inApp ? 'broadcast' : null,
+            'mail',
+        ]));
     }
 
     /**

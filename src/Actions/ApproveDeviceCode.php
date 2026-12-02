@@ -31,7 +31,7 @@ class ApproveDeviceCode implements ApprovesDeviceCodes
         return DB::transaction(function () use ($user, $userCode, $typed, $ip): ?string {
             $row = $this->decidable($userCode)->lockForUpdate()->first();
 
-            if ($row === null) {
+            if (! $this->stillDecidable($row)) {
                 return self::INVALID_CODE;
             }
 
@@ -58,7 +58,7 @@ class ApproveDeviceCode implements ApprovesDeviceCodes
         return DB::transaction(function () use ($user, $userCode): bool {
             $row = $this->decidable($userCode)->lockForUpdate()->first();
 
-            if ($row === null) {
+            if (! $this->stillDecidable($row)) {
                 return false;
             }
 
@@ -69,6 +69,17 @@ class ApproveDeviceCode implements ApprovesDeviceCodes
 
             return true;
         });
+    }
+
+    /**
+     * The query's `expires_at` bound is the clock before the lock wait, so the locked row is judged again on the
+     * clock after it: a decision must not land on a code that expired, or was decided, while it waited.
+     *
+     * @phpstan-assert-if-true DeviceCode $row
+     */
+    private function stillDecidable(?DeviceCode $row): bool
+    {
+        return $row !== null && $row->status === DeviceCode::STATUS_PENDING && $row->expires_at->isFuture();
     }
 
     /**
