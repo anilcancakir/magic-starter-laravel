@@ -16,6 +16,7 @@ class SessionResource extends JsonResource
     {
         return [
             'id' => $this->id,
+            'name' => $this->name,
             'ip_address' => $this->ip_address,
             'user_agent' => $this->user_agent,
             'agent' => \AnilcanCakir\MagicStarter\Support\SessionAgent::parse((string) ($this->user_agent ?? '')),

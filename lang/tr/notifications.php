@@ -36,4 +36,17 @@ return [
         'provider_unreachable' => 'Bildirim sağlayıcısına ulaşılamadı.',
     ],
 
+    /*
+     * The notice a device-code sign-in sends the account. `:device` is the
+     * token's label and `:country` an ISO 3166-1 alpha-2 code.
+     */
+    'device_signed_in' => [
+        'title' => 'Yeni bir cihazda oturum açıldı',
+        'body' => ':device hesabınızda oturum açtı.',
+        'mail_subject' => 'Hesabınızda yeni bir cihazda oturum açıldı',
+        'mail_intro' => ':device, onayladığınız bir kodla hesabınızda oturum açtı.',
+        'mail_country' => 'Kod şu ülkeden istendi: :country.',
+        'mail_footer' => 'Bu siz değilseniz, uygulamadaki Oturumlar bölümünden o cihazın oturumunu kapatın.',
+    ],
+
 ];

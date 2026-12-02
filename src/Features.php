@@ -58,6 +58,14 @@ class Features
     }
 
     /**
+     * Enable the device-code sign-in: a device without a keyboard shows a code a signed-in session approves.
+     */
+    public static function deviceCode(): string
+    {
+        return 'device-code';
+    }
+
+    /**
      * Enable the newsletter subscription feature.
      */
     public static function newsletterSubscription(): string
@@ -287,6 +295,14 @@ class Features
     public static function hasSignInHandoffFeatures(): bool
     {
         return static::enabled(static::signInHandoff());
+    }
+
+    /**
+     * Determine whether the device-code sign-in is enabled.
+     */
+    public static function hasDeviceCodeFeatures(): bool
+    {
+        return static::enabled(static::deviceCode());
     }
 
     /**
