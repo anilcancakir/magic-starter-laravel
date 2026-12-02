@@ -74,6 +74,7 @@ Every feature is off until its key is in the `features` array of `config/magic-s
 | `sessions` | The signed-in devices (Sanctum tokens) of the caller, with revocation | yes |
 | `social-login` | Google, Apple, GitHub and Microsoft sign-in, connect and disconnect | yes |
 | `sign-in-handoff` | A single-use code that moves a signed-in session to another origin | no, uncomment it |
+| `device-code` | Device-code sign-in: a TV shows a code and a signed-in session approves it | yes |
 | `newsletter-subscription` | The caller's newsletter toggle and a public unsubscribe link | yes |
 | `analytics-preference` | The caller's account-level analytics opt-out, read and set at `user/analytics` | yes |
 | `extended-profile` | Phone, timezone and locale on the profile | yes |
@@ -104,6 +105,10 @@ Phone OTP ships with `LogOtpProvider`, which writes the code to the log and send
 Social sign-in covers Google, Apple, GitHub and Microsoft (`MAGIC_STARTER_SOCIAL_PROVIDERS`) two ways: a native ID token posted to `auth/social/{provider}/token`, and a browser flow the backend hosts (`auth/social/{provider}/redirect`, then `auth/social/exchange` with a one-time code). A signed-in user links and unlinks providers and sets a first password. The callback URLs in `MAGIC_STARTER_SOCIAL_IOS_REDIRECT` and `MAGIC_STARTER_SOCIAL_ANDROID_REDIRECT` must equal the client's.
 
 The sign-in handoff lets a signed-in page mint a single-use code (`POST auth/handoff`, 60 seconds by default) that another origin trades at `POST auth/handoff/exchange` for the same answer a login gives, two-factor included, so no bearer token ever travels in a URL. See [Social login](https://anilcancakir.com/magic-starter-laravel/docs/basics/social-login) and [Sign-in handoff](https://anilcancakir.com/magic-starter-laravel/docs/basics/sign-in-handoff).
+
+## Device-code sign-in
+
+A device without a keyboard (a TV) asks `POST auth/device/code` for a code pair, shows the `user_code` with a QR code and URL, and polls `POST auth/device/token`. A signed-in person looks the code up at `GET auth/device/{user_code}` and approves or denies it; the poll then receives a token, with the RFC 8628 errors (`authorization_pending`, `slow_down`, `access_denied`, `expired_token`) until then. A code that came through a link approves only from the device's own network (otherwise 422 `code_must_be_typed`), an account with confirmed two-factor must step up (423 `step_up_required`), and every sign-in notifies the account. Set `MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI` and schedule `model:prune --model="AnilcanCakir\MagicStarter\Models\DeviceCode"`; the package does neither. See [Device-code sign-in](https://anilcancakir.com/magic-starter-laravel/docs/basics/device-code-sign-in).
 
 ## Profile, sessions and account deletion
 

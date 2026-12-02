@@ -81,6 +81,7 @@ MagicStarter::useTeamModel(\App\Models\Team::class);
 | Profile photos | `Features::hasProfilePhotoFeatures()` | `profile-photos` |
 | Sessions | `Features::hasSessionFeatures()` | `sessions` |
 | Social login | `Features::hasSocialLoginFeatures()` | `social-login` |
+| Device-code sign-in | `Features::hasDeviceCodeFeatures()` | `device-code` |
 | Newsletter | `Features::hasNewsletterSubscriptionFeatures()` | `newsletter-subscription` |
 | Analytics preference | `Features::hasAnalyticsPreferenceFeatures()` | `analytics-preference` |
 | Extended profile | `Features::hasExtendedProfileFeatures()` | `extended-profile` |
@@ -107,7 +108,7 @@ List a feature as `Features::teams()` (and so on) in the `features` array of `co
 
 Read the matching file before you implement in that area:
 
-- `references/auth.md`: registration, login, guest users, OTP, social sign-up, the identity strategy, the token response
+- `references/auth.md`: registration, login, guest users, OTP, social sign-up, device-code sign-in, the identity strategy, the token response
 - `references/teams.md`: team creation, membership and the pivot, roles, invitations, personal teams, deletion
 - `references/two-factor.md`: enable, confirm, disable, recovery codes, the challenge flow
 - `references/profile.md`: profile updates, guest conversion, photos, sessions, password changes, account deletion
