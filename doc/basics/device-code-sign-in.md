@@ -38,7 +38,7 @@ Enable `Features::deviceCode()` (`'device-code'`). `{prefix}` is the `route_pref
 | `device_code.interval` | `5` | Seconds a device is told to wait between polls. |
 | `device_code.slow_down_step` | `5` | Seconds added to the interval for a poll that came too early. |
 | `device_code.verification_uri` | none | The page the device shows beside the code; required. |
-| `device_code.token_abilities` | `required_ability` when set, else `['*']` | The abilities of the minted token. |
+| `device_code.token_abilities` | `null`: `[required_ability]` when set, else `['device']` | The abilities of the minted token; never `*` unless you list it. |
 | `device_code.token_lifetime_minutes` | `129600` | Lifetime of the minted token (ninety days). |
 | `device_code.max_token_age` | `null` | Seconds; an approval from an older token answers 403. |
 
@@ -70,9 +70,9 @@ The `device_code` block:
 |---|---|---|---|
 | `code_ttl` | `MAGIC_STARTER_DEVICE_CODE_TTL` | `600` | Seconds a code pair lives; also the `expires_in` the device is told. |
 | `interval` | `MAGIC_STARTER_DEVICE_CODE_INTERVAL` | `5` | Seconds the device is told to keep between polls. |
-| `slow_down_step` | `MAGIC_STARTER_DEVICE_CODE_SLOW_DOWN_STEP` | `5` | A poll that arrives before the interval has passed is answered `slow_down` and the stored interval grows by this many seconds. |
-| `verification_uri` | `MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI` | none | The page the device shows beside the code. The QR code it draws carries `verification_uri_complete`, which is this value plus `?code=<user_code>`. Issuing a code throws while it is unset. |
-| `token_abilities` | `MAGIC_STARTER_REQUIRED_ABILITY` | `['*']` | The Sanctum abilities of the minted token. When `required_ability` is set the token carries just that ability, so a device token passes the ability gate but cannot approve another device. |
+| `slow_down_step` | `MAGIC_STARTER_DEVICE_CODE_SLOW_DOWN_STEP` | `5` | A poll that arrives fewer than `interval - 1` seconds after the previous one (never below one) is answered `slow_down` and the stored interval grows by this many seconds. The second of tolerance absorbs jitter, since the poll time is stored to the second. |
+| `verification_uri` | `MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI` | none | The page the device shows beside the code. The QR code it draws carries `verification_uri_complete`, which is this value plus `?code=<user_code>` (`&code=` when the value already has a query). Issuing a code throws while it is unset. |
+| `token_abilities` | none | `null` | The Sanctum abilities of the minted token. Left `null`, the token carries `[required_ability]` when that is set, else `['device']`, so a device token passes the ability gate but cannot approve another device. A list you set is minted as given: one holding `*` lets a device approve other devices. |
 | `token_lifetime_minutes` | `MAGIC_STARTER_DEVICE_CODE_TOKEN_LIFETIME` | `129600` | Minutes the minted token lives, ninety days; `sanctum.expiration` still applies on top. |
 | `max_token_age` | `MAGIC_STARTER_DEVICE_CODE_MAX_TOKEN_AGE` | `null` | Seconds. Lookup, approval and denial from a token older than this answer 403 `forbidden`; `null` is no limit. |
 
@@ -150,7 +150,7 @@ The `device_code` is the device's secret and leaves only through this answer; th
 | `error` | Meaning |
 |:--------|:--------|
 | `authorization_pending` | Nobody has decided the code yet; poll again after `interval`. |
-| `slow_down` | The poll came before `interval` had passed; the interval grew by `slow_down_step`, so wait the longer time. The limiter answers the same code with HTTP 429. |
+| `slow_down` | The poll came more than a second before `interval` had passed; the interval grew by `slow_down_step`, so wait the longer time. The limiter answers the same code with HTTP 429. |
 | `access_denied` | The approver refused the code. |
 | `expired_token` | The code is unknown, past `expires_in`, or already traded for its token. |
 
@@ -284,9 +284,9 @@ The texts live in `lang/*/notifications.php` under `device_signed_in`.
 |:--------|:------|:----|:--------|
 | `magic-starter-device-issue` | 10 / minute | address | 429 `{"error": "slow_down"}` |
 | `magic-starter-device-token` | 60 / minute | address | 429 `{"error": "slow_down"}` |
-| `magic-starter-device-approve` | 5 / 10 minutes, twice | the user, and the address | 429 `{"error": "too_many_attempts"}` |
+| `magic-starter-device-approve` | 10 / 10 minutes, twice | the user, and the address | 429 `{"error": "too_many_attempts"}` |
 
-Nobody is signed in on the device, so its limiters key on the address alone (an IPv6 address collapsed to its /64). The approver limit holds two separate budgets, one per account and one per address, shared by lookup, approval and denial, so a guess at a user code costs the same whichever endpoint makes it.
+Nobody is signed in on the device, so its limiters key on the address alone (an IPv6 address collapsed to its /64). The approver limit holds two separate budgets, one per account and one per address, shared by lookup, approval and denial, so a guess at a user code costs the same whichever endpoint makes it. One approval costs two to four calls (the lookup, a lookup after retyping the code, a 423 step-up and its retry), and the address budget is shared by every account behind one CGNAT address, hence ten rather than fewer.
 
 ---
 

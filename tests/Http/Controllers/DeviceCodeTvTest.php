@@ -145,6 +145,18 @@ class DeviceCodeTvTest extends TestCase
         $this->assertNull($row->last_polled_at);
     }
 
+    public function test_the_complete_uri_appends_the_code_to_an_existing_query(): void
+    {
+        config()->set('magic-starter.device_code.verification_uri', self::VERIFICATION_URI . '?source=tv');
+
+        $response = $this->postJson('/auth/device/code')->assertOk();
+
+        $this->assertSame(
+            self::VERIFICATION_URI . '?source=tv&code=' . $response->json('user_code'),
+            $response->json('verification_uri_complete'),
+        );
+    }
+
     public function test_issuing_without_a_name_or_a_country_stores_nulls(): void
     {
         $this->postJson('/auth/device/code', [], [
@@ -221,13 +233,31 @@ class DeviceCodeTvTest extends TestCase
         $this->assertSame(10, DeviceCode::query()->sole()->interval);
 
         // The early poll is the new reference point, and the grown interval is the one judged.
-        $this->travel(9)->seconds();
+        $this->travel(8)->seconds();
         $this->assertRefused($this->poll($deviceCode), 'slow_down');
         $this->assertSame(15, DeviceCode::query()->sole()->interval);
 
         $this->travel(15)->seconds();
         $this->assertRefused($this->poll($deviceCode), 'authorization_pending');
         $this->assertSame(15, DeviceCode::query()->sole()->interval);
+    }
+
+    /**
+     * The stored poll time has second precision, so a device keeping the interval exactly can read one second short.
+     */
+    public function test_a_poll_one_second_short_of_the_interval_is_not_early(): void
+    {
+        $deviceCode = $this->seedRow();
+
+        $this->assertRefused($this->poll($deviceCode), 'authorization_pending');
+
+        $this->travel(4)->seconds();
+        $this->assertRefused($this->poll($deviceCode), 'authorization_pending');
+        $this->assertSame(5, DeviceCode::query()->sole()->interval);
+
+        $this->travel(3)->seconds();
+        $this->assertRefused($this->poll($deviceCode), 'slow_down');
+        $this->assertSame(10, DeviceCode::query()->sole()->interval);
     }
 
     public function test_the_slow_down_step_comes_from_config(): void
@@ -319,6 +349,51 @@ class DeviceCodeTvTest extends TestCase
                 && $notification->issueCountry === 'TR',
         );
         Notification::assertCount(1);
+    }
+
+    public function test_without_configured_abilities_the_token_can_only_be_a_device(): void
+    {
+        config()->set('magic-starter.device_code.token_abilities', null);
+        config()->set('magic-starter.required_ability', null);
+        $deviceCode = $this->seedRow(status: DeviceCode::STATUS_APPROVED, user: $this->makeUser());
+
+        $plain = (string) $this->poll($deviceCode)->assertOk()->json('data.token');
+
+        $this->assertSame([
+            'device',
+        ], Sanctum::personalAccessTokenModel()::findToken($plain)?->abilities);
+
+        $this->withToken($plain)->getJson('/auth/device/BCDF-GHJK')->assertForbidden();
+    }
+
+    public function test_without_configured_abilities_the_token_carries_the_required_ability(): void
+    {
+        config()->set('magic-starter.device_code.token_abilities', null);
+        config()->set('magic-starter.required_ability', 'app');
+        $deviceCode = $this->seedRow(status: DeviceCode::STATUS_APPROVED, user: $this->makeUser());
+
+        $plain = (string) $this->poll($deviceCode)->assertOk()->json('data.token');
+
+        $this->assertSame([
+            'app',
+        ], Sanctum::personalAccessTokenModel()::findToken($plain)?->abilities);
+    }
+
+    public function test_configured_abilities_win_over_the_required_ability(): void
+    {
+        config()->set('magic-starter.device_code.token_abilities', [
+            'tv',
+            'read',
+        ]);
+        config()->set('magic-starter.required_ability', 'app');
+        $deviceCode = $this->seedRow(status: DeviceCode::STATUS_APPROVED, user: $this->makeUser());
+
+        $plain = (string) $this->poll($deviceCode)->assertOk()->json('data.token');
+
+        $this->assertSame([
+            'tv',
+            'read',
+        ], Sanctum::personalAccessTokenModel()::findToken($plain)?->abilities);
     }
 
     public function test_every_poll_after_the_mint_answers_expired_token(): void

@@ -60,7 +60,9 @@ class IssueDeviceCode implements IssuesDeviceCodes
             'device_code' => $deviceCode,
             'user_code' => $userCode,
             'verification_uri' => $verificationUri,
-            'verification_uri_complete' => $verificationUri . '?code=' . $userCode,
+            'verification_uri_complete' => $verificationUri
+                . (str_contains($verificationUri, '?') ? '&' : '?')
+                . 'code=' . $userCode,
             'expires_in' => $lifetime,
             'interval' => $interval,
         ];

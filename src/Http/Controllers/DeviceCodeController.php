@@ -22,12 +22,17 @@ class DeviceCodeController
 {
     use AuthenticatesUsers;
 
+    public function __construct(
+        protected IssuesDeviceCodes $issuer,
+        protected ExchangesDeviceCodes $exchanger,
+    ) {}
+
     /**
      * Open a device code for an unauthenticated device.
      */
     public function issue(IssueDeviceCodeRequest $request): JsonResponse
     {
-        $issued = app(IssuesDeviceCodes::class)->issue(
+        $issued = $this->issuer->issue(
             reportedName: $request->reportedName(),
             ip: $request->ip(),
             userAgent: $request->userAgent(),
@@ -46,7 +51,7 @@ class DeviceCodeController
 
         $outcome = $deviceCode === null
             ? ExchangesDeviceCodes::EXPIRED_TOKEN
-            : app(ExchangesDeviceCodes::class)->exchange(
+            : $this->exchanger->exchange(
                 $deviceCode,
                 fn (Model $user, string $name, array $abilities, int $minutes): string => $this->createAuthToken(
                     $user,

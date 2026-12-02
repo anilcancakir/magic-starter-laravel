@@ -27,6 +27,12 @@ class ExchangeDeviceCode implements ExchangesDeviceCodes
     private const GENERIC_LABEL = 'Device';
 
     /**
+     * The ability a device token carries when neither `token_abilities` nor `required_ability` names one: anything
+     * but `*`, so the token can never approve another device.
+     */
+    private const DEVICE_ABILITY = 'device';
+
+    /**
      * {@inheritDoc}
      */
     public function exchange(string $deviceCode, Closure $mint): array|string
@@ -59,12 +65,15 @@ class ExchangeDeviceCode implements ExchangesDeviceCodes
 
     /**
      * `authorization_pending`, or `slow_down` with the interval grown when the previous poll is fewer than
-     * `interval` seconds ago. Either way this poll is the new reference point.
+     * `interval - 1` seconds ago (never below one). The stored poll time has second precision, so a device keeping
+     * the interval exactly can read a second short and must not be slowed for it. Either way this poll is the new
+     * reference point.
      */
     private function pending(DeviceCode $row): string
     {
         $now = now();
-        $early = $row->last_polled_at !== null && $row->last_polled_at->diffInSeconds($now) < $row->interval;
+        $threshold = max(1, $row->interval - 1);
+        $early = $row->last_polled_at !== null && $row->last_polled_at->diffInSeconds($now) < $threshold;
 
         if ($early) {
             $row->interval += (int) config('magic-starter.device_code.slow_down_step');
@@ -94,9 +103,12 @@ class ExchangeDeviceCode implements ExchangesDeviceCodes
         // 2. Mint, then spend the code in the same transaction, so a later poll finds it consumed or nothing at all.
         $label = $this->label($row);
 
-        /** @var list<string> $abilities */
-        $abilities = (array) config('magic-starter.device_code.token_abilities');
-        $token = $mint($user, $label, $abilities, (int) config('magic-starter.device_code.token_lifetime_minutes'));
+        $token = $mint(
+            $user,
+            $label,
+            $this->abilities(),
+            (int) config('magic-starter.device_code.token_lifetime_minutes'),
+        );
 
         $row->status = DeviceCode::STATUS_CONSUMED;
         $row->consumed_at = now();
@@ -110,6 +122,27 @@ class ExchangeDeviceCode implements ExchangesDeviceCodes
         return [
             'user' => $user,
             'token' => $token,
+        ];
+    }
+
+    /**
+     * The configured `token_abilities` when set, else the host's `required_ability`, else a single non-`*` ability.
+     * A configured list holding `*` is the host's explicit choice and is minted as given.
+     *
+     * @return list<string>
+     */
+    private function abilities(): array
+    {
+        $configured = config('magic-starter.device_code.token_abilities');
+
+        if (is_array($configured)) {
+            return array_values(array_map('strval', $configured));
+        }
+
+        $required = config('magic-starter.required_ability');
+
+        return [
+            is_string($required) && $required !== '' ? $required : self::DEVICE_ABILITY,
         ];
     }
 

@@ -413,11 +413,11 @@ class DeviceCodeApprovalTest extends TestCase
         $this->approve($user, entry: 'typed')->assertNotFound();
     }
 
-    public function test_the_sixth_call_in_ten_minutes_is_refused(): void
+    public function test_the_eleventh_call_in_ten_minutes_is_refused(): void
     {
         $user = $this->makeUser();
 
-        for ($attempt = 0; $attempt < 5; $attempt++) {
+        for ($attempt = 0; $attempt < 10; $attempt++) {
             $this->app['auth']->forgetGuards();
             $this->lookup($user, code: 'ZZZZ-ZZZZ')->assertNotFound();
         }
@@ -434,7 +434,7 @@ class DeviceCodeApprovalTest extends TestCase
 
     public function test_the_address_budget_is_shared_by_every_account(): void
     {
-        for ($attempt = 0; $attempt < 5; $attempt++) {
+        for ($attempt = 0; $attempt < 10; $attempt++) {
             $this->app['auth']->forgetGuards();
             $this->lookup(
                 $this->makeUser(email: "user{$attempt}@example.test"),
@@ -451,7 +451,7 @@ class DeviceCodeApprovalTest extends TestCase
     {
         $user = $this->makeUser();
 
-        for ($attempt = 0; $attempt < 5; $attempt++) {
+        for ($attempt = 0; $attempt < 10; $attempt++) {
             $this->app['auth']->forgetGuards();
             $this->lookup($user, code: 'ZZZZ-ZZZZ', ip: '192.0.2.' . ($attempt + 1))->assertNotFound();
         }

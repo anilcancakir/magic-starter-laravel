@@ -1293,10 +1293,13 @@ return [
     | device shows beside the code, and the QR it draws carries the code on
     | top of it.
     |
-    | The minted token carries `token_abilities` (by default the
-    | `required_ability` when one is set, else `*`) and lives
-    | `token_lifetime_minutes` (default 129600, ninety days). Only a token that
-    | can `*` may approve, so a device token cannot approve another device.
+    | The minted token carries `token_abilities` and lives
+    | `token_lifetime_minutes` (default 129600, ninety days). Left null (the
+    | default), the abilities are `[required_ability]` when that is set, else
+    | `['device']`. Only a token that can `*` may approve, so a device token
+    | cannot approve another device. A list you set here is minted as given:
+    | one holding `*` lets a device approve other devices, and is yours to
+    | choose.
     | `max_token_age` (seconds, null for no limit) also refuses an approval
     | from a token older than that, as `handoff.max_token_age` does.
     |
@@ -1307,10 +1310,7 @@ return [
         'interval' => (int) env('MAGIC_STARTER_DEVICE_CODE_INTERVAL', 5),
         'slow_down_step' => (int) env('MAGIC_STARTER_DEVICE_CODE_SLOW_DOWN_STEP', 5),
         'verification_uri' => env('MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI'),
-        'token_abilities' => is_string(env('MAGIC_STARTER_REQUIRED_ABILITY'))
-            && env('MAGIC_STARTER_REQUIRED_ABILITY') !== ''
-            ? [env('MAGIC_STARTER_REQUIRED_ABILITY')]
-            : ['*'],
+        'token_abilities' => null,
         'token_lifetime_minutes' => (int) env('MAGIC_STARTER_DEVICE_CODE_TOKEN_LIFETIME', 129600),
         'max_token_age' => env('MAGIC_STARTER_DEVICE_CODE_MAX_TOKEN_AGE') === null
             ? null

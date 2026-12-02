@@ -1233,17 +1233,20 @@ class MagicStarterServiceProvider extends ServiceProvider
         // The approver's half: lookup, approve and deny share both budgets, so
         // a guess at a user code costs the same whichever endpoint makes it.
         // Two separate limits, one per account and one per address, so a fresh
-        // account on the same network starts with no fresh address budget.
+        // account on the same network starts with no fresh address budget. One
+        // honest approval costs two to four calls (lookup, a retyped lookup, a
+        // 423 step-up and its retry), and the address budget is shared behind
+        // CGNAT, so each allows ten in ten minutes.
         $approverRefusal = static fn (Request $request, array $headers) => response()->json([
             'error' => 'too_many_attempts',
         ], 429, $headers);
 
         RateLimiter::for('magic-starter-device-approve', function ($request) use ($approverRefusal) {
             return [
-                Limit::perMinutes(10, 5)
+                Limit::perMinutes(10, 10)
                     ->by('user|' . $request->user()?->getAuthIdentifier())
                     ->response($approverRefusal),
-                Limit::perMinutes(10, 5)
+                Limit::perMinutes(10, 10)
                     ->by('ip|' . $this->addressKey($request))
                     ->response($approverRefusal),
             ];
