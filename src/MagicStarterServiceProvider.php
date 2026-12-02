@@ -113,6 +113,8 @@ class MagicStarterServiceProvider extends ServiceProvider
         $this->app->bind(Contracts\ClaimsGuestAccounts::class, Actions\ClaimGuestAccount::class);
         $this->app->bind(Contracts\IssuesHandoffCodes::class, Actions\IssueHandoffCode::class);
         $this->app->bind(Contracts\ExchangesHandoffCodes::class, Actions\ExchangeHandoffCode::class);
+        $this->app->bind(Contracts\IssuesDeviceCodes::class, Actions\IssueDeviceCode::class);
+        $this->app->bind(Contracts\ExchangesDeviceCodes::class, Actions\ExchangeDeviceCode::class);
         $this->app->bind(Contracts\SendsOtpCodes::class, Actions\LogOtpProvider::class);
         $this->app->bind(Contracts\VerifiesOtpCodes::class, Actions\CacheOtpVerifier::class);
         $this->app->singleton(Support\TwoFactorAuthenticationProvider::class);
@@ -1212,6 +1214,26 @@ class MagicStarterServiceProvider extends ServiceProvider
 
         RateLimiter::for('magic-starter-auth-handoff-exchange', function ($request) {
             return Limit::perMinute(10)->by($this->addressKey($request));
+        });
+
+        // Device-code sign-in, the device's half: nobody is signed in on it, so
+        // both bucket on the address. A device issues one code per sign-in; the
+        // poll is paced by `slow_down`, and its limit only stops a flood from
+        // queueing on the row lock. A refusal keeps the endpoints' never-cached
+        // `{error}` shape.
+        $deviceRefusal = static fn (Request $request, array $headers) => response()->json([
+            'error' => 'slow_down',
+        ], 429, [
+            ...$headers,
+            'Cache-Control' => 'no-store',
+        ]);
+
+        RateLimiter::for('magic-starter-device-issue', function ($request) use ($deviceRefusal) {
+            return Limit::perMinute(10)->by($this->addressKey($request))->response($deviceRefusal);
+        });
+
+        RateLimiter::for('magic-starter-device-token', function ($request) use ($deviceRefusal) {
+            return Limit::perMinute(60)->by($this->addressKey($request))->response($deviceRefusal);
         });
 
         RateLimiter::for('magic-starter-auth-password-reset', function ($request) {

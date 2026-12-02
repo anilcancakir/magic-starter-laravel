@@ -189,8 +189,9 @@ jobs:
       # SQLite ignores `for update`; only a real PostgreSQL shows a dropped row lock.
       # AiRunResource rides along: PostgreSQL alone puts nulls first in a descending sort.
       # RewriteStoredClassNames rides along: its exact-match updates are the claim to prove off SQLite.
+      # DeviceCode rides along: its poll race holds the row from a second connection, which SQLite cannot show.
       - name: Run support tests
-        run: vendor/bin/phpunit --filter 'Support|AiRunResource|RewriteStoredClassNames'
+        run: vendor/bin/phpunit --filter 'Support|AiRunResource|RewriteStoredClassNames|DeviceCode'
 
   lint:
     runs-on: ubuntu-latest

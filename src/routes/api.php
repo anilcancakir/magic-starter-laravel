@@ -13,6 +13,7 @@ use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Controllers\AnalyticsPreferenceController;
 use AnilcanCakir\MagicStarter\Http\Controllers\AuthController;
 use AnilcanCakir\MagicStarter\Http\Controllers\BillingController;
+use AnilcanCakir\MagicStarter\Http\Controllers\DeviceCodeController;
 use AnilcanCakir\MagicStarter\Http\Controllers\EmailVerificationController;
 use AnilcanCakir\MagicStarter\Http\Controllers\GuestAuthController;
 use AnilcanCakir\MagicStarter\Http\Controllers\HandoffController;
@@ -96,6 +97,18 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 Route::post('handoff/exchange', [HandoffController::class, 'exchange']);
             }
         });
+
+        // The device's half of a device-code sign-in (RFC 8628): it asks for a
+        // code, then polls until a signed-in session decides it. Nobody is signed
+        // in on the device, so both limiters bucket on the address alone.
+        if (Features::hasDeviceCodeFeatures()) {
+            Route::prefix('auth/device')->group(function (): void {
+                Route::post('code', [DeviceCodeController::class, 'issue'])
+                    ->middleware(['throttle:magic-starter-device-issue']);
+                Route::post('token', [DeviceCodeController::class, 'token'])
+                    ->middleware(['throttle:magic-starter-device-token']);
+            });
+        }
 
         Route::prefix('auth')->middleware(['throttle:magic-starter-auth-password-reset'])->group(function (): void {
             Route::post('forgot-password', [PasswordResetController::class, 'sendResetLinkEmail']);
