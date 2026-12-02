@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Http\Requests;
 
+use AnilcanCakir\MagicStarter\Support\NetworkAddress;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -14,11 +15,6 @@ use Illuminate\Http\Exceptions\HttpResponseException;
  */
 class IssueDeviceCodeRequest extends FormRequest
 {
-    /**
-     * Cloudflare's country header; `XX` is its word for an address it could not place.
-     */
-    private const COUNTRY_HEADER = 'CF-IPCountry';
-
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -52,16 +48,11 @@ class IssueDeviceCodeRequest extends FormRequest
     }
 
     /**
-     * The ISO 3166-1 alpha-2 country the edge placed the caller in, or null.
-     *
-     * Informational only (the approving person reads it): without Cloudflare in front the caller writes the header
-     * itself, so it never decides anything.
+     * The country the edge placed the device in, or null; see {@see NetworkAddress::country()}.
      */
     public function issueCountry(): ?string
     {
-        $country = strtoupper((string) $this->header(self::COUNTRY_HEADER, ''));
-
-        return preg_match('/^[A-Z]{2}$/', $country) === 1 && $country !== 'XX' ? $country : null;
+        return NetworkAddress::country($this);
     }
 
     /**

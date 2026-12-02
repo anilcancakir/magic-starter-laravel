@@ -13,6 +13,7 @@ use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Controllers\AnalyticsPreferenceController;
 use AnilcanCakir\MagicStarter\Http\Controllers\AuthController;
 use AnilcanCakir\MagicStarter\Http\Controllers\BillingController;
+use AnilcanCakir\MagicStarter\Http\Controllers\DeviceApprovalController;
 use AnilcanCakir\MagicStarter\Http\Controllers\DeviceCodeController;
 use AnilcanCakir\MagicStarter\Http\Controllers\EmailVerificationController;
 use AnilcanCakir\MagicStarter\Http\Controllers\GuestAuthController;
@@ -176,6 +177,19 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 if (Features::hasSignInHandoffFeatures()) {
                     Route::post('handoff', [HandoffController::class, 'issue'])
                         ->middleware('throttle:magic-starter-auth-handoff');
+                }
+
+                // The approver's half of a device-code sign-in: a signed-in
+                // person looks up the code a device shows, then decides it.
+                // One limiter for all three, so a guess costs the same anywhere.
+                if (Features::hasDeviceCodeFeatures()) {
+                    Route::prefix('device/{user_code}')
+                        ->middleware('throttle:magic-starter-device-approve')
+                        ->group(function (): void {
+                            Route::get('/', [DeviceApprovalController::class, 'show']);
+                            Route::post('approve', [DeviceApprovalController::class, 'approve']);
+                            Route::post('deny', [DeviceApprovalController::class, 'deny']);
+                        });
                 }
             });
 
