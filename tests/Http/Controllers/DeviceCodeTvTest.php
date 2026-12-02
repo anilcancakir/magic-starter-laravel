@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
@@ -135,7 +136,7 @@ class DeviceCodeTvTest extends TestCase
 
         $this->assertSame(hash('sha256', $deviceCode), $row->device_code_hash);
         $this->assertSame(DeviceUserCodes::normalise($userCode), $row->user_code);
-        $this->assertSame(DeviceCode::STATUS_PENDING, $row->status);
+        $this->assertSame(DeviceCodeStatus::PENDING, $row->status);
         $this->assertSame(5, $row->interval);
         $this->assertSame('127.0.0.1', $row->issue_ip);
         $this->assertSame(self::TV_AGENT, $row->issue_user_agent);
@@ -274,7 +275,7 @@ class DeviceCodeTvTest extends TestCase
 
     public function test_a_denied_code_answers_access_denied(): void
     {
-        $deviceCode = $this->seedRow(status: DeviceCode::STATUS_DENIED, user: $this->makeUser());
+        $deviceCode = $this->seedRow(status: DeviceCodeStatus::DENIED, user: $this->makeUser());
 
         $this->assertRefused($this->poll($deviceCode), 'access_denied');
     }
@@ -285,7 +286,7 @@ class DeviceCodeTvTest extends TestCase
         $expiredPending = $this->seedRow(deviceCode: 'expired-pending', expiresAt: now()->subSecond());
         $expiredApproved = $this->seedRow(
             deviceCode: 'expired-approved',
-            status: DeviceCode::STATUS_APPROVED,
+            status: DeviceCodeStatus::APPROVED,
             user: $user,
             expiresAt: now()->subSecond(),
         );
@@ -311,7 +312,7 @@ class DeviceCodeTvTest extends TestCase
     public function test_an_approved_code_mints_one_token_for_the_approving_user(): void
     {
         $user = $this->makeUser();
-        $deviceCode = $this->seedRow(status: DeviceCode::STATUS_APPROVED, user: $user);
+        $deviceCode = $this->seedRow(status: DeviceCodeStatus::APPROVED, user: $user);
 
         $response = $this->poll($deviceCode, agent: 'Watchools/1.0 poll', ip: '198.51.100.4');
 
@@ -339,7 +340,7 @@ class DeviceCodeTvTest extends TestCase
 
         $row = DeviceCode::query()->sole();
 
-        $this->assertSame(DeviceCode::STATUS_CONSUMED, $row->status);
+        $this->assertSame(DeviceCodeStatus::CONSUMED, $row->status);
         $this->assertTrue($row->consumed_at->equalTo(now()));
 
         Notification::assertSentTo(
@@ -356,7 +357,7 @@ class DeviceCodeTvTest extends TestCase
     {
         config()->set('magic-starter.device_code.token_abilities', null);
         config()->set('magic-starter.required_ability', null);
-        $deviceCode = $this->seedRow(status: DeviceCode::STATUS_APPROVED, user: $this->makeUser());
+        $deviceCode = $this->seedRow(status: DeviceCodeStatus::APPROVED, user: $this->makeUser());
 
         $plain = (string) $this->poll($deviceCode)->assertOk()->json('data.token');
 
@@ -371,7 +372,7 @@ class DeviceCodeTvTest extends TestCase
     {
         config()->set('magic-starter.device_code.token_abilities', null);
         config()->set('magic-starter.required_ability', 'app');
-        $deviceCode = $this->seedRow(status: DeviceCode::STATUS_APPROVED, user: $this->makeUser());
+        $deviceCode = $this->seedRow(status: DeviceCodeStatus::APPROVED, user: $this->makeUser());
 
         $plain = (string) $this->poll($deviceCode)->assertOk()->json('data.token');
 
@@ -387,7 +388,7 @@ class DeviceCodeTvTest extends TestCase
             'read',
         ]);
         config()->set('magic-starter.required_ability', 'app');
-        $deviceCode = $this->seedRow(status: DeviceCode::STATUS_APPROVED, user: $this->makeUser());
+        $deviceCode = $this->seedRow(status: DeviceCodeStatus::APPROVED, user: $this->makeUser());
 
         $plain = (string) $this->poll($deviceCode)->assertOk()->json('data.token');
 
@@ -405,7 +406,7 @@ class DeviceCodeTvTest extends TestCase
     {
         Exceptions::fake();
         Notification::shouldReceive('send')->once()->andThrow(new RuntimeException('Mail transport is down.'));
-        $deviceCode = $this->seedRow(status: DeviceCode::STATUS_APPROVED, user: $this->makeUser());
+        $deviceCode = $this->seedRow(status: DeviceCodeStatus::APPROVED, user: $this->makeUser());
 
         $response = $this->poll($deviceCode);
 
@@ -415,7 +416,7 @@ class DeviceCodeTvTest extends TestCase
             PersonalAccessToken::class,
             Sanctum::personalAccessTokenModel()::findToken((string) $response->json('data.token')),
         );
-        $this->assertSame(DeviceCode::STATUS_CONSUMED, DeviceCode::query()->sole()->status);
+        $this->assertSame(DeviceCodeStatus::CONSUMED, DeviceCode::query()->sole()->status);
         Exceptions::assertReported(
             fn (RuntimeException $exception): bool => $exception->getMessage() === 'Mail transport is down.',
         );
@@ -423,7 +424,7 @@ class DeviceCodeTvTest extends TestCase
 
     public function test_every_poll_after_the_mint_answers_expired_token(): void
     {
-        $deviceCode = $this->seedRow(status: DeviceCode::STATUS_APPROVED, user: $this->makeUser());
+        $deviceCode = $this->seedRow(status: DeviceCodeStatus::APPROVED, user: $this->makeUser());
 
         $this->poll($deviceCode)->assertOk();
         $unknown = $this->poll('never-issued');
@@ -441,13 +442,13 @@ class DeviceCodeTvTest extends TestCase
         $user = $this->makeUser();
         $named = $this->seedRow(
             deviceCode: 'named',
-            status: DeviceCode::STATUS_APPROVED,
+            status: DeviceCodeStatus::APPROVED,
             user: $user,
             issueAgent: null,
         );
         $bare = $this->seedRow(
             deviceCode: 'bare',
-            status: DeviceCode::STATUS_APPROVED,
+            status: DeviceCodeStatus::APPROVED,
             user: $user,
             issueAgent: 'curl-ish/1.0',
             reportedName: null,
@@ -463,7 +464,7 @@ class DeviceCodeTvTest extends TestCase
     public function test_an_approved_code_whose_user_is_gone_answers_expired_token(): void
     {
         $user = $this->makeUser();
-        $deviceCode = $this->seedRow(status: DeviceCode::STATUS_APPROVED, user: $user);
+        $deviceCode = $this->seedRow(status: DeviceCodeStatus::APPROVED, user: $user);
 
         // The foreign key cascades on a real delete; a soft-deleting host or a missed cascade leaves the row.
         Schema::disableForeignKeyConstraints();
@@ -486,7 +487,7 @@ class DeviceCodeTvTest extends TestCase
         }
 
         $user = $this->makeUser();
-        $deviceCode = $this->seedRow(status: DeviceCode::STATUS_APPROVED, user: $user);
+        $deviceCode = $this->seedRow(status: DeviceCodeStatus::APPROVED, user: $user);
 
         config()->set('database.connections.device_code_holder', config('database.connections.pgsql'));
         $holder = DB::connection('device_code_holder');
@@ -518,7 +519,7 @@ class DeviceCodeTvTest extends TestCase
 
         $this->assertSame(0, $tokenInserts);
         $this->assertSame(0, PersonalAccessToken::query()->count());
-        $this->assertSame(DeviceCode::STATUS_APPROVED, DeviceCode::query()->sole()->status);
+        $this->assertSame(DeviceCodeStatus::APPROVED, DeviceCode::query()->sole()->status);
         Notification::assertNothingSent();
 
         // Released, the row mints exactly once.
@@ -560,7 +561,7 @@ class DeviceCodeTvTest extends TestCase
      */
     private function seedRow(
         string $deviceCode = 'device-code',
-        string $status = DeviceCode::STATUS_PENDING,
+        DeviceCodeStatus $status = DeviceCodeStatus::PENDING,
         ?DeviceCodeTvTestUser $user = null,
         ?Carbon $expiresAt = null,
         ?string $issueAgent = self::TV_AGENT,
@@ -580,7 +581,7 @@ class DeviceCodeTvTest extends TestCase
         $row->forceFill([
             'status' => $status,
             'user_id' => $user?->getKey(),
-            'approved_at' => $status === DeviceCode::STATUS_APPROVED ? now() : null,
+            'approved_at' => $status === DeviceCodeStatus::APPROVED ? now() : null,
         ])->save();
 
         return $deviceCode;

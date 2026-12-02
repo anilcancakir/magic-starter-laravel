@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Models;
 
+use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Support\ConditionallyUsesUuids;
 use AnilcanCakir\MagicStarter\Support\DeviceUserCodes;
@@ -22,7 +23,7 @@ use Illuminate\Support\Carbon;
  * @property string|int $id
  * @property string $user_code
  * @property string $device_code_hash sha256 hex of the device code, never the code.
- * @property string $status One of the `STATUS_*` constants.
+ * @property DeviceCodeStatus $status
  * @property string|int|null $user_id The deciding user; null while pending.
  * @property int $interval Seconds the device waits between polls; grows on each `slow_down`.
  * @property Carbon|null $last_polled_at
@@ -41,34 +42,6 @@ class DeviceCode extends Model
 {
     use ConditionallyUsesUuids;
     use Prunable;
-
-    /**
-     * Waiting for a person's decision.
-     *
-     * @var string
-     */
-    public const STATUS_PENDING = 'pending';
-
-    /**
-     * Approved; the next poll mints the token.
-     *
-     * @var string
-     */
-    public const STATUS_APPROVED = 'approved';
-
-    /**
-     * Denied by the person; the device's poll answers `access_denied`.
-     *
-     * @var string
-     */
-    public const STATUS_DENIED = 'denied';
-
-    /**
-     * The token was minted; every later poll answers `expired_token`.
-     *
-     * @var string
-     */
-    public const STATUS_CONSUMED = 'consumed';
 
     /**
      * @var list<string>
@@ -96,7 +69,7 @@ class DeviceCode extends Model
      * @var array<string, mixed>
      */
     protected $attributes = [
-        'status' => self::STATUS_PENDING,
+        'status' => DeviceCodeStatus::PENDING->value,
     ];
 
     /**
@@ -107,6 +80,7 @@ class DeviceCode extends Model
     protected function casts(): array
     {
         return [
+            'status' => DeviceCodeStatus::class,
             'interval' => 'integer',
             'last_polled_at' => 'datetime',
             'expires_at' => 'datetime',

@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Actions;
 
 use AnilcanCakir\MagicStarter\Contracts\ApprovesDeviceCodes;
+use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
 use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Support\DeviceUserCodes;
 use AnilcanCakir\MagicStarter\Support\NetworkAddress;
@@ -41,7 +42,7 @@ class ApproveDeviceCode implements ApprovesDeviceCodes
             }
 
             $row->forceFill([
-                'status' => DeviceCode::STATUS_APPROVED,
+                'status' => DeviceCodeStatus::APPROVED,
                 'user_id' => $user->getKey(),
                 'approved_at' => now(),
             ])->save();
@@ -63,7 +64,7 @@ class ApproveDeviceCode implements ApprovesDeviceCodes
             }
 
             $row->forceFill([
-                'status' => DeviceCode::STATUS_DENIED,
+                'status' => DeviceCodeStatus::DENIED,
                 'user_id' => $user->getKey(),
             ])->save();
 
@@ -79,7 +80,7 @@ class ApproveDeviceCode implements ApprovesDeviceCodes
      */
     private function stillDecidable(?DeviceCode $row): bool
     {
-        return $row !== null && $row->status === DeviceCode::STATUS_PENDING && $row->expires_at->isFuture();
+        return $row !== null && $row->status === DeviceCodeStatus::PENDING && $row->expires_at->isFuture();
     }
 
     /**
@@ -89,7 +90,7 @@ class ApproveDeviceCode implements ApprovesDeviceCodes
     {
         return DeviceCode::query()
             ->where('user_code', DeviceUserCodes::normalise($userCode))
-            ->where('status', DeviceCode::STATUS_PENDING)
+            ->where('status', DeviceCodeStatus::PENDING)
             ->where('expires_at', '>', now());
     }
 }

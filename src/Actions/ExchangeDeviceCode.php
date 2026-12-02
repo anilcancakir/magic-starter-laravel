@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Actions;
 
 use AnilcanCakir\MagicStarter\Contracts\ExchangesDeviceCodes;
+use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Notifications\DeviceSignedInNotification;
@@ -53,13 +54,13 @@ class ExchangeDeviceCode implements ExchangesDeviceCodes
             ->first();
 
         // 1. Unknown, past its lifetime or already spent: one answer, so a probe learns nothing.
-        if ($row === null || $row->expires_at->isPast() || $row->status === DeviceCode::STATUS_CONSUMED) {
+        if ($row === null || $row->expires_at->isPast() || $row->status === DeviceCodeStatus::CONSUMED) {
             return self::EXPIRED_TOKEN;
         }
 
         return match ($row->status) {
-            DeviceCode::STATUS_DENIED => self::ACCESS_DENIED,
-            DeviceCode::STATUS_APPROVED => $this->mint($row, $mint),
+            DeviceCodeStatus::DENIED => self::ACCESS_DENIED,
+            DeviceCodeStatus::APPROVED => $this->mint($row, $mint),
             default => $this->pending($row),
         };
     }
@@ -111,7 +112,7 @@ class ExchangeDeviceCode implements ExchangesDeviceCodes
             (int) config('magic-starter.device_code.token_lifetime_minutes'),
         );
 
-        $row->status = DeviceCode::STATUS_CONSUMED;
+        $row->status = DeviceCodeStatus::CONSUMED;
         $row->consumed_at = now();
         $row->save();
 

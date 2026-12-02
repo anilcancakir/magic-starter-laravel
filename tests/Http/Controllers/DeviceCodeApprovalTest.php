@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Contracts\ApprovesDeviceCodes;
+use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
@@ -166,9 +167,9 @@ class DeviceCodeApprovalTest extends TestCase
     {
         $user = $this->makeUser();
         $this->seedRow(code: 'CCCCCCCC', deviceCode: 'expired', expiresAt: now()->subSecond());
-        $this->seedRow(code: 'DDDDDDDD', deviceCode: 'approved', status: DeviceCode::STATUS_APPROVED, user: $user);
-        $this->seedRow(code: 'FFFFFFFF', deviceCode: 'denied', status: DeviceCode::STATUS_DENIED, user: $user);
-        $this->seedRow(code: 'GGGGGGGG', deviceCode: 'consumed', status: DeviceCode::STATUS_CONSUMED, user: $user);
+        $this->seedRow(code: 'DDDDDDDD', deviceCode: 'approved', status: DeviceCodeStatus::APPROVED, user: $user);
+        $this->seedRow(code: 'FFFFFFFF', deviceCode: 'denied', status: DeviceCodeStatus::DENIED, user: $user);
+        $this->seedRow(code: 'GGGGGGGG', deviceCode: 'consumed', status: DeviceCodeStatus::CONSUMED, user: $user);
 
         $unknown = $this->lookup($user, code: 'ZZZZ-ZZZZ');
         $unknown->assertNotFound()->assertExactJson([
@@ -195,7 +196,7 @@ class DeviceCodeApprovalTest extends TestCase
         ])->assertForbidden();
         $this->withToken($token)->postJson($this->path('deny'))->assertForbidden();
 
-        $this->assertSame(DeviceCode::STATUS_PENDING, DeviceCode::query()->sole()->status);
+        $this->assertSame(DeviceCodeStatus::PENDING, DeviceCode::query()->sole()->status);
     }
 
     public function test_a_guest_account_cannot_look_up_approve_or_deny(): void
@@ -210,7 +211,7 @@ class DeviceCodeApprovalTest extends TestCase
         $this->approve($guest, entry: 'typed')->assertForbidden();
         $this->deny($guest)->assertForbidden();
 
-        $this->assertSame(DeviceCode::STATUS_PENDING, DeviceCode::query()->sole()->status);
+        $this->assertSame(DeviceCodeStatus::PENDING, DeviceCode::query()->sole()->status);
     }
 
     public function test_an_unauthenticated_caller_is_refused(): void
@@ -239,7 +240,7 @@ class DeviceCodeApprovalTest extends TestCase
             'entry' => 'typed',
         ])->assertForbidden();
 
-        $this->assertSame(DeviceCode::STATUS_PENDING, DeviceCode::query()->sole()->status);
+        $this->assertSame(DeviceCodeStatus::PENDING, DeviceCode::query()->sole()->status);
     }
 
     public function test_approving_binds_the_code_to_the_approver_and_the_poll_mints(): void
@@ -251,7 +252,7 @@ class DeviceCodeApprovalTest extends TestCase
 
         $row = DeviceCode::query()->sole();
 
-        $this->assertSame(DeviceCode::STATUS_APPROVED, $row->status);
+        $this->assertSame(DeviceCodeStatus::APPROVED, $row->status);
         $this->assertSame($user->getKey(), $row->user_id);
         $this->assertTrue($row->approved_at?->equalTo(now()));
 
@@ -268,12 +269,12 @@ class DeviceCodeApprovalTest extends TestCase
             ->assertExactJson([
                 'error' => 'code_must_be_typed',
             ]);
-        $this->assertSame(DeviceCode::STATUS_PENDING, DeviceCode::query()->sole()->status);
+        $this->assertSame(DeviceCodeStatus::PENDING, DeviceCode::query()->sole()->status);
         $this->assertRefusedPoll('authorization_pending');
 
         $this->app['auth']->forgetGuards();
         $this->approve($user, entry: 'typed', ip: self::OTHER_IP)->assertNoContent();
-        $this->assertSame(DeviceCode::STATUS_APPROVED, DeviceCode::query()->sole()->status);
+        $this->assertSame(DeviceCodeStatus::APPROVED, DeviceCode::query()->sole()->status);
     }
 
     public function test_a_link_from_the_devices_own_network_approves(): void
@@ -282,7 +283,7 @@ class DeviceCodeApprovalTest extends TestCase
 
         $this->approve($this->makeUser(), entry: 'link', ip: self::DEVICE_IP)->assertNoContent();
 
-        $this->assertSame(DeviceCode::STATUS_APPROVED, DeviceCode::query()->sole()->status);
+        $this->assertSame(DeviceCodeStatus::APPROVED, DeviceCode::query()->sole()->status);
     }
 
     public function test_one_ipv6_64_is_one_network(): void
@@ -311,7 +312,7 @@ class DeviceCodeApprovalTest extends TestCase
             ->assertStatus(422)
             ->assertJsonValidationErrors('entry');
 
-        $this->assertSame(DeviceCode::STATUS_PENDING, DeviceCode::query()->sole()->status);
+        $this->assertSame(DeviceCodeStatus::PENDING, DeviceCode::query()->sole()->status);
     }
 
     public function test_a_two_factor_account_steps_up_with_its_password(): void
@@ -330,14 +331,14 @@ class DeviceCodeApprovalTest extends TestCase
             'password' => 'wrong',
         ])->assertStatus(422)->assertJsonValidationErrors('password');
 
-        $this->assertSame(DeviceCode::STATUS_PENDING, DeviceCode::query()->sole()->status);
+        $this->assertSame(DeviceCodeStatus::PENDING, DeviceCode::query()->sole()->status);
 
         $this->app['auth']->forgetGuards();
         $this->approve($user, entry: 'typed', proof: [
             'password' => self::PASSWORD,
         ])->assertNoContent();
 
-        $this->assertSame(DeviceCode::STATUS_APPROVED, DeviceCode::query()->sole()->status);
+        $this->assertSame(DeviceCodeStatus::APPROVED, DeviceCode::query()->sole()->status);
     }
 
     public function test_a_password_less_two_factor_account_steps_up_with_its_code(): void
@@ -391,7 +392,7 @@ class DeviceCodeApprovalTest extends TestCase
         $this->approve($this->makeUser(), entry: 'typed')->assertNotFound()->assertExactJson([
             'error' => 'invalid_code',
         ]);
-        $this->assertSame(DeviceCode::STATUS_PENDING, DeviceCode::query()->sole()->status);
+        $this->assertSame(DeviceCodeStatus::PENDING, DeviceCode::query()->sole()->status);
     }
 
     /**
@@ -407,7 +408,7 @@ class DeviceCodeApprovalTest extends TestCase
         $error = app(ApprovesDeviceCodes::class)->approve($user, self::DISPLAY_CODE, true, self::DEVICE_IP);
 
         $this->assertSame(ApprovesDeviceCodes::INVALID_CODE, $error);
-        $this->assertSame(DeviceCode::STATUS_PENDING, DeviceCode::query()->sole()->status);
+        $this->assertSame(DeviceCodeStatus::PENDING, DeviceCode::query()->sole()->status);
 
         $this->travelBack();
         $this->freezeSecond();
@@ -416,7 +417,7 @@ class DeviceCodeApprovalTest extends TestCase
 
         $this->assertFalse(app(ApprovesDeviceCodes::class)->deny($user, 'CCCC-CCCC'));
         $this->assertSame(
-            DeviceCode::STATUS_PENDING,
+            DeviceCodeStatus::PENDING,
             DeviceCode::query()->where('user_code', 'CCCCCCCC')->sole()->status,
         );
     }
@@ -430,7 +431,7 @@ class DeviceCodeApprovalTest extends TestCase
 
         $row = DeviceCode::query()->sole();
 
-        $this->assertSame(DeviceCode::STATUS_DENIED, $row->status);
+        $this->assertSame(DeviceCodeStatus::DENIED, $row->status);
         $this->assertSame($user->getKey(), $row->user_id);
         $this->assertNull($row->approved_at);
         $this->assertRefusedPoll('access_denied');
@@ -580,7 +581,7 @@ class DeviceCodeApprovalTest extends TestCase
     private function seedRow(
         string $code = self::USER_CODE,
         string $deviceCode = self::DEVICE_CODE,
-        string $status = DeviceCode::STATUS_PENDING,
+        DeviceCodeStatus $status = DeviceCodeStatus::PENDING,
         ?DeviceCodeApprovalTestUser $user = null,
         ?Carbon $expiresAt = null,
         string $issueIp = self::DEVICE_IP,
@@ -599,7 +600,7 @@ class DeviceCodeApprovalTest extends TestCase
         $row->forceFill([
             'status' => $status,
             'user_id' => $user?->getKey(),
-            'approved_at' => $status === DeviceCode::STATUS_APPROVED ? now() : null,
+            'approved_at' => $status === DeviceCodeStatus::APPROVED ? now() : null,
         ])->save();
     }
 

@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Models;
 
+use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
 use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
@@ -65,7 +66,8 @@ final class DeviceCodeTest extends TestCase
     {
         $row = $this->makeRow()->fresh();
 
-        $this->assertSame(DeviceCode::STATUS_PENDING, $row->status);
+        $this->assertSame(DeviceCodeStatus::PENDING, $row->status);
+        $this->assertSame('pending', $row->getRawOriginal('status'));
         $this->assertTrue(Str::isUuid((string) $row->getKey()));
         $this->assertSame(5, $row->interval);
         $this->assertInstanceOf(Carbon::class, $row->expires_at);
@@ -109,14 +111,15 @@ final class DeviceCodeTest extends TestCase
         $row = $this->makeRow();
         $row->forceFill([
             'user_id' => $user->getKey(),
-            'status' => DeviceCode::STATUS_APPROVED,
+            'status' => DeviceCodeStatus::APPROVED,
             'approved_at' => now(),
         ])->save();
 
         $fresh = $row->fresh();
 
         $this->assertTrue($fresh->user->is($user));
-        $this->assertSame(DeviceCode::STATUS_APPROVED, $fresh->status);
+        $this->assertSame(DeviceCodeStatus::APPROVED, $fresh->status);
+        $this->assertSame('approved', $fresh->getRawOriginal('status'));
         $this->assertInstanceOf(Carbon::class, $fresh->approved_at);
     }
 

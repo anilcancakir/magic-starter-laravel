@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Models\AiRunAttempt;
 use AnilcanCakir\MagicStarter\Models\BillingEvent;
+use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Models\SupportFeedback;
 use AnilcanCakir\MagicStarter\Models\SupportMessageAttachment;
 use Illuminate\Database\Eloquent\Model;
@@ -129,7 +130,11 @@ class ModelAuditListener
      * per model call, plus one per attempt, with the prompt bodies the run log
      * prunes on its own schedule). The support attachment rows
      * carry no `user_id`, so an erasure could not find their audit copies, and
-     * the feedback comments are customer text the trail does not need.
+     * the feedback comments are customer text the trail does not need. A device
+     * code is a live credential: its create would copy the user code, every
+     * early poll would write a row, and the prune would copy the issuing
+     * address and agent. It is skipped here rather than through `audit.exclude`
+     * so a host's already published config is covered too.
      *
      * Pivots and the membership model are skipped because a pivot has no key of
      * its own in integer mode (`Pivot::$incrementing` is false), so its row
@@ -146,6 +151,7 @@ class ModelAuditListener
             || $model instanceof AiRun
             || $model instanceof AiRunAttempt
             || $model instanceof BillingEvent
+            || $model instanceof DeviceCode
             || $model instanceof SupportMessageAttachment
             || $model instanceof SupportFeedback
             || $model instanceof Pivot) {

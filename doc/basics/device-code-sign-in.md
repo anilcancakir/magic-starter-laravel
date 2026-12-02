@@ -310,7 +310,7 @@ Schedule::command('model:prune', [
 ])->daily();
 ```
 
-   A row is pruned one day after its `expires_at`, whatever its status.
+   A row is pruned one day after its `expires_at`, whatever its status (`Enums\DeviceCodeStatus`: `pending`, `approved`, `denied`, `consumed`). With the audit feature on, a device code is never written to the audit trail, by its create, a poll or the prune: it is a live credential, and no `audit.exclude` entry is needed.
 4. Enable `sessions` so the notification's `revoke_path` works, and set `MAGIC_STARTER_REQUIRED_ABILITY` if the host narrows its tokens.
 5. Put a CDN such as Cloudflare in front when you want the country lines; without it they are `null`.
 
