@@ -276,7 +276,7 @@ A refusal is a `SocialSignInRefused` carrying a stable `code`.
 
 | Contract | Default action | Role |
 |---|---|---|
-| `ResolvesSocialUsers` | `Actions\ResolveSocialUser` | `resolve(VerifiedIdentity, Request): Authenticatable`. Maps an identity to its linked user, or creates one. Never links by email. |
+| `ResolvesSocialUsers` | `Actions\ResolveSocialUser` | `resolve(VerifiedIdentity, Request): Authenticatable`. Maps an identity to its linked user, or creates one. Links by email only to claim an unverified account whose address the provider vouches for. |
 | `CreatesUsersFromProvider` | `Actions\CreateUserFromProvider` | `create(VerifiedIdentity, Request): Authenticatable`. Writes a new password-less user and its link atomically. |
 | `ConnectsSocialAccounts` | `Actions\ConnectSocialAccount` | `connect(Authenticatable, VerifiedIdentity, ?string $refreshToken, ?string $clientId, ?bool $ownerConfirmed): Model`. Refuses rather than moves a link. |
 | `DisconnectsSocialAccounts` | `Actions\DisconnectSocialAccount` | `disconnect(Authenticatable, string $provider): void`. Refuses the last sign-in method of a password-less user. |

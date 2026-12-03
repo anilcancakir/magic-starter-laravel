@@ -13,7 +13,10 @@ use Illuminate\Http\Request;
  * The answer is keyed on the linked `social_accounts` row, never on the email:
  * an implementation must not attach an identity to an existing account because
  * the addresses match, since a provider's email claim is not proof that the
- * person owns the account holding that address.
+ * person owns the account holding that address. The one exception is an
+ * account that never verified its address either: a provider that vouches for
+ * the address proves the mailbox as a reset would, so the default action
+ * claims that account after dropping everything its pre-registrant could use.
  */
 interface ResolvesSocialUsers
 {

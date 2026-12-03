@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Tests\Social;
 
 use AnilcanCakir\MagicStarter\Contracts\ConnectsSocialAccounts;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesSocialUsers;
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Controllers\EmailVerificationController;
 use AnilcanCakir\MagicStarter\Http\Controllers\PasswordResetController;
 use AnilcanCakir\MagicStarter\MagicStarter;
@@ -248,6 +249,118 @@ class UnconfirmedLinksTest extends TestCase
         );
     }
 
+    /**
+     * A provider that vouches for the address proves control of the mailbox as
+     * a reset does, so the unverified account is claimed rather than refused:
+     * whatever its pre-registrant could still hold (the password, every token,
+     * the remember token, an unconfirmed link) goes before the owner signs in.
+     */
+    public function test_a_provider_verified_sign_in_claims_an_unverified_account(): void
+    {
+        $user = $this->makeUser();
+        $user->forceFill([
+            'remember_token' => 'pre-registrant-remember-token',
+        ])->save();
+        $this->link($user, 'microsoft', 'm-1', false);
+        $user->createToken('pre-registrant-phone');
+
+        $resolved = $this->resolve($this->google());
+
+        $this->assertSame($user->getKey(), $resolved->getAuthIdentifier());
+        $claimed = $user->fresh();
+        $this->assertNull($claimed?->password);
+        $this->assertNotNull($claimed?->email_verified_at);
+        $this->assertNotSame('pre-registrant-remember-token', $claimed?->remember_token);
+        $this->assertSame(0, DB::table('personal_access_tokens')->count());
+        $link = SocialAccount::query()->sole();
+        $this->assertSame('google', $link->provider);
+        $this->assertTrue($link->owner_confirmed);
+    }
+
+    public function test_a_claimed_account_answers_the_next_sign_in_through_its_link(): void
+    {
+        $user = $this->makeUser();
+        $this->resolve($this->google());
+
+        $resolved = $this->resolve($this->google());
+
+        $this->assertSame($user->getKey(), $resolved->getAuthIdentifier());
+        $this->assertSame(1, SocialAccount::query()->count());
+    }
+
+    public function test_a_claim_keeps_the_confirmed_links(): void
+    {
+        $user = $this->makeUser();
+        $this->link($user, 'apple', 'a-1', true);
+
+        $this->resolve($this->google());
+
+        $this->assertEqualsCanonicalizing(
+            [
+                'apple',
+                'google',
+            ],
+            SocialAccount::query()->pluck('provider')->all(),
+        );
+    }
+
+    public function test_a_claim_turns_two_factor_authentication_off_when_the_feature_is_on(): void
+    {
+        config([
+            'magic-starter.features' => [
+                Features::twoFactorAuthentication(),
+            ],
+        ]);
+        Schema::table('users', function (Blueprint $table): void {
+            $table->text('two_factor_secret')->nullable();
+            $table->text('two_factor_recovery_codes')->nullable();
+            $table->timestamp('two_factor_confirmed_at')->nullable();
+        });
+        $user = $this->makeUser();
+        $user->forceFill([
+            'two_factor_secret' => 'pre-registrant-secret',
+            'two_factor_recovery_codes' => 'pre-registrant-codes',
+            'two_factor_confirmed_at' => now(),
+        ])->save();
+
+        $this->resolve($this->google());
+
+        $claimed = DB::table('users')->sole();
+        $this->assertNull($claimed->two_factor_secret);
+        $this->assertNull($claimed->two_factor_recovery_codes);
+        $this->assertNull($claimed->two_factor_confirmed_at);
+    }
+
+    public function test_an_identity_the_provider_does_not_vouch_for_never_claims(): void
+    {
+        $user = $this->makeUser();
+        $user->createToken('owner-phone');
+
+        $refusal = $this->refusalOf(fn () => $this->resolve($this->microsoft()));
+
+        $this->assertSame('social_email_taken', $refusal->code());
+        $this->assertNotNull($user->fresh()?->password);
+        $this->assertNull($user->fresh()?->email_verified_at);
+        $this->assertSame(1, DB::table('personal_access_tokens')->count());
+        $this->assertSame(0, SocialAccount::query()->count());
+    }
+
+    public function test_a_verified_account_is_never_claimed(): void
+    {
+        $user = $this->makeUser();
+        $user->forceFill([
+            'email_verified_at' => now(),
+        ])->save();
+        $user->createToken('owner-phone');
+
+        $refusal = $this->refusalOf(fn () => $this->resolve($this->google()));
+
+        $this->assertSame('social_email_taken', $refusal->code());
+        $this->assertNotNull($user->fresh()?->password);
+        $this->assertSame(1, DB::table('personal_access_tokens')->count());
+        $this->assertSame(0, SocialAccount::query()->count());
+    }
+
     public function test_sever_is_a_no_op_without_the_social_accounts_table(): void
     {
         Schema::drop('social_accounts');
@@ -281,6 +394,17 @@ class UnconfirmedLinksTest extends TestCase
             emailVerified: false,
             name: 'Attacker',
             tenantId: 't-1',
+        );
+    }
+
+    private function google(): VerifiedIdentity
+    {
+        return new VerifiedIdentity(
+            provider: 'google',
+            providerUserId: 'g-owner',
+            email: 'Owner@Example.com',
+            emailVerified: true,
+            name: 'Owner',
         );
     }
 

@@ -11,6 +11,7 @@ Sign in with Google, Apple, GitHub and Microsoft through a backend-hosted browse
 - [Native Token Endpoint](#native-token-endpoint)
 - [Accounts and Identity](#accounts-and-identity)
   - [Provisional links](#provisional-links)
+  - [Claiming an unverified account](#claiming-an-unverified-account)
 - [Connect a Provider](#connect-a-provider)
 - [Disconnect a Provider](#disconnect-a-provider)
 - [Set a Password](#set-a-password)
@@ -324,7 +325,7 @@ Only an unreachable provider is reported as an outage. A configuration error, su
 An identity is the provider's stable subject, never the email: Google `sub`, Apple `sub`, GitHub numeric id, Microsoft `oid` within its `tid`. The resolver works in this order:
 
 1. A linked identity signs in as its user, whatever address the provider reports now.
-2. An unlinked identity whose email already belongs to an account is refused with `social_email_taken` and never linked. A provider's email claim does not prove the person owns that account; the owner signs in and connects the provider from their profile.
+2. An unlinked identity whose email already belongs to an account is refused with `social_email_taken` and never linked. A provider's email claim does not prove the person owns that account; the owner signs in and connects the provider from their profile. The one exception is an [unverified account](#claiming-an-unverified-account), which a provider-verified identity claims.
 3. An identity with no email is refused with `provider_email_missing`.
 4. Otherwise a new account is created, with no password.
 
@@ -344,6 +345,23 @@ A provider that does not verify an email lets someone register an address that i
 - it is added while the account's address is unverified, or while the account still holds another provisional link.
 
 When the mailbox owner completes a password reset or an email verification, the provisional links are deleted, Apple grants are revoked, and every token of the account is revoked. The owner signs in with the password they just set, and whoever held the identity is locked out. A link the provider vouched for is never touched.
+
+<a name="claiming-an-unverified-account"></a>
+### Claiming an unverified account
+
+A password registration proves nothing about the address either, so someone can register the owner's address with a password of their own. The owner then meets `social_email_taken` on every provider, and often has no idea the account exists.
+
+When the user model implements `MustVerifyEmail`, the account's address is still unverified, and the provider vouches for the identity's email, the sign-in claims the account instead of refusing it. A provider-verified email proves control of the mailbox the same way a password reset does. In one transaction, under a lock on the user row, the claim:
+
+- removes the password and rotates the remember token;
+- turns two-factor authentication off when the feature is enabled, so a factor the pre-registrant enrolled cannot lock the owner out;
+- revokes every token of the account;
+- links the identity as confirmed and marks the address verified, which fires `Verified` through the package's `MustVerifyEmail` trait.
+
+After the commit, the provisional links are severed as above. The owner keeps the account's teams and data, and can set a password from the profile.
+
+> [!NOTE]
+> A verified account, a user model without `MustVerifyEmail`, and an identity whose provider does not vouch for the email (Microsoft) are still refused with `social_email_taken`. A guest counts as verified and is never claimed.
 
 ---
 
@@ -487,7 +505,7 @@ Every code is a key of `lang/en/social.php`, and its sentence is translated. A c
 
 | Code | Meaning |
 |------|---------|
-| `social_email_taken` | An account with this email exists. Sign in and connect the provider from the profile. |
+| `social_email_taken` | An account with this verified email exists, or the provider did not vouch for the email. Sign in and connect the provider from the profile. |
 | `social_account_taken` | The provider account is linked to another user, or the caller already holds another account of that provider. |
 | `last_login_method` | The last sign-in method of a password-less account cannot be removed. |
 | `provider_not_supported` | Unknown provider, or not on the allowlist. |
