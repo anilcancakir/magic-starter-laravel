@@ -26,6 +26,7 @@ use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\HasApiTokens;
 use Laravel\Sanctum\Sanctum;
 use Laravel\Sanctum\SanctumServiceProvider;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 
 /**
@@ -351,6 +352,34 @@ class DeviceCodeTvTest extends TestCase
                 && $notification->issueCountry === 'TR',
         );
         Notification::assertCount(1);
+    }
+
+    /**
+     * @return array<string, array{0: int|null}>
+     */
+    public static function unusableLifetimes(): array
+    {
+        return [
+            'null' => [null],
+            'zero' => [0],
+            'negative' => [-5],
+        ];
+    }
+
+    /**
+     * A published block that omits the lifetime would otherwise mint a token that is already expired, after the code
+     * is spent.
+     */
+    #[DataProvider('unusableLifetimes')]
+    public function test_an_unusable_token_lifetime_falls_back_to_ninety_days(?int $minutes): void
+    {
+        config()->set('magic-starter.device_code.token_lifetime_minutes', $minutes);
+        $deviceCode = $this->seedRow(status: DeviceCodeStatus::APPROVED, user: $this->makeUser());
+
+        $plain = (string) $this->poll($deviceCode)->assertOk()->json('data.token');
+        $token = Sanctum::personalAccessTokenModel()::findToken($plain);
+
+        $this->assertTrue($token?->expires_at?->equalTo(now()->addMinutes(129600)));
     }
 
     public function test_without_configured_abilities_the_token_can_only_be_a_device(): void

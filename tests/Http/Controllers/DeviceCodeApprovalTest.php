@@ -199,6 +199,29 @@ class DeviceCodeApprovalTest extends TestCase
         $this->assertSame(DeviceCodeStatus::PENDING, DeviceCode::query()->sole()->status);
     }
 
+    /**
+     * The decision gate answers before any validation: a token that may not decide learns nothing about the step-up
+     * or the body, whatever it sends.
+     */
+    public function test_an_app_token_is_refused_before_the_step_up_and_the_body_are_judged(): void
+    {
+        $this->seedRow();
+        $token = $this->makeUser(twoFactor: true)->createToken('tv', ['app'])->plainTextToken;
+
+        $this->withToken($token)->postJson($this->path('approve'), [
+            'entry' => 'typed',
+        ])->assertForbidden()->assertExactJson([
+            'error' => 'forbidden',
+        ]);
+        $this->withToken($token)->postJson($this->path('approve'), [
+            'entry' => 'typed',
+            'password' => 'wrong',
+        ])->assertForbidden();
+        $this->withToken($token)->postJson($this->path('approve'))->assertForbidden();
+
+        $this->assertSame(DeviceCodeStatus::PENDING, DeviceCode::query()->sole()->status);
+    }
+
     public function test_a_guest_account_cannot_look_up_approve_or_deny(): void
     {
         $this->seedRow();

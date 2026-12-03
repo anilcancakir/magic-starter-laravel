@@ -19,10 +19,6 @@ use Illuminate\Http\Response;
  */
 class DeviceApprovalController
 {
-    public function __construct(
-        protected ApprovesDeviceCodes $deviceCodes,
-    ) {}
-
     /**
      * Describe the device behind a pending code, so the person can tell it is theirs.
      */
@@ -30,7 +26,7 @@ class DeviceApprovalController
     {
         $this->authorizeDecision($request);
 
-        $row = $this->deviceCodes->find($userCode);
+        $row = app(ApprovesDeviceCodes::class)->find($userCode);
 
         if ($row === null) {
             return $this->refuse(ApprovesDeviceCodes::INVALID_CODE);
@@ -44,10 +40,12 @@ class DeviceApprovalController
      */
     public function approve(ApproveDeviceCodeRequest $request, string $userCode): Response|JsonResponse
     {
+        $this->authorizeDecision($request);
+
         /** @var Model $user */
         $user = $request->user();
 
-        $refusal = $this->deviceCodes->approve($user, $userCode, $request->typed(), $request->ip());
+        $refusal = app(ApprovesDeviceCodes::class)->approve($user, $userCode, $request->typed(), $request->ip());
 
         return $refusal === null ? response()->noContent() : $this->refuse($refusal);
     }
@@ -62,13 +60,14 @@ class DeviceApprovalController
         /** @var Model $user */
         $user = $request->user();
 
-        return $this->deviceCodes->deny($user, $userCode)
+        return app(ApprovesDeviceCodes::class)->deny($user, $userCode)
             ? response()->noContent()
             : $this->refuse(ApprovesDeviceCodes::INVALID_CODE);
     }
 
     /**
-     * The approval runs this gate through its form request; the lookup and the denial carry no body to validate.
+     * The one gate for lookup, approval and denial. The approval's form request judges nothing for a caller that
+     * fails it, so this 403 is what such a caller sees, never the step-up's 423 or a 422.
      */
     private function authorizeDecision(Request $request): void
     {

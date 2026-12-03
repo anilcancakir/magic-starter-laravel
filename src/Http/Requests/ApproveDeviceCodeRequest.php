@@ -14,9 +14,12 @@ use Illuminate\Validation\Validator;
  * Validates a signed-in person's approval of a device code.
  *
  * The approval signs a device into the account, so the caller is judged as a sign-in would be: {@see mayDecide()}
- * first (403), then, for an account with confirmed two-factor, a step-up proof through {@see ConfirmsIdentity}. A
- * missing proof answers 423 `step_up_required`, so the client knows to ask for one; a wrong one answers 422 as
- * {@see ConfirmPasswordRequest} does.
+ * first (403, answered by the controller), then, for an account with confirmed two-factor, a step-up proof through
+ * {@see ConfirmsIdentity}. A missing proof answers 423 `step_up_required`, so the client knows to ask for one; a wrong
+ * one answers 422 as {@see ConfirmPasswordRequest} does.
+ *
+ * Validation runs before the controller, so for a caller that may not decide the request judges nothing: no rule and
+ * no step-up, and the controller's gate answers 403 rather than this request a 422 or a 423.
  */
 class ApproveDeviceCodeRequest extends FormRequest
 {
@@ -68,7 +71,7 @@ class ApproveDeviceCodeRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        return self::mayDecide($this->user());
+        return true;
     }
 
     /**
@@ -76,6 +79,10 @@ class ApproveDeviceCodeRequest extends FormRequest
      */
     public function rules(): array
     {
+        if (! self::mayDecide($this->user())) {
+            return [];
+        }
+
         $rules = [
             'entry' => [
                 'required',
@@ -99,7 +106,7 @@ class ApproveDeviceCodeRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator): void {
-            if (! $this->requiresStepUp()) {
+            if (! self::mayDecide($this->user()) || ! $this->requiresStepUp()) {
                 return;
             }
 
@@ -121,14 +128,6 @@ class ApproveDeviceCodeRequest extends FormRequest
     public function typed(): bool
     {
         return $this->validated('entry') === self::ENTRY_TYPED;
-    }
-
-    /**
-     * @throws HttpResponseException
-     */
-    protected function failedAuthorization(): void
-    {
-        throw self::forbidden();
     }
 
     /**
