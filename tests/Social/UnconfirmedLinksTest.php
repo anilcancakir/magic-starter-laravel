@@ -3,7 +3,10 @@
 namespace AnilcanCakir\MagicStarter\Tests\Social;
 
 use AnilcanCakir\MagicStarter\Contracts\ConnectsSocialAccounts;
+use AnilcanCakir\MagicStarter\Contracts\CreatesUsersFromProvider;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesSocialUsers;
+use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Controllers\EmailVerificationController;
 use AnilcanCakir\MagicStarter\Http\Controllers\PasswordResetController;
 use AnilcanCakir\MagicStarter\MagicStarter;
@@ -14,6 +17,7 @@ use AnilcanCakir\MagicStarter\Social\UnconfirmedLinks;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
+use AnilcanCakir\MagicStarter\Traits\TwoFactorAuthenticatable;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -23,6 +27,7 @@ use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -32,9 +37,11 @@ use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\HasApiTokens;
 use Laravel\Sanctum\SanctumServiceProvider;
+use RuntimeException;
 
 /**
  * Locks the repair for an account created from an unverified provider address.
@@ -248,6 +255,321 @@ class UnconfirmedLinksTest extends TestCase
         );
     }
 
+    /**
+     * A provider that vouches for the address proves control of the mailbox as
+     * a reset does, so the unverified account is claimed rather than refused:
+     * whatever its pre-registrant could still hold (the password, every token,
+     * the remember token, an unconfirmed link) goes before the owner signs in.
+     */
+    public function test_a_provider_verified_sign_in_claims_an_unverified_account(): void
+    {
+        $user = $this->makeUser();
+        $user->forceFill([
+            'remember_token' => 'pre-registrant-remember-token',
+        ])->save();
+        $this->link($user, 'microsoft', 'm-1', false);
+        $user->createToken('pre-registrant-phone');
+
+        $resolved = $this->resolve($this->google());
+
+        $this->assertSame($user->getKey(), $resolved->getAuthIdentifier());
+        $claimed = $user->fresh();
+        $this->assertNull($claimed?->password);
+        $this->assertNotNull($claimed?->email_verified_at);
+        $this->assertNotSame('pre-registrant-remember-token', $claimed?->remember_token);
+        $this->assertSame(0, DB::table('personal_access_tokens')->count());
+        $link = SocialAccount::query()->sole();
+        $this->assertSame('google', $link->provider);
+        $this->assertTrue($link->owner_confirmed);
+    }
+
+    public function test_a_claimed_account_answers_the_next_sign_in_through_its_link(): void
+    {
+        $user = $this->makeUser();
+        $this->resolve($this->google());
+
+        $resolved = $this->resolve($this->google());
+
+        $this->assertSame($user->getKey(), $resolved->getAuthIdentifier());
+        $this->assertSame(1, SocialAccount::query()->count());
+    }
+
+    /**
+     * A confirmed link means a provider proved an owner for this account (its
+     * address was verified once and has since changed); claiming it would hand
+     * that owner's account to another mailbox.
+     */
+    public function test_an_account_with_a_confirmed_link_is_never_claimed(): void
+    {
+        $user = $this->makeUser();
+        $this->link($user, 'apple', 'a-1', true);
+        $user->createToken('owner-phone');
+
+        $refusal = $this->refusalOf(fn () => $this->resolve($this->google()));
+
+        $this->assertSame('social_email_taken', $refusal->code());
+        $this->assertNotNull($user->fresh()?->password);
+        $this->assertSame(1, DB::table('personal_access_tokens')->count());
+        $this->assertSame('apple', SocialAccount::query()->sole()->provider);
+    }
+
+    public function test_an_address_changed_while_the_claim_waited_on_the_lock_is_refused(): void
+    {
+        $user = $this->makeUser();
+        $this->afterFirstRead(function () use ($user): void {
+            DB::table('users')->where('id', $user->getKey())->update([
+                'email' => 'elsewhere@example.com',
+            ]);
+        });
+
+        $refusal = $this->refusalOf(fn () => $this->resolve($this->google()));
+
+        $this->assertSame('social_email_taken', $refusal->code());
+        $this->assertNotNull($user->fresh()?->password);
+        $this->assertNull($user->fresh()?->email_verified_at);
+    }
+
+    /**
+     * An OTP sign-in finds the account by its phone, so a phone the
+     * pre-registrant set would sign them back in after the claim.
+     */
+    public function test_a_claim_removes_the_phone_when_phone_sign_in_is_on(): void
+    {
+        config([
+            'magic-starter.features' => [
+                Features::phoneOtp(),
+            ],
+        ]);
+        Schema::table('users', function (Blueprint $table): void {
+            $table->string('phone')->nullable();
+        });
+        $user = $this->makeUser();
+        $user->forceFill([
+            'phone' => '+905550000000',
+        ])->save();
+
+        $this->resolve($this->google());
+
+        $this->assertNull(DB::table('users')->sole()->phone);
+    }
+
+    /**
+     * A device code the pre-registrant approved before the claim would mint
+     * a token for the claimed account once exchanged.
+     */
+    public function test_a_claim_deletes_an_approved_device_code_when_device_sign_in_is_on(): void
+    {
+        config([
+            'magic-starter.features' => [
+                Features::deviceCode(),
+            ],
+        ]);
+        (require __DIR__ . '/../../database/migrations/create_device_codes_table.php')->up();
+        $user = $this->makeUser();
+        foreach ([DeviceCodeStatus::APPROVED, DeviceCodeStatus::CONSUMED] as $index => $status) {
+            DB::table('device_codes')->insert([
+                'id' => (string) Str::uuid(),
+                'user_code' => 'BCDFGHJ' . $index,
+                'device_code_hash' => str_repeat((string) $index, 64),
+                'status' => $status->value,
+                'user_id' => $user->getKey(),
+                'interval' => 5,
+                'expires_at' => now()->addMinutes(10),
+            ]);
+        }
+
+        $this->resolve($this->google());
+
+        $this->assertSame(
+            [
+                DeviceCodeStatus::CONSUMED->value,
+            ],
+            DB::table('device_codes')->pluck('status')->all(),
+        );
+    }
+
+    /**
+     * A confirmed second factor is never skipped by choosing another way in,
+     * and a password reset still meets the challenge, so an account guarded by
+     * one is refused rather than claimed.
+     */
+    public function test_an_account_with_confirmed_two_factor_authentication_is_never_claimed(): void
+    {
+        config([
+            'magic-starter.features' => [
+                Features::twoFactorAuthentication(),
+            ],
+        ]);
+        Schema::table('users', function (Blueprint $table): void {
+            $table->text('two_factor_secret')->nullable();
+            $table->text('two_factor_recovery_codes')->nullable();
+            $table->timestamp('two_factor_confirmed_at')->nullable();
+        });
+        MagicStarter::useUserModel(UnconfirmedLinksTwoFactorUser::class);
+        $user = UnconfirmedLinksTwoFactorUser::query()->forceCreate([
+            'name' => 'Owner',
+            'email' => 'owner@example.com',
+            'password' => Hash::make('Old-Password-123'),
+            'two_factor_secret' => 'secret',
+            'two_factor_confirmed_at' => now(),
+        ]);
+
+        $refusal = $this->refusalOf(fn () => $this->resolve($this->google()));
+
+        $this->assertSame('social_email_taken', $refusal->code());
+        $this->assertNotNull($user->fresh()?->password);
+        $this->assertNotNull($user->fresh()?->two_factor_confirmed_at);
+        $this->assertNull($user->fresh()?->email_verified_at);
+        $this->assertSame(0, SocialAccount::query()->count());
+    }
+
+    /**
+     * The pre-registrant may have linked their own account of the very
+     * provider the owner signs in with; that provisional link must not hold
+     * the provider's one slot and refuse the owner with `social_account_taken`.
+     */
+    public function test_a_provisional_link_of_the_same_provider_does_not_block_the_claim(): void
+    {
+        $user = $this->makeUser();
+        $this->link($user, 'google', 'g-pre-registrant', false);
+
+        $resolved = $this->resolve($this->google());
+
+        $this->assertSame($user->getKey(), $resolved->getAuthIdentifier());
+        $this->assertSame('g-owner', SocialAccount::query()->sole()->provider_user_id);
+    }
+
+    /**
+     * A password registration can take the address between the resolver's
+     * empty read and its create; the address it now holds is unverified, so
+     * the identity claims it rather than failing on the unique index.
+     */
+    public function test_a_password_registration_that_wins_the_race_is_claimed(): void
+    {
+        $this->app->bind(CreatesUsersFromProvider::class, fn (): CreatesUsersFromProvider => new class implements CreatesUsersFromProvider
+        {
+            public function create(VerifiedIdentity $identity, Request $request): AuthenticatableContract
+            {
+                UnconfirmedLinksTestUser::query()->forceCreate([
+                    'name' => 'Racer',
+                    'email' => 'owner@example.com',
+                    'password' => Hash::make('Racer-Password-123'),
+                ]);
+
+                throw new UniqueConstraintViolationException('sqlite', 'insert into users', [], new RuntimeException('UNIQUE'));
+            }
+        });
+
+        $resolved = $this->resolve($this->google());
+
+        $this->assertSame(UnconfirmedLinksTestUser::query()->sole()->getKey(), $resolved->getAuthIdentifier());
+        $this->assertNull(UnconfirmedLinksTestUser::query()->sole()->password);
+        $this->assertSame('g-owner', SocialAccount::query()->sole()->provider_user_id);
+    }
+
+    /**
+     * A double-submitted sign-in waits on the lock while the first claims the
+     * account for the same identity; it answers through that link, not 409.
+     */
+    public function test_a_sign_in_that_waited_on_a_claim_of_its_own_identity_answers_through_the_link(): void
+    {
+        $user = $this->makeUser();
+        $this->afterFirstRead(function () use ($user): void {
+            DB::table('users')->where('id', $user->getKey())->update([
+                'email_verified_at' => now(),
+            ]);
+            $this->link($user, 'google', 'g-owner', true);
+        });
+
+        $resolved = $this->resolve($this->google());
+
+        $this->assertSame($user->getKey(), $resolved->getAuthIdentifier());
+        $this->assertNotNull($user->fresh()?->password);
+    }
+
+    public function test_an_account_verified_while_the_claim_waited_on_the_lock_is_refused(): void
+    {
+        $user = $this->makeUser();
+        $this->afterFirstRead(function () use ($user): void {
+            DB::table('users')->where('id', $user->getKey())->update([
+                'email_verified_at' => now(),
+            ]);
+        });
+
+        $refusal = $this->refusalOf(fn () => $this->resolve($this->google()));
+
+        $this->assertSame('social_email_taken', $refusal->code());
+        $this->assertNotNull($user->fresh()?->password);
+        $this->assertSame(0, SocialAccount::query()->count());
+    }
+
+    /**
+     * An exchange that holds an approved device code's row lock mints its
+     * token while the claim waits to delete that code. Only a token delete
+     * that runs after the grant deletes sees that token, so the order is the
+     * guarantee: grants first, every token last.
+     */
+    public function test_a_claim_revokes_the_tokens_after_it_deletes_every_grant_that_mints_one(): void
+    {
+        config([
+            'magic-starter.features' => [
+                Features::deviceCode(),
+            ],
+        ]);
+        (require __DIR__ . '/../../database/migrations/create_device_codes_table.php')->up();
+        $user = $this->makeUser();
+        $this->link($user, 'microsoft', 'm-1', false);
+        DB::enableQueryLog();
+
+        $this->resolve($this->google());
+
+        $deletes = collect(DB::getQueryLog())
+            ->pluck('query')
+            ->filter(fn (string $query): bool => str_starts_with(strtolower($query), 'delete from'))
+            ->map(fn (string $query): string => (string) preg_replace('/^delete from "?([a-z_]+)"?.*$/is', '$1', $query))
+            ->values()
+            ->all();
+        $this->assertSame('personal_access_tokens', $deletes[array_key_last($deletes)]);
+        $this->assertLessThan(
+            array_search('personal_access_tokens', $deletes, true),
+            array_search('device_codes', $deletes, true),
+        );
+        $this->assertLessThan(
+            array_search('personal_access_tokens', $deletes, true),
+            array_search('social_accounts', $deletes, true),
+        );
+    }
+
+    public function test_an_identity_the_provider_does_not_vouch_for_never_claims(): void
+    {
+        $user = $this->makeUser();
+        $user->createToken('owner-phone');
+
+        $refusal = $this->refusalOf(fn () => $this->resolve($this->microsoft()));
+
+        $this->assertSame('social_email_taken', $refusal->code());
+        $this->assertNotNull($user->fresh()?->password);
+        $this->assertNull($user->fresh()?->email_verified_at);
+        $this->assertSame(1, DB::table('personal_access_tokens')->count());
+        $this->assertSame(0, SocialAccount::query()->count());
+    }
+
+    public function test_a_verified_account_is_never_claimed(): void
+    {
+        $user = $this->makeUser();
+        $user->forceFill([
+            'email_verified_at' => now(),
+        ])->save();
+        $user->createToken('owner-phone');
+
+        $refusal = $this->refusalOf(fn () => $this->resolve($this->google()));
+
+        $this->assertSame('social_email_taken', $refusal->code());
+        $this->assertNotNull($user->fresh()?->password);
+        $this->assertSame(1, DB::table('personal_access_tokens')->count());
+        $this->assertSame(0, SocialAccount::query()->count());
+    }
+
     public function test_sever_is_a_no_op_without_the_social_accounts_table(): void
     {
         Schema::drop('social_accounts');
@@ -281,6 +603,37 @@ class UnconfirmedLinksTest extends TestCase
             emailVerified: false,
             name: 'Attacker',
             tenantId: 't-1',
+        );
+    }
+
+    /**
+     * Run a write once, right after the resolver's unlocked read of the holder.
+     *
+     * The holder in memory keeps what it read, while the locked read sees the
+     * write: a request that committed between the two.
+     */
+    private function afterFirstRead(callable $write): void
+    {
+        $ran = false;
+
+        UnconfirmedLinksTestUser::retrieved(function () use (&$ran, $write): void {
+            if ($ran) {
+                return;
+            }
+
+            $ran = true;
+            $write();
+        });
+    }
+
+    private function google(): VerifiedIdentity
+    {
+        return new VerifiedIdentity(
+            provider: 'google',
+            providerUserId: 'g-owner',
+            email: 'Owner@Example.com',
+            emailVerified: true,
+            name: 'Owner',
         );
     }
 
@@ -396,4 +749,12 @@ class UnconfirmedLinksTestUser extends Authenticatable implements MustVerifyEmai
             'email_verified_at' => 'datetime',
         ];
     }
+}
+
+/**
+ * The test user with the package's two-factor columns read through its trait.
+ */
+class UnconfirmedLinksTwoFactorUser extends UnconfirmedLinksTestUser
+{
+    use TwoFactorAuthenticatable;
 }
