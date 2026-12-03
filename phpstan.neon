@@ -5,6 +5,7 @@ parameters:
 
     paths:
         - src/
+        - database/
     level: 6
     tmpDir: /tmp/phpstan/magic-starter-laravel
     treatPhpDocTypesAsCertain: false
