@@ -503,6 +503,43 @@ class UnconfirmedLinksTest extends TestCase
         $this->assertSame(0, SocialAccount::query()->count());
     }
 
+    /**
+     * An exchange that holds an approved device code's row lock mints its
+     * token while the claim waits to delete that code. Only a token delete
+     * that runs after the grant deletes sees that token, so the order is the
+     * guarantee: grants first, every token last.
+     */
+    public function test_a_claim_revokes_the_tokens_after_it_deletes_every_grant_that_mints_one(): void
+    {
+        config([
+            'magic-starter.features' => [
+                Features::deviceCode(),
+            ],
+        ]);
+        (require __DIR__ . '/../../database/migrations/create_device_codes_table.php')->up();
+        $user = $this->makeUser();
+        $this->link($user, 'microsoft', 'm-1', false);
+        DB::enableQueryLog();
+
+        $this->resolve($this->google());
+
+        $deletes = collect(DB::getQueryLog())
+            ->pluck('query')
+            ->filter(fn (string $query): bool => str_starts_with(strtolower($query), 'delete from'))
+            ->map(fn (string $query): string => (string) preg_replace('/^delete from "?([a-z_]+)"?.*$/is', '$1', $query))
+            ->values()
+            ->all();
+        $this->assertSame('personal_access_tokens', $deletes[array_key_last($deletes)]);
+        $this->assertLessThan(
+            array_search('personal_access_tokens', $deletes, true),
+            array_search('device_codes', $deletes, true),
+        );
+        $this->assertLessThan(
+            array_search('personal_access_tokens', $deletes, true),
+            array_search('social_accounts', $deletes, true),
+        );
+    }
+
     public function test_an_identity_the_provider_does_not_vouch_for_never_claims(): void
     {
         $user = $this->makeUser();

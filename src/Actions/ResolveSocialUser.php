@@ -178,9 +178,11 @@ class ResolveSocialUser implements ResolvesSocialUsers
 
             // 3. Nothing the pre-registrant set may outlive the claim: the
             //    password, the remember token, the phone an OTP sign-in finds
-            //    the account by, every token, an approved device code still
-            //    waiting to be exchanged, and the provisional links, which
-            //    would also hold the provider's one slot.
+            //    the account by, an approved device code still waiting to be
+            //    exchanged, the provisional links (which would also hold the
+            //    provider's one slot) and every token. The tokens go last: an
+            //    exchange holding a device code's lock mints while this claim
+            //    waits to delete the code, and only a later delete sees it.
             $user->forceFill([
                 'password' => null,
             ])->setRememberToken(Str::random(60));
@@ -193,10 +195,6 @@ class ResolveSocialUser implements ResolvesSocialUsers
 
             $user->save();
 
-            if (method_exists($user, 'tokens')) {
-                $user->tokens()->delete();
-            }
-
             if (Features::hasDeviceCodeFeatures()) {
                 DeviceCode::query()
                     ->where('user_id', $user->getKey())
@@ -205,6 +203,10 @@ class ResolveSocialUser implements ResolvesSocialUsers
             }
 
             $severed = $this->unconfirmedLinks->detach($user);
+
+            if (method_exists($user, 'tokens')) {
+                $user->tokens()->delete();
+            }
 
             // 4. The identity is the owner's now, proven by its provider.
             $this->connector->connect($user, $identity, ownerConfirmed: true);
