@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.0.10] - 2026-12-03
+
 ### Fixed
 
 - **A provider-verified sign-in claims an account whose address was never verified.** A password registration on someone's address answered `social_email_taken` to every provider the mailbox owner tried, so the owner was locked out of their own address. When the user model implements `MustVerifyEmail`, the holder's address is unverified, the holder holds no confirmed link and (with two-factor authentication on) confirmed no second factor, and the provider vouches for the email, `ResolveSocialUser` now claims the account under a row lock (re-read by id and address): it removes the password, rotates the remember token, removes the phone when phone OTP is on, deletes approved device codes when device sign-in is on and the provisional links (so a pre-registrant's link of the same provider no longer answers `social_account_taken`), then revokes every issued token (last, so a device code exchange that minted while the claim waited on its lock is caught), links the identity as confirmed and marks the address verified; Apple grants are revoked after the commit. Every other case is still refused. `ResolveSocialUser`'s constructor gains `UnconfirmedLinks`, which gains `detach()` and `revokeGrants()` for use inside a caller's transaction. (`src/Actions/ResolveSocialUser.php`, `src/Social/UnconfirmedLinks.php`, `doc/basics/social-login.md`)
