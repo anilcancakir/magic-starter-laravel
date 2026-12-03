@@ -15,6 +15,7 @@ use AnilcanCakir\MagicStarter\Social\UnconfirmedLinks;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
+use AnilcanCakir\MagicStarter\Traits\TwoFactorAuthenticatable;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -304,7 +305,12 @@ class UnconfirmedLinksTest extends TestCase
         );
     }
 
-    public function test_a_claim_turns_two_factor_authentication_off_when_the_feature_is_on(): void
+    /**
+     * A confirmed second factor is never skipped by choosing another way in,
+     * and a password reset still meets the challenge, so an account guarded by
+     * one is refused rather than claimed.
+     */
+    public function test_an_account_with_confirmed_two_factor_authentication_is_never_claimed(): void
     {
         config([
             'magic-starter.features' => [
@@ -316,19 +322,38 @@ class UnconfirmedLinksTest extends TestCase
             $table->text('two_factor_recovery_codes')->nullable();
             $table->timestamp('two_factor_confirmed_at')->nullable();
         });
-        $user = $this->makeUser();
-        $user->forceFill([
-            'two_factor_secret' => 'pre-registrant-secret',
-            'two_factor_recovery_codes' => 'pre-registrant-codes',
+        MagicStarter::useUserModel(UnconfirmedLinksTwoFactorUser::class);
+        $user = UnconfirmedLinksTwoFactorUser::query()->forceCreate([
+            'name' => 'Owner',
+            'email' => 'owner@example.com',
+            'password' => Hash::make('Old-Password-123'),
+            'two_factor_secret' => 'secret',
             'two_factor_confirmed_at' => now(),
-        ])->save();
+        ]);
 
-        $this->resolve($this->google());
+        $refusal = $this->refusalOf(fn () => $this->resolve($this->google()));
 
-        $claimed = DB::table('users')->sole();
-        $this->assertNull($claimed->two_factor_secret);
-        $this->assertNull($claimed->two_factor_recovery_codes);
-        $this->assertNull($claimed->two_factor_confirmed_at);
+        $this->assertSame('social_email_taken', $refusal->code());
+        $this->assertNotNull($user->fresh()?->password);
+        $this->assertNotNull($user->fresh()?->two_factor_confirmed_at);
+        $this->assertNull($user->fresh()?->email_verified_at);
+        $this->assertSame(0, SocialAccount::query()->count());
+    }
+
+    /**
+     * The pre-registrant may have linked their own account of the very
+     * provider the owner signs in with; that provisional link must not hold
+     * the provider's one slot and refuse the owner with `social_account_taken`.
+     */
+    public function test_a_provisional_link_of_the_same_provider_does_not_block_the_claim(): void
+    {
+        $user = $this->makeUser();
+        $this->link($user, 'google', 'g-pre-registrant', false);
+
+        $resolved = $this->resolve($this->google());
+
+        $this->assertSame($user->getKey(), $resolved->getAuthIdentifier());
+        $this->assertSame('g-owner', SocialAccount::query()->sole()->provider_user_id);
     }
 
     public function test_an_identity_the_provider_does_not_vouch_for_never_claims(): void
@@ -520,4 +545,12 @@ class UnconfirmedLinksTestUser extends Authenticatable implements MustVerifyEmai
             'email_verified_at' => 'datetime',
         ];
     }
+}
+
+/**
+ * The test user with the package's two-factor columns read through its trait.
+ */
+class UnconfirmedLinksTwoFactorUser extends UnconfirmedLinksTestUser
+{
+    use TwoFactorAuthenticatable;
 }

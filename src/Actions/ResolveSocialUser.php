@@ -4,7 +4,6 @@ namespace AnilcanCakir\MagicStarter\Actions;
 
 use AnilcanCakir\MagicStarter\Contracts\ConnectsSocialAccounts;
 use AnilcanCakir\MagicStarter\Contracts\CreatesUsersFromProvider;
-use AnilcanCakir\MagicStarter\Contracts\DisablesTwoFactorAuthentication;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesSocialUsers;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
@@ -13,6 +12,7 @@ use AnilcanCakir\MagicStarter\Social\UnconfirmedLinks;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
@@ -44,7 +44,6 @@ class ResolveSocialUser implements ResolvesSocialUsers
     public function __construct(
         protected CreatesUsersFromProvider $creator,
         protected ConnectsSocialAccounts $connector,
-        protected DisablesTwoFactorAuthentication $twoFactor,
         protected UnconfirmedLinks $unconfirmedLinks,
     ) {}
 
@@ -145,10 +144,10 @@ class ResolveSocialUser implements ResolvesSocialUsers
      *
      * The account is read again under a lock, so a verification link or a
      * second claim racing this one finds it either unverified or claimed. The
-     * unconfirmed links are severed after the commit, because severing an
-     * Apple link revokes its grant over the network.
+     * Apple grants of the severed links are revoked after the commit, because
+     * that revocation goes over the network.
      *
-     * @throws SocialSignInRefused When the holder proved its address or the provider does not vouch for it.
+     * @throws SocialSignInRefused When the holder is not claimable, see {@see self::claimable()}.
      */
     private function claim(Model $holder, VerifiedIdentity $identity): Authenticatable
     {
@@ -156,43 +155,47 @@ class ResolveSocialUser implements ResolvesSocialUsers
             throw new SocialSignInRefused('social_email_taken');
         }
 
-        $claimed = DB::transaction(function () use ($holder, $identity): Authenticatable {
+        /** @var Collection<int, Model> $severed */
+        $severed = new Collection;
+
+        $claimed = DB::transaction(function () use ($holder, $identity, &$severed): Authenticatable {
             $user = $holder->newQuery()
                 ->whereKey($holder->getKey())
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            // 1. A sign-in racing this one may have claimed the account for
+            //    this very identity; its link answers instead of a refusal.
             if (! $this->claimable($user, $identity)) {
-                throw new SocialSignInRefused('social_email_taken');
+                return $this->linkedUser($identity) ?? throw new SocialSignInRefused('social_email_taken');
             }
 
-            // 1. Nothing the pre-registrant set may outlive the claim: the
-            //    password and the remember token, two-factor authentication
-            //    (which would also lock the owner out), and every token.
+            // 2. Nothing the pre-registrant set may outlive the claim: the
+            //    password, the remember token, every token, and the provisional
+            //    links, which would also hold the provider's one slot.
             $user->forceFill([
                 'password' => null,
             ])->setRememberToken(Str::random(60));
             $user->save();
 
-            if (Features::hasTwoFactorAuthenticationFeatures()) {
-                $this->twoFactor->disable($user);
-            }
-
             if (method_exists($user, 'tokens')) {
                 $user->tokens()->delete();
             }
 
-            // 2. The identity is the owner's now, proven by its provider.
+            $severed = $this->unconfirmedLinks->detach($user);
+
+            // 3. The identity is the owner's now, proven by its provider.
             $this->connector->connect($user, $identity, ownerConfirmed: true);
 
-            // 3. The provider vouched for the address, so it is verified; the
-            //    host's trait fires `Verified` as the verification link would.
+            // 4. The provider vouched for the address, so it is verified; the
+            //    package's `MustVerifyEmail` trait fires `Verified` as the
+            //    verification link would.
             $user->markEmailAsVerified();
 
             return $user;
         });
 
-        $this->unconfirmedLinks->sever($claimed);
+        $this->unconfirmedLinks->revokeGrants($severed);
 
         return $claimed;
     }
@@ -201,8 +204,10 @@ class ResolveSocialUser implements ResolvesSocialUsers
      * Whether the identity may claim the holder's account.
      *
      * Only a holder that verifies addresses and has not verified this one is
-     * claimable, the same test that keeps a new link on it provisional; a guest
-     * answers verified and is never claimed.
+     * claimable, the same test that keeps a new link on it provisional; the
+     * package's trait answers verified for a guest, which is never claimed. A
+     * confirmed second factor also refuses: a sign-in never skips it, and a
+     * password reset by the same mailbox owner still meets the challenge.
      *
      * @phpstan-assert-if-true Authenticatable&MustVerifyEmail $holder
      */
@@ -211,6 +216,17 @@ class ResolveSocialUser implements ResolvesSocialUsers
         return $identity->emailVerified
             && $holder instanceof Authenticatable
             && $holder instanceof MustVerifyEmail
-            && ! $holder->hasVerifiedEmail();
+            && ! $holder->hasVerifiedEmail()
+            && ! $this->guardedBySecondFactor($holder);
+    }
+
+    /**
+     * Whether the holder confirmed a second factor, as the sign-in response reads it.
+     */
+    private function guardedBySecondFactor(Model $holder): bool
+    {
+        return Features::hasTwoFactorAuthenticationFeatures()
+            && method_exists($holder, 'hasEnabledTwoFactorAuthentication')
+            && $holder->hasEnabledTwoFactorAuthentication();
     }
 }

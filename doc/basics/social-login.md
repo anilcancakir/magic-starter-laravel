@@ -354,14 +354,14 @@ A password registration proves nothing about the address either, so someone can 
 When the user model implements `MustVerifyEmail`, the account's address is still unverified, and the provider vouches for the identity's email, the sign-in claims the account instead of refusing it. A provider-verified email proves control of the mailbox the same way a password reset does. In one transaction, under a lock on the user row, the claim:
 
 - removes the password and rotates the remember token;
-- turns two-factor authentication off when the feature is enabled, so a factor the pre-registrant enrolled cannot lock the owner out;
-- revokes every token of the account;
-- links the identity as confirmed and marks the address verified, which fires `Verified` through the package's `MustVerifyEmail` trait.
+- revokes every token issued so far;
+- deletes the provisional links, so a provider account the pre-registrant linked cannot hold that provider's one slot;
+- links the identity as confirmed and marks the address verified. The package's `MustVerifyEmail` trait fires `Verified`; Laravel's own trait does not.
 
-After the commit, the provisional links are severed as above. The owner keeps the account's teams and data, and can set a password from the profile.
+Apple grants of the deleted links are revoked after the commit. The owner keeps the account's teams and data, and can set a password from the profile.
 
 > [!NOTE]
-> A verified account, a user model without `MustVerifyEmail`, and an identity whose provider does not vouch for the email (Microsoft) are still refused with `social_email_taken`. A guest counts as verified and is never claimed.
+> The sign-in is still refused with `social_email_taken` when the account's address is verified, when the user model does not implement `MustVerifyEmail`, when the provider does not vouch for the email (Microsoft), and when the account confirmed two-factor authentication: a sign-in never skips a confirmed second factor, and a password reset by the same mailbox owner would still meet the challenge. With the package's trait a guest counts as verified and is never claimed.
 
 ---
 
@@ -505,7 +505,7 @@ Every code is a key of `lang/en/social.php`, and its sentence is translated. A c
 
 | Code | Meaning |
 |------|---------|
-| `social_email_taken` | An account with this verified email exists, or the provider did not vouch for the email. Sign in and connect the provider from the profile. |
+| `social_email_taken` | An account with this email exists and cannot be [claimed](#claiming-an-unverified-account). Sign in and connect the provider from the profile. |
 | `social_account_taken` | The provider account is linked to another user, or the caller already holds another account of that provider. |
 | `last_login_method` | The last sign-in method of a password-less account cannot be removed. |
 | `provider_not_supported` | Unknown provider, or not on the allowlist. |
