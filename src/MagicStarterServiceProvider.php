@@ -24,6 +24,7 @@ use AnilcanCakir\MagicStarter\Mail\OneSignalTransport;
 use AnilcanCakir\MagicStarter\Mail\RoutingTransport;
 use AnilcanCakir\MagicStarter\Support\FrontendUrl;
 use AnilcanCakir\MagicStarter\Support\MailBrand;
+use AnilcanCakir\MagicStarter\Support\NetworkAddress;
 use Filament\Panel;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Events\Verified;
@@ -113,6 +114,9 @@ class MagicStarterServiceProvider extends ServiceProvider
         $this->app->bind(Contracts\ClaimsGuestAccounts::class, Actions\ClaimGuestAccount::class);
         $this->app->bind(Contracts\IssuesHandoffCodes::class, Actions\IssueHandoffCode::class);
         $this->app->bind(Contracts\ExchangesHandoffCodes::class, Actions\ExchangeHandoffCode::class);
+        $this->app->bind(Contracts\IssuesDeviceCodes::class, Actions\IssueDeviceCode::class);
+        $this->app->bind(Contracts\ExchangesDeviceCodes::class, Actions\ExchangeDeviceCode::class);
+        $this->app->bind(Contracts\ApprovesDeviceCodes::class, Actions\ApproveDeviceCode::class);
         $this->app->bind(Contracts\SendsOtpCodes::class, Actions\LogOtpProvider::class);
         $this->app->bind(Contracts\VerifiesOtpCodes::class, Actions\CacheOtpVerifier::class);
         $this->app->singleton(Support\TwoFactorAuthenticationProvider::class);
@@ -1166,23 +1170,15 @@ class MagicStarterServiceProvider extends ServiceProvider
     }
 
     /**
-     * The source address as a limiter key, with IPv6 collapsed to its /64.
+     * The source address as a limiter key, with IPv6 collapsed to its /64 ({@see NetworkAddress::key()}).
      *
-     * One IPv6 subscriber is routinely handed a whole /64, so a key on the full
-     * address gives a single host 2^64 fresh buckets and no limiter bounds it:
-     * guesses against one account, or mail to one inbox, rotate the low 64 bits
-     * and start again. An IPv4 address is returned as is. Every limiter below
-     * that keys on the address goes through this and none calls `ip()` itself.
+     * Every limiter below that keys on the address goes through this and none
+     * calls `ip()` itself: a key on the full IPv6 address lets one host rotate
+     * the low 64 bits and start again.
      */
     private function addressKey(Request $request): string
     {
-        $ip = (string) $request->ip();
-
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
-            return $ip;
-        }
-
-        return inet_ntop(substr(inet_pton($ip), 0, 8) . str_repeat("\0", 8)) . '/64';
+        return NetworkAddress::key((string) $request->ip());
     }
 
     /**
@@ -1212,6 +1208,48 @@ class MagicStarterServiceProvider extends ServiceProvider
 
         RateLimiter::for('magic-starter-auth-handoff-exchange', function ($request) {
             return Limit::perMinute(10)->by($this->addressKey($request));
+        });
+
+        // Device-code sign-in, the device's half: nobody is signed in on it, so
+        // both bucket on the address. A device issues one code per sign-in; the
+        // poll is paced by `slow_down`, and its limit only stops a flood from
+        // queueing on the row lock. A refusal keeps the endpoints' never-cached
+        // `{error}` shape.
+        $deviceRefusal = static fn (Request $request, array $headers) => response()->json([
+            'error' => 'slow_down',
+        ], 429, [
+            ...$headers,
+            'Cache-Control' => 'no-store',
+        ]);
+
+        RateLimiter::for('magic-starter-device-issue', function ($request) use ($deviceRefusal) {
+            return Limit::perMinute(10)->by($this->addressKey($request))->response($deviceRefusal);
+        });
+
+        RateLimiter::for('magic-starter-device-token', function ($request) use ($deviceRefusal) {
+            return Limit::perMinute(60)->by($this->addressKey($request))->response($deviceRefusal);
+        });
+
+        // The approver's half: lookup, approve and deny share both budgets, so
+        // a guess at a user code costs the same whichever endpoint makes it.
+        // Two separate limits, one per account and one per address, so a fresh
+        // account on the same network starts with no fresh address budget. One
+        // honest approval costs two to four calls (lookup, a retyped lookup, a
+        // 423 step-up and its retry), and the address budget is shared behind
+        // CGNAT, so each allows ten in ten minutes.
+        $approverRefusal = static fn (Request $request, array $headers) => response()->json([
+            'error' => 'too_many_attempts',
+        ], 429, $headers);
+
+        RateLimiter::for('magic-starter-device-approve', function ($request) use ($approverRefusal) {
+            return [
+                Limit::perMinutes(10, 10)
+                    ->by('user|' . $request->user()?->getAuthIdentifier())
+                    ->response($approverRefusal),
+                Limit::perMinutes(10, 10)
+                    ->by('ip|' . $this->addressKey($request))
+                    ->response($approverRefusal),
+            ];
         });
 
         RateLimiter::for('magic-starter-auth-password-reset', function ($request) {

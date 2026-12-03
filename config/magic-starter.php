@@ -43,6 +43,7 @@ return [
         // \AnilcanCakir\MagicStarter\Features::sessions(),
         // \AnilcanCakir\MagicStarter\Features::socialLogin(),
         // \AnilcanCakir\MagicStarter\Features::signInHandoff(),
+        // \AnilcanCakir\MagicStarter\Features::deviceCode(),
         // \AnilcanCakir\MagicStarter\Features::newsletterSubscription(),
         // \AnilcanCakir\MagicStarter\Features::analyticsPreference(),
         // \AnilcanCakir\MagicStarter\Features::extendedProfile(),
@@ -1275,6 +1276,45 @@ return [
         'max_token_age' => env('MAGIC_STARTER_HANDOFF_MAX_TOKEN_AGE') === null
             ? null
             : (int) env('MAGIC_STARTER_HANDOFF_MAX_TOKEN_AGE'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Device-code Sign-in
+    |--------------------------------------------------------------------------
+    |
+    | With the `device-code` feature on, a device without a keyboard (a TV)
+    | asks `POST auth/device/code` for a code pair, shows the user code, and
+    | polls `POST auth/device/token` while a signed-in session approves it.
+    | `code_ttl` (seconds, default 600) is how long a pair lives. `interval`
+    | (seconds, default 5) is the poll spacing a device is told to keep, and a
+    | device that polls faster is answered `slow_down` and has its interval
+    | raised by `slow_down_step` seconds. `verification_uri` is the page the
+    | device shows beside the code, and the QR it draws carries the code on
+    | top of it.
+    |
+    | The minted token carries `token_abilities` and lives
+    | `token_lifetime_minutes` (default 129600, ninety days). Left null (the
+    | default), the abilities are `[required_ability]` when that is set, else
+    | `['device']`. Only a token that can `*` may approve, so a device token
+    | cannot approve another device. A list you set here is minted as given:
+    | one holding `*` lets a device approve other devices, and is yours to
+    | choose.
+    | `max_token_age` (seconds, null for no limit) also refuses an approval
+    | from a token older than that, as `handoff.max_token_age` does.
+    |
+    */
+
+    'device_code' => [
+        'code_ttl' => (int) env('MAGIC_STARTER_DEVICE_CODE_TTL', 600),
+        'interval' => (int) env('MAGIC_STARTER_DEVICE_CODE_INTERVAL', 5),
+        'slow_down_step' => (int) env('MAGIC_STARTER_DEVICE_CODE_SLOW_DOWN_STEP', 5),
+        'verification_uri' => env('MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI'),
+        'token_abilities' => null,
+        'token_lifetime_minutes' => (int) env('MAGIC_STARTER_DEVICE_CODE_TOKEN_LIFETIME', 129600),
+        'max_token_age' => env('MAGIC_STARTER_DEVICE_CODE_MAX_TOKEN_AGE') === null
+            ? null
+            : (int) env('MAGIC_STARTER_DEVICE_CODE_MAX_TOKEN_AGE'),
     ],
 
     /*

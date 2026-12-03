@@ -62,6 +62,7 @@ class AppServiceProvider extends ServiceProvider
 - Change `src/routes/api.php` and the `magic_starter` client together; the request and response shapes are a shared contract.
 - Keep `MAGIC_STARTER_EXTERNAL_ID_PREFIX` (default `user_`) equal to the client's `magic_starter.notifications.external_id_prefix`: OneSignal accepts a mismatch and delivers to nobody.
 - Bind `SendsOtpCodes` before `phone-otp` serves real users: the default `LogOtpProvider` only logs the code.
+- With `device-code`, set `MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI` and schedule `model:prune --model="AnilcanCakir\MagicStarter\Models\DeviceCode"`: the package does neither.
 - Schedule `magic-starter:purge-deleted-users`, and `magic-starter:purge-trashed-teams` with `restorable-teams`: the package registers them and schedules neither.
 - Never run `vendor:publish --tag=cashier-migrations`: they target `users` with integer keys. The package's replacements follow `billing.billable` (`user` or `team`) and `use_uuids`.
 - Laravel Boost installs the `magic-starter-development` skill from `resources/boost/skills/magic-starter-development`; read it before extending the package.
@@ -73,6 +74,7 @@ class AppServiceProvider extends ServiceProvider
 - [Authentication](https://anilcancakir.com/magic-starter-laravel/docs/basics/authentication.md): login, registration, password reset, guest, OTP, email verification.
 - [Social login](https://anilcancakir.com/magic-starter-laravel/docs/basics/social-login.md): the ID token and browser flows, connect and disconnect.
 - [Sign-in handoff](https://anilcancakir.com/magic-starter-laravel/docs/basics/sign-in-handoff.md): minting and exchanging a one-time sign-in code.
+- [Device-code sign-in](https://anilcancakir.com/magic-starter-laravel/docs/basics/device-code-sign-in.md): the TV code, the poll, approval, proximity and step-up.
 - [Two-factor authentication](https://anilcancakir.com/magic-starter-laravel/docs/basics/two-factor-authentication.md): enrolment, confirmation, recovery codes, the challenge.
 - [Profile](https://anilcancakir.com/magic-starter-laravel/docs/basics/profile.md): profile, password, photos, sessions.
 - [Account deletion](https://anilcancakir.com/magic-starter-laravel/docs/basics/account-deletion.md): scheduling, the grace period, the purge.

@@ -42,4 +42,18 @@ return [
         'provider_unreachable' => 'The push provider could not be reached.',
     ],
 
+    /*
+     * The notice a device-code sign-in sends the account. `:device` is the
+     * token's label and `:country` an ISO 3166-1 alpha-2 code; the mail only
+     * points at the sessions list, because a link cannot revoke a token.
+     */
+    'device_signed_in' => [
+        'title' => 'New sign-in on a device',
+        'body' => ':device signed in to your account.',
+        'mail_subject' => 'A new device signed in to your account',
+        'mail_intro' => ':device signed in to your account with a code you approved.',
+        'mail_country' => 'The code was asked for from this country: :country.',
+        'mail_footer' => 'If this was not you, sign that device out under Sessions in the app.',
+    ],
+
 ];

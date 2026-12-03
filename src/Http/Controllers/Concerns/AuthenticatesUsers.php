@@ -193,14 +193,20 @@ trait AuthenticatesUsers
      * Signing in during the grace period of a deletion the user asked for
      * cancels it first; see {@see self::cancelScheduledDeletion()}.
      *
-     * The token expires after {@see self::tokenLifetimeMinutes()} minutes, or
-     * carries no expiry of its own when that is null; `sanctum.expiration`
-     * still applies on top either way.
+     * The token expires after `$minutes` when given, else after
+     * {@see self::tokenLifetimeMinutes()} minutes, or carries no expiry of its
+     * own when that is null; `sanctum.expiration` still applies on top either
+     * way. A sign-in passes none of the last three arguments; a token minted
+     * for another purpose (the device-code mint) names itself, narrows its
+     * abilities and sets its own lifetime.
      *
      * @param  mixed  $user  The user model instance.
      * @param  Request  $request  The current HTTP request (used for device info).
      * @param  bool  $storeDeviceInfo  Whether to persist ip/user_agent on the token.
-     * @param  bool  $remember  Whether the sign-in asked for the `remember_me` lifetime.
+     * @param  bool  $remember  Whether the sign-in asked for the `remember_me` lifetime; ignored when `$minutes` is set.
+     * @param  string  $name  The token name the session list shows.
+     * @param  list<string>  $abilities  The Sanctum abilities the token carries.
+     * @param  int|null  $minutes  The token's own lifetime in minutes, overriding the configured one.
      * @return string The plain-text token string.
      */
     protected function createAuthToken(
@@ -208,6 +214,9 @@ trait AuthenticatesUsers
         Request $request,
         bool $storeDeviceInfo = true,
         bool $remember = false,
+        string $name = 'auth_token',
+        array $abilities = ['*'],
+        ?int $minutes = null,
     ): string {
         $this->cancelScheduledDeletion($user, $request);
 
@@ -215,11 +224,11 @@ trait AuthenticatesUsers
             return Str::random(80);
         }
 
-        $minutes = $this->tokenLifetimeMinutes($remember);
+        $minutes ??= $this->tokenLifetimeMinutes($remember);
 
         $tokenResult = $minutes === null
-            ? $user->createToken('auth_token')
-            : $user->createToken('auth_token', ['*'], now()->addMinutes($minutes));
+            ? $user->createToken($name, $abilities)
+            : $user->createToken($name, $abilities, now()->addMinutes($minutes));
         $plainTextToken = $tokenResult->plainTextToken ?? Str::random(80);
 
         $accessToken = $tokenResult->accessToken ?? null;

@@ -156,6 +156,9 @@ The route prefix is read from `config('magic-starter.route_prefix')` (default: `
 | `magic-starter-email-verification` | 1 / minute | `user.id` or `ip` |
 | `magic-starter-auth-handoff` | 10 / minute | `user.id\|ip` |
 | `magic-starter-auth-handoff-exchange` | 10 / minute | `ip` |
+| `magic-starter-device-issue` | 10 / minute | `ip` (IPv6 by /64) |
+| `magic-starter-device-token` | 60 / minute | `ip` (IPv6 by /64) |
+| `magic-starter-device-approve` | 10 / 10 minutes, twice | `user.id` and, separately, `ip` (IPv6 by /64) |
 | `magic-starter-releases` | 60 / minute | `ip` |
 | `magic-starter-push-test` | 5 / minute | `user.id` or `ip` |
 

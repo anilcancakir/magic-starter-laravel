@@ -88,7 +88,7 @@ Key columns are strings, so one column holds integer and UUID keys alike. A row 
 ],
 ```
 
-`exclude` lists model classes, subclasses included. The default holds Sanctum's `PersonalAccessToken`, which stamps `last_used_at` on every authenticated request and would otherwise write a row per API call; keep it when you add your own. The package always skips its own `Audit` model, every pivot and the team membership model.
+`exclude` lists model classes, subclasses included. The default holds Sanctum's `PersonalAccessToken`, which stamps `last_used_at` on every authenticated request and would otherwise write a row per API call; keep it when you add your own. The package always skips its own `Audit` model, every pivot, the team membership model and the device-code row (`DeviceCode`), which holds a live sign-in code and is touched on every poll.
 
 ---
 

@@ -7,10 +7,12 @@ use AnilcanCakir\MagicStarter\Audit\Auditor;
 use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
 use AnilcanCakir\MagicStarter\Enums\BillingEventType;
 use AnilcanCakir\MagicStarter\Enums\BillingSource;
+use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Models\AiRunAttempt;
 use AnilcanCakir\MagicStarter\Models\BillingEvent;
+use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Models\PushDevice;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteTeam;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteTeamUser;
@@ -319,6 +321,31 @@ final class ModelAuditListenerTest extends TestCase
         ]);
         $run->update(['status' => AiRunStatus::SUCCEEDED, 'attempts_count' => 1]);
 
+        $this->assertSame(0, Audit::query()->count());
+    }
+
+    public function test_a_device_code_is_a_credential_and_is_never_audited(): void
+    {
+        // The live user code, every poll's timestamp and, on prune, the issuing
+        // address and agent would otherwise land in the trail.
+        $this->migrate(true);
+        (require __DIR__ . '/../../database/migrations/create_device_codes_table.php')->up();
+
+        $row = DeviceCode::query()->create([
+            'user_code' => 'BCDFGHJK',
+            'device_code_hash' => hash('sha256', 'device-code'),
+            'interval' => 5,
+            'issue_ip' => '198.51.100.7',
+            'issue_user_agent' => 'Watchools (Flutter; tvOS)',
+            'expires_at' => now()->subDays(2),
+        ]);
+        $row->forceFill([
+            'last_polled_at' => now(),
+            'status' => DeviceCodeStatus::DENIED,
+        ])->save();
+        (new DeviceCode)->pruneAll();
+
+        $this->assertSame(0, DeviceCode::query()->count());
         $this->assertSame(0, Audit::query()->count());
     }
 

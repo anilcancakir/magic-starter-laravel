@@ -9,6 +9,8 @@
 - `src/Actions/CacheOtpVerifier.php`: the OTP verifier, a one-time cache pull
 - `src/Http/Controllers/Concerns/AuthenticatesUsers.php`: token creation and the response shape
 - `src/Http/Requests/LoginRequest.php`, `RegisterRequest.php`: rules that follow the identity strategy
+- `src/Actions/IssueDeviceCode.php`, `ExchangeDeviceCode.php`, `ApproveDeviceCode.php`: the `device-code` sign-in (contracts `IssuesDeviceCodes`, `ExchangesDeviceCodes`, `ApprovesDeviceCodes`)
+- `src/Http/Controllers/DeviceCodeController.php`, `DeviceApprovalController.php`, `src/Http/Requests/ApproveDeviceCodeRequest.php`: the device's and the approver's endpoints
 - `src/Features.php`: `emailIdentity()`, `phoneIdentity()` and every feature check
 
 ## What to Watch For
@@ -40,6 +42,13 @@
 - Social sign-up goes through `CreatesUsersFromProvider`, not `CreatesUsers`. It force-creates a passwordless user with `email_verified_at` set to now when the provider vouched for the address, fires `Registered`, and fires `Verified` in that case.
 - `CreateUser` accepts an optional `email_verified_at` when `extended-profile` is on and passes it to `create()`, so it is mass-assigned. The published `User` stub does not list `email_verified_at` in `$fillable`, so with the stub the value is dropped and the verification mail still goes out. A non-null value skips `sendEmailVerificationNotification()` only when the app's user model lists `email_verified_at` in `$fillable`, because the send requires `email_verified_at === null`.
 
+### Device-code sign-in mints without `signInResponse()`
+
+- With `device-code` on, a TV calls `POST auth/device/code` and polls `POST auth/device/token`; a signed-in person decides through `GET auth/device/{user_code}`, `POST .../approve` and `POST .../deny`. See `doc/basics/device-code-sign-in.md`.
+- The poll answers the login shape `{data: {token, user}}` or HTTP 400 `{error}` (`authorization_pending`, `slow_down`, `access_denied`, `expired_token`). The mint skips `signInResponse()` on purpose: the approver already proved the account, and a 2FA challenge on a TV could not be answered. It runs once under a row lock, through `createAuthToken($user, $request, name:, abilities:, minutes:)` with `device_code.token_abilities` and `token_lifetime_minutes`, then sends `DeviceSignedInNotification` (database, OneSignal when on, broadcast, mail; `token_id` and `revoke_path` in the row).
+- The approver endpoints answer one 404 `invalid_code` for every code that cannot be decided, 422 `code_must_be_typed` for `entry: link` from another network, 423 `step_up_required` for confirmed 2FA without a proof, 403 `forbidden` for a guest, a token that cannot `*` or one older than `device_code.max_token_age`, and 429 `too_many_attempts` from `magic-starter-device-approve`. Never log a `user_code` or `device_code`.
+- The host sets `MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI` (issuing throws without it) and schedules `model:prune --model="AnilcanCakir\MagicStarter\Models\DeviceCode"`; the package schedules neither.
+
 ### The OTP flow uses two contracts
 
 - `SendsOtpCodes` is bound to `LogOtpProvider`, which writes the code with `Log::info()` and does nothing else; bind your own for real SMS or push delivery.
@@ -48,6 +57,6 @@
 
 ### The auth response (`AuthenticatesUsers`)
 
-- `createAuthToken()` calls `$user->createToken('auth_token')`. When `token_expiration_minutes` (or `remember_me_expiration_minutes` for a `remember_me` sign-in) is a positive number, the token gets that expiry; then `ip_address` and `user_agent` are force-filled onto the package's `PersonalAccessToken`, which carries those columns.
+- `createAuthToken()` calls `$user->createToken('auth_token')`; the optional `name`, `abilities` and `minutes` arguments (used by the device-code mint) override the name, the `['*']` abilities and the lifetime. When `token_expiration_minutes` (or `remember_me_expiration_minutes` for a `remember_me` sign-in) is a positive number, the token gets that expiry; then `ip_address` and `user_agent` are force-filled onto the package's `PersonalAccessToken`, which carries those columns.
 - `authenticatedResponse()` sets the user resolver on both the injected `$request` and `app('request')`, so a nested resource (`TeamResource`, for example) can call `$request->user()` before Sanctum's middleware has run.
 - The envelope is `{data: {user, token}, message}`, plus `data.deletion_cancelled: true` when the sign-in cancelled a scheduled account deletion. On a password login, a social sign-in or a sign-in handoff, a user with confirmed two-factor gets `{two_factor: true, two_factor_token}` instead (see `two-factor.md`); registration, guest sign-in and `POST auth/otp/verify` issue the token directly.

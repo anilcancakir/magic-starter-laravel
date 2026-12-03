@@ -57,6 +57,7 @@ class InstallCommand extends Command
         'extended-profile' => 'Extended profile (phone, timezone, locale)',
         'notifications' => 'Notification preferences',
         'guest-auth' => 'Guest authentication (anonymous users)',
+        'device-code' => 'Device-code sign-in (TVs approve through a signed-in session)',
         'phone-otp' => 'Phone OTP verification',
         'email-verification' => 'Email verification (send/verify email address)',
         'timezones' => 'Timezone list (paginated, searchable)',
@@ -81,6 +82,7 @@ class InstallCommand extends Command
         'extended-profile' => 'extendedProfile',
         'notifications' => 'notifications',
         'guest-auth' => 'guestAuth',
+        'device-code' => 'deviceCode',
         'phone-otp' => 'phoneOtp',
         'email-verification' => 'emailVerification',
         'timezones' => 'timezones',
@@ -136,6 +138,9 @@ class InstallCommand extends Command
         ],
         'phone-otp' => [
             'add_guest_and_phone_fields_to_users_table.php',
+        ],
+        'device-code' => [
+            'create_device_codes_table.php',
         ],
         'profile-photos' => [
             'add_profile_photo_path_to_users_table.php',

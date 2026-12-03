@@ -13,6 +13,8 @@ use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Controllers\AnalyticsPreferenceController;
 use AnilcanCakir\MagicStarter\Http\Controllers\AuthController;
 use AnilcanCakir\MagicStarter\Http\Controllers\BillingController;
+use AnilcanCakir\MagicStarter\Http\Controllers\DeviceApprovalController;
+use AnilcanCakir\MagicStarter\Http\Controllers\DeviceCodeController;
 use AnilcanCakir\MagicStarter\Http\Controllers\EmailVerificationController;
 use AnilcanCakir\MagicStarter\Http\Controllers\GuestAuthController;
 use AnilcanCakir\MagicStarter\Http\Controllers\HandoffController;
@@ -97,6 +99,18 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
             }
         });
 
+        // The device's half of a device-code sign-in (RFC 8628): it asks for a
+        // code, then polls until a signed-in session decides it. Nobody is signed
+        // in on the device, so both limiters bucket on the address alone.
+        if (Features::hasDeviceCodeFeatures()) {
+            Route::prefix('auth/device')->group(function (): void {
+                Route::post('code', [DeviceCodeController::class, 'issue'])
+                    ->middleware(['throttle:magic-starter-device-issue']);
+                Route::post('token', [DeviceCodeController::class, 'token'])
+                    ->middleware(['throttle:magic-starter-device-token']);
+            });
+        }
+
         Route::prefix('auth')->middleware(['throttle:magic-starter-auth-password-reset'])->group(function (): void {
             Route::post('forgot-password', [PasswordResetController::class, 'sendResetLinkEmail']);
             Route::post('reset-password', [PasswordResetController::class, 'reset']);
@@ -163,6 +177,19 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 if (Features::hasSignInHandoffFeatures()) {
                     Route::post('handoff', [HandoffController::class, 'issue'])
                         ->middleware('throttle:magic-starter-auth-handoff');
+                }
+
+                // The approver's half of a device-code sign-in: a signed-in
+                // person looks up the code a device shows, then decides it.
+                // One limiter for all three, so a guess costs the same anywhere.
+                if (Features::hasDeviceCodeFeatures()) {
+                    Route::prefix('device/{user_code}')
+                        ->middleware('throttle:magic-starter-device-approve')
+                        ->group(function (): void {
+                            Route::get('/', [DeviceApprovalController::class, 'show']);
+                            Route::post('approve', [DeviceApprovalController::class, 'approve']);
+                            Route::post('deny', [DeviceApprovalController::class, 'deny']);
+                        });
                 }
             });
 

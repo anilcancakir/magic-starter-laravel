@@ -43,6 +43,7 @@ Each flag is a static method on `Features` returning its string; list it in `con
 | `Features::profilePhotos()` | `'profile-photos'` | `Features::hasProfilePhotoFeatures()` |
 | `Features::sessions()` | `'sessions'` | `Features::hasSessionFeatures()` |
 | `Features::socialLogin()` | `'social-login'` | `Features::hasSocialLoginFeatures()` |
+| `Features::deviceCode()` | `'device-code'` | `Features::hasDeviceCodeFeatures()` |
 | `Features::twoFactorAuthentication()` | `'two-factor-authentication'` | `Features::hasTwoFactorAuthenticationFeatures()` |
 | `Features::extendedProfile()` | `'extended-profile'` | `Features::hasExtendedProfileFeatures()` |
 | `Features::notifications()` | `'notifications'` | `Features::hasNotificationFeatures()` |
