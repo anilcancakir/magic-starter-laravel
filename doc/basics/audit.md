@@ -88,7 +88,17 @@ Key columns are strings, so one column holds integer and UUID keys alike. A row 
 ],
 ```
 
-`exclude` lists model classes, subclasses included. The default holds Sanctum's `PersonalAccessToken`, which stamps `last_used_at` on every authenticated request and would otherwise write a row per API call; keep it when you add your own. The package always skips its own `Audit` model, every pivot, the team membership model and the device-code row (`DeviceCode`), which holds a live sign-in code and is touched on every poll.
+`exclude` lists model classes, subclasses included. The default holds Sanctum's `PersonalAccessToken`, which stamps `last_used_at` on every authenticated request and would otherwise write a row per API call; keep it when you add your own. The package always skips these, whatever `exclude` says:
+
+| Model | Why |
+| :---- | :-- |
+| `Audit` | The trail itself. |
+| `AiRun`, `AiRunAttempt` | The AI run log, already a history with its own pruning. |
+| `BillingEvent` | The billing history, already a history. |
+| `SupportMessageAttachment` | Its rows carry no `user_id`, so an erasure could not find their audit copies. |
+| `SupportFeedback` | Customer comment text the trail does not need. |
+| `DeviceCode` | Holds a live sign-in code and is touched on every poll. |
+| every `Pivot` and the team membership model | A pivot has no key of its own in integer mode, so its row could not be addressed. |
 
 ---
 

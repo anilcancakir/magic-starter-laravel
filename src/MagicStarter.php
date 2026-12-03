@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Models\SocialAccount;
 use AnilcanCakir\MagicStarter\Models\Team;
 use AnilcanCakir\MagicStarter\Models\TeamInvitation;
 use AnilcanCakir\MagicStarter\Models\TeamUser;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
 use RuntimeException;
@@ -36,7 +37,7 @@ class MagicStarter
     /**
      * Custom class overrides registered at runtime.
      *
-     * @var array<string, class-string>
+     * @var array<string, class-string<Model>>
      */
     protected static array $using = [];
 
@@ -53,7 +54,7 @@ class MagicStarter
      * When the consumer publishes model stubs, this map allows the package
      * to auto-resolve the published App\Models class instead of the built-in one.
      *
-     * @var array<class-string, string>
+     * @var array<class-string<Model>, string>
      */
     protected static array $appModelOverrides = [
         Team::class => 'App\\Models\\Team',
@@ -131,7 +132,7 @@ class MagicStarter
     /**
      * Resolve the configured team invitation model class name.
      *
-     * @return class-string
+     * @return class-string<Model>
      *
      * @throws RuntimeException
      */
@@ -157,7 +158,7 @@ class MagicStarter
      * existed replaces the whole `models` array and `config()` finds no such
      * path. The default answers for it instead of a null reaching the caller.
      *
-     * @return class-string
+     * @return class-string<Model>
      */
     public static function socialAccountModel(): string
     {
@@ -187,7 +188,7 @@ class MagicStarter
      * array with a copy carrying only `tier_order`. `config()` then finds no such
      * path, and this default answers instead of a null reaching the match.
      *
-     * @return class-string
+     * @return class-string<Model>
      *
      * @throws RuntimeException
      */

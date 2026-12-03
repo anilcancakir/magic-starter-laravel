@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`database/` is analysed by PHPStan, and the model resolvers say what they return.** `MagicStarter::billableModel()`, `teamInvitationModel()` and `socialAccountModel()` are now documented as `class-string<Model>`, as are the runtime override map and the App\Models override map, so the billable migrations' `(new $model)->getTable()` is typed. `phpstan.neon` gains `database/` in `paths`. (`src/MagicStarter.php`, `phpstan.neon`)
+- **The audit guide lists every model the listener always skips.** It named `Audit`, pivots, the membership model and `DeviceCode`, and left out `AiRun`, `AiRunAttempt`, `BillingEvent`, `SupportMessageAttachment` and `SupportFeedback`. (`doc/basics/audit.md`)
+
 ## [1.0.9] - 2026-12-03
 
 ### Added
