@@ -5,6 +5,7 @@ namespace AnilcanCakir\MagicStarter\Tests\Social;
 use AnilcanCakir\MagicStarter\Contracts\ConnectsSocialAccounts;
 use AnilcanCakir\MagicStarter\Contracts\CreatesUsersFromProvider;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesSocialUsers;
+use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Controllers\EmailVerificationController;
 use AnilcanCakir\MagicStarter\Http\Controllers\PasswordResetController;
@@ -36,6 +37,7 @@ use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\HasApiTokens;
 use Laravel\Sanctum\SanctumServiceProvider;
@@ -292,19 +294,97 @@ class UnconfirmedLinksTest extends TestCase
         $this->assertSame(1, SocialAccount::query()->count());
     }
 
-    public function test_a_claim_keeps_the_confirmed_links(): void
+    /**
+     * A confirmed link means a provider proved an owner for this account (its
+     * address was verified once and has since changed); claiming it would hand
+     * that owner's account to another mailbox.
+     */
+    public function test_an_account_with_a_confirmed_link_is_never_claimed(): void
     {
         $user = $this->makeUser();
         $this->link($user, 'apple', 'a-1', true);
+        $user->createToken('owner-phone');
+
+        $refusal = $this->refusalOf(fn () => $this->resolve($this->google()));
+
+        $this->assertSame('social_email_taken', $refusal->code());
+        $this->assertNotNull($user->fresh()?->password);
+        $this->assertSame(1, DB::table('personal_access_tokens')->count());
+        $this->assertSame('apple', SocialAccount::query()->sole()->provider);
+    }
+
+    public function test_an_address_changed_while_the_claim_waited_on_the_lock_is_refused(): void
+    {
+        $user = $this->makeUser();
+        $this->afterFirstRead(function () use ($user): void {
+            DB::table('users')->where('id', $user->getKey())->update([
+                'email' => 'elsewhere@example.com',
+            ]);
+        });
+
+        $refusal = $this->refusalOf(fn () => $this->resolve($this->google()));
+
+        $this->assertSame('social_email_taken', $refusal->code());
+        $this->assertNotNull($user->fresh()?->password);
+        $this->assertNull($user->fresh()?->email_verified_at);
+    }
+
+    /**
+     * An OTP sign-in finds the account by its phone, so a phone the
+     * pre-registrant set would sign them back in after the claim.
+     */
+    public function test_a_claim_removes_the_phone_when_phone_sign_in_is_on(): void
+    {
+        config([
+            'magic-starter.features' => [
+                Features::phoneOtp(),
+            ],
+        ]);
+        Schema::table('users', function (Blueprint $table): void {
+            $table->string('phone')->nullable();
+        });
+        $user = $this->makeUser();
+        $user->forceFill([
+            'phone' => '+905550000000',
+        ])->save();
 
         $this->resolve($this->google());
 
-        $this->assertEqualsCanonicalizing(
-            [
-                'apple',
-                'google',
+        $this->assertNull(DB::table('users')->sole()->phone);
+    }
+
+    /**
+     * A device code the pre-registrant approved before the claim would mint
+     * a token for the claimed account once exchanged.
+     */
+    public function test_a_claim_deletes_an_approved_device_code_when_device_sign_in_is_on(): void
+    {
+        config([
+            'magic-starter.features' => [
+                Features::deviceCode(),
             ],
-            SocialAccount::query()->pluck('provider')->all(),
+        ]);
+        (require __DIR__ . '/../../database/migrations/create_device_codes_table.php')->up();
+        $user = $this->makeUser();
+        foreach ([DeviceCodeStatus::APPROVED, DeviceCodeStatus::CONSUMED] as $index => $status) {
+            DB::table('device_codes')->insert([
+                'id' => (string) Str::uuid(),
+                'user_code' => 'BCDFGHJ' . $index,
+                'device_code_hash' => str_repeat((string) $index, 64),
+                'status' => $status->value,
+                'user_id' => $user->getKey(),
+                'interval' => 5,
+                'expires_at' => now()->addMinutes(10),
+            ]);
+        }
+
+        $this->resolve($this->google());
+
+        $this->assertSame(
+            [
+                DeviceCodeStatus::CONSUMED->value,
+            ],
+            DB::table('device_codes')->pluck('status')->all(),
         );
     }
 

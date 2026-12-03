@@ -354,14 +354,14 @@ A password registration proves nothing about the address either, so someone can 
 When the user model implements `MustVerifyEmail`, the account's address is still unverified, and the provider vouches for the identity's email, the sign-in claims the account instead of refusing it. A provider-verified email proves control of the mailbox the same way a password reset does. In one transaction, under a lock on the user row, the claim:
 
 - removes the password and rotates the remember token;
-- revokes every token issued so far;
+- revokes every token issued so far, deletes the account's approved device codes when `Features::deviceCode()` is on, and removes the phone when `Features::phoneOtp()` is on, since an OTP sign-in finds the account by it;
 - deletes the provisional links, so a provider account the pre-registrant linked cannot hold that provider's one slot;
 - links the identity as confirmed and marks the address verified. The package's `MustVerifyEmail` trait fires `Verified`; Laravel's own trait does not.
 
 Apple grants of the deleted links are revoked after the commit. The owner keeps the account's teams and data, and can set a password from the profile.
 
 > [!NOTE]
-> The sign-in is still refused with `social_email_taken` when the account's address is verified, when the user model does not implement `MustVerifyEmail`, when the provider does not vouch for the email (Microsoft), and when the account confirmed two-factor authentication: a sign-in never skips a confirmed second factor, and a password reset by the same mailbox owner would still meet the challenge. With the package's trait a guest counts as verified and is never claimed.
+> The sign-in is still refused with `social_email_taken` when the account's address is verified, when the user model does not implement `MustVerifyEmail`, when the provider does not vouch for the email (Microsoft), when the account holds a confirmed link (a provider already proved an owner, so the address was verified once and has since changed), and when `Features::twoFactorAuthentication()` is on and the account confirmed a second factor: a sign-in never skips it, and a password reset by the same mailbox owner would still meet the challenge. With the package's trait a guest counts as verified and is never claimed.
 
 ---
 

@@ -5,8 +5,10 @@ namespace AnilcanCakir\MagicStarter\Actions;
 use AnilcanCakir\MagicStarter\Contracts\ConnectsSocialAccounts;
 use AnilcanCakir\MagicStarter\Contracts\CreatesUsersFromProvider;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesSocialUsers;
+use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
 use AnilcanCakir\MagicStarter\Social\UnconfirmedLinks;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
@@ -151,43 +153,63 @@ class ResolveSocialUser implements ResolvesSocialUsers
      */
     private function claim(Model $holder, VerifiedIdentity $identity): Authenticatable
     {
+        // A sign-in of this very identity may have claimed the account since
+        // the resolver's own link read; that link answers instead of a refusal.
         if (! $this->claimable($holder, $identity)) {
-            throw new SocialSignInRefused('social_email_taken');
+            return $this->linkedUser($identity) ?? throw new SocialSignInRefused('social_email_taken');
         }
 
         /** @var Collection<int, Model> $severed */
         $severed = new Collection;
 
         $claimed = DB::transaction(function () use ($holder, $identity, &$severed): Authenticatable {
+            // 1. Re-read under the lock, by the address too: an email change
+            //    committed since the first read leaves nothing to claim.
             $user = $holder->newQuery()
                 ->whereKey($holder->getKey())
+                ->where('email', $identity->email)
                 ->lockForUpdate()
-                ->firstOrFail();
+                ->first();
 
-            // 1. A sign-in racing this one may have claimed the account for
-            //    this very identity; its link answers instead of a refusal.
-            if (! $this->claimable($user, $identity)) {
+            // 2. The same race, settled while this claim waited on the lock.
+            if ($user === null || ! $this->claimable($user, $identity)) {
                 return $this->linkedUser($identity) ?? throw new SocialSignInRefused('social_email_taken');
             }
 
-            // 2. Nothing the pre-registrant set may outlive the claim: the
-            //    password, the remember token, every token, and the provisional
-            //    links, which would also hold the provider's one slot.
+            // 3. Nothing the pre-registrant set may outlive the claim: the
+            //    password, the remember token, the phone an OTP sign-in finds
+            //    the account by, every token, an approved device code still
+            //    waiting to be exchanged, and the provisional links, which
+            //    would also hold the provider's one slot.
             $user->forceFill([
                 'password' => null,
             ])->setRememberToken(Str::random(60));
+
+            if (Features::hasPhoneOtpFeatures()) {
+                $user->forceFill([
+                    'phone' => null,
+                ]);
+            }
+
             $user->save();
 
             if (method_exists($user, 'tokens')) {
                 $user->tokens()->delete();
             }
 
+            if (Features::hasDeviceCodeFeatures()) {
+                DeviceCode::query()
+                    ->where('user_id', $user->getKey())
+                    ->where('status', DeviceCodeStatus::APPROVED)
+                    ->delete();
+            }
+
             $severed = $this->unconfirmedLinks->detach($user);
 
-            // 3. The identity is the owner's now, proven by its provider.
+            // 4. The identity is the owner's now, proven by its provider.
             $this->connector->connect($user, $identity, ownerConfirmed: true);
 
-            // 4. The provider vouched for the address, so it is verified; the
+            // 5. The provider vouched for the address, so it is verified; the
             //    package's `MustVerifyEmail` trait fires `Verified` as the
             //    verification link would.
             $user->markEmailAsVerified();
@@ -207,7 +229,10 @@ class ResolveSocialUser implements ResolvesSocialUsers
      * claimable, the same test that keeps a new link on it provisional; the
      * package's trait answers verified for a guest, which is never claimed. A
      * confirmed second factor also refuses: a sign-in never skips it, and a
-     * password reset by the same mailbox owner still meets the challenge.
+     * password reset by the same mailbox owner still meets the challenge. So
+     * does a confirmed link: a provider proved an owner for this account
+     * already (its address was verified once and has since changed), and the
+     * claim would hand that owner's account to another mailbox.
      *
      * @phpstan-assert-if-true Authenticatable&MustVerifyEmail $holder
      */
@@ -217,7 +242,19 @@ class ResolveSocialUser implements ResolvesSocialUsers
             && $holder instanceof Authenticatable
             && $holder instanceof MustVerifyEmail
             && ! $holder->hasVerifiedEmail()
-            && ! $this->guardedBySecondFactor($holder);
+            && ! $this->guardedBySecondFactor($holder)
+            && ! $this->holdsConfirmedLink($holder);
+    }
+
+    /**
+     * Whether a provider already proved an owner for the holder.
+     */
+    private function holdsConfirmedLink(Model $holder): bool
+    {
+        return MagicStarter::socialAccountModel()::query()
+            ->where('user_id', (string) $holder->getKey())
+            ->where('owner_confirmed', true)
+            ->exists();
     }
 
     /**
