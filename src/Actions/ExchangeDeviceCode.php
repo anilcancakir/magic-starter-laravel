@@ -7,6 +7,7 @@ use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Notifications\DeviceSignedInNotification;
+use AnilcanCakir\MagicStarter\Support\DeviceCodeConfig;
 use AnilcanCakir\MagicStarter\Support\SessionAgent;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
@@ -33,12 +34,6 @@ class ExchangeDeviceCode implements ExchangesDeviceCodes
      * but `*`, so the token can never approve another device.
      */
     private const DEVICE_ABILITY = 'device';
-
-    /**
-     * The shipped `token_lifetime_minutes` (ninety days), for a published block that omits it or holds no positive
-     * number.
-     */
-    private const DEFAULT_LIFETIME_MINUTES = 129600;
 
     /**
      * {@inheritDoc}
@@ -84,7 +79,7 @@ class ExchangeDeviceCode implements ExchangesDeviceCodes
         $early = $row->last_polled_at !== null && $row->last_polled_at->diffInSeconds($now) < $threshold;
 
         if ($early) {
-            $row->interval += (int) config('magic-starter.device_code.slow_down_step');
+            $row->interval += DeviceCodeConfig::slowDownStep();
         }
 
         $row->last_polled_at = $now;
@@ -115,7 +110,7 @@ class ExchangeDeviceCode implements ExchangesDeviceCodes
             $user,
             $label,
             $this->abilities(),
-            $this->lifetimeMinutes(),
+            DeviceCodeConfig::tokenLifetimeMinutes(),
         );
 
         $row->status = DeviceCodeStatus::CONSUMED;
@@ -160,17 +155,6 @@ class ExchangeDeviceCode implements ExchangesDeviceCodes
         return [
             is_string($required) && $required !== '' ? $required : self::DEVICE_ABILITY,
         ];
-    }
-
-    /**
-     * The configured lifetime when it is a positive number of minutes. Missing, null or not positive would mint a
-     * token that is expired on arrival, after the code is already spent, so the shipped default stands in.
-     */
-    private function lifetimeMinutes(): int
-    {
-        $minutes = (int) config('magic-starter.device_code.token_lifetime_minutes');
-
-        return $minutes > 0 ? $minutes : self::DEFAULT_LIFETIME_MINUTES;
     }
 
     /**

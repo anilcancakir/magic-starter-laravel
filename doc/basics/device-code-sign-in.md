@@ -64,7 +64,7 @@ Enable the feature in `config/magic-starter.php`:
 ],
 ```
 
-The `device_code` block:
+The `device_code` block. Laravel merges a published config one level deep, so a block of your own replaces the shipped one whole; every number you leave out, set to null or set below one falls back to its default below.
 
 | Key | Env | Default | Meaning |
 |---|---|---|---|

@@ -160,6 +160,26 @@ class DeviceCodeTvTest extends TestCase
         );
     }
 
+    /**
+     * A published block holding only the uri replaces the whole shipped block (the merge is one level deep).
+     */
+    public function test_a_partial_published_block_issues_with_the_shipped_defaults(): void
+    {
+        config()->set('magic-starter.device_code', [
+            'verification_uri' => self::VERIFICATION_URI,
+        ]);
+
+        $this->postJson('/auth/device/code')
+            ->assertOk()
+            ->assertJsonPath('expires_in', 600)
+            ->assertJsonPath('interval', 5);
+
+        $row = DeviceCode::query()->sole();
+
+        $this->assertSame(5, $row->interval);
+        $this->assertTrue($row->expires_at->equalTo(now()->addSeconds(600)));
+    }
+
     public function test_issuing_without_a_name_or_a_country_stores_nulls(): void
     {
         $this->postJson('/auth/device/code', [], [

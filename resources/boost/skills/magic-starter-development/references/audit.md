@@ -45,7 +45,7 @@ A wildcard listener on `eloquent.created`, `eloquent.updated` and `eloquent.dele
 ],
 ```
 
-- `audit.exclude` lists model classes, subclasses included, that are never recorded. The default holds Sanctum's `PersonalAccessToken`, which stamps `last_used_at` on every API call. Keep it when you add your own entries. The package also always skips `Audit` itself, every `Pivot` and the membership model.
+- `audit.exclude` lists model classes, subclasses included, that are never recorded. The default holds Sanctum's `PersonalAccessToken`, which stamps `last_used_at` on every API call. Keep it when you add your own entries. The package also always skips `Audit` itself, every `Pivot`, the membership model and `DeviceCode` (a live sign-in credential: its user code, poll times and issuing address never reach the trail).
 - A value is stored as `[redacted]` (the key stays) when the model lists it in `$hidden`, casts it `encrypted*` or `hashed`, names it in the model's own `$auditExclude`, or when it is `password`, `remember_token`, `two_factor_secret`, `two_factor_recovery_codes`, `token`, `device_id` (a guest's sign-in credential for `POST auth/guest`) or listed in `audit.redact`. `audit.redact` extends the built-in list and can never shorten it.
 
 ```php

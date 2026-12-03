@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Actions;
 
 use AnilcanCakir\MagicStarter\Contracts\IssuesDeviceCodes;
 use AnilcanCakir\MagicStarter\Models\DeviceCode;
+use AnilcanCakir\MagicStarter\Support\DeviceCodeConfig;
 use AnilcanCakir\MagicStarter\Support\DeviceUserCodes;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -38,8 +39,8 @@ class IssueDeviceCode implements IssuesDeviceCodes
 
         // 2. Only the hash is stored; the plain code leaves through the answer.
         $deviceCode = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
-        $lifetime = (int) config('magic-starter.device_code.code_ttl');
-        $interval = (int) config('magic-starter.device_code.interval');
+        $lifetime = DeviceCodeConfig::codeTtl();
+        $interval = DeviceCodeConfig::interval();
 
         $row = new DeviceCode([
             'device_code_hash' => hash('sha256', $deviceCode),
