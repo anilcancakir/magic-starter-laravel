@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Tests\Social;
 
 use AnilcanCakir\MagicStarter\Contracts\ConnectsSocialAccounts;
+use AnilcanCakir\MagicStarter\Contracts\CreatesUsersFromProvider;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesSocialUsers;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Controllers\EmailVerificationController;
@@ -25,6 +26,7 @@ use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -37,6 +39,7 @@ use Illuminate\Support\Facades\URL;
 use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\HasApiTokens;
 use Laravel\Sanctum\SanctumServiceProvider;
+use RuntimeException;
 
 /**
  * Locks the repair for an account created from an unverified provider address.
@@ -356,6 +359,70 @@ class UnconfirmedLinksTest extends TestCase
         $this->assertSame('g-owner', SocialAccount::query()->sole()->provider_user_id);
     }
 
+    /**
+     * A password registration can take the address between the resolver's
+     * empty read and its create; the address it now holds is unverified, so
+     * the identity claims it rather than failing on the unique index.
+     */
+    public function test_a_password_registration_that_wins_the_race_is_claimed(): void
+    {
+        $this->app->bind(CreatesUsersFromProvider::class, fn (): CreatesUsersFromProvider => new class implements CreatesUsersFromProvider
+        {
+            public function create(VerifiedIdentity $identity, Request $request): AuthenticatableContract
+            {
+                UnconfirmedLinksTestUser::query()->forceCreate([
+                    'name' => 'Racer',
+                    'email' => 'owner@example.com',
+                    'password' => Hash::make('Racer-Password-123'),
+                ]);
+
+                throw new UniqueConstraintViolationException('sqlite', 'insert into users', [], new RuntimeException('UNIQUE'));
+            }
+        });
+
+        $resolved = $this->resolve($this->google());
+
+        $this->assertSame(UnconfirmedLinksTestUser::query()->sole()->getKey(), $resolved->getAuthIdentifier());
+        $this->assertNull(UnconfirmedLinksTestUser::query()->sole()->password);
+        $this->assertSame('g-owner', SocialAccount::query()->sole()->provider_user_id);
+    }
+
+    /**
+     * A double-submitted sign-in waits on the lock while the first claims the
+     * account for the same identity; it answers through that link, not 409.
+     */
+    public function test_a_sign_in_that_waited_on_a_claim_of_its_own_identity_answers_through_the_link(): void
+    {
+        $user = $this->makeUser();
+        $this->afterFirstRead(function () use ($user): void {
+            DB::table('users')->where('id', $user->getKey())->update([
+                'email_verified_at' => now(),
+            ]);
+            $this->link($user, 'google', 'g-owner', true);
+        });
+
+        $resolved = $this->resolve($this->google());
+
+        $this->assertSame($user->getKey(), $resolved->getAuthIdentifier());
+        $this->assertNotNull($user->fresh()?->password);
+    }
+
+    public function test_an_account_verified_while_the_claim_waited_on_the_lock_is_refused(): void
+    {
+        $user = $this->makeUser();
+        $this->afterFirstRead(function () use ($user): void {
+            DB::table('users')->where('id', $user->getKey())->update([
+                'email_verified_at' => now(),
+            ]);
+        });
+
+        $refusal = $this->refusalOf(fn () => $this->resolve($this->google()));
+
+        $this->assertSame('social_email_taken', $refusal->code());
+        $this->assertNotNull($user->fresh()?->password);
+        $this->assertSame(0, SocialAccount::query()->count());
+    }
+
     public function test_an_identity_the_provider_does_not_vouch_for_never_claims(): void
     {
         $user = $this->makeUser();
@@ -420,6 +487,26 @@ class UnconfirmedLinksTest extends TestCase
             name: 'Attacker',
             tenantId: 't-1',
         );
+    }
+
+    /**
+     * Run a write once, right after the resolver's unlocked read of the holder.
+     *
+     * The holder in memory keeps what it read, while the locked read sees the
+     * write: a request that committed between the two.
+     */
+    private function afterFirstRead(callable $write): void
+    {
+        $ran = false;
+
+        UnconfirmedLinksTestUser::retrieved(function () use (&$ran, $write): void {
+            if ($ran) {
+                return;
+            }
+
+            $ran = true;
+            $write();
+        });
     }
 
     private function google(): VerifiedIdentity
