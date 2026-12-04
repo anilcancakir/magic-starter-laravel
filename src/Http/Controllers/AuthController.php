@@ -13,7 +13,9 @@ use AnilcanCakir\MagicStarter\Http\Requests\SwitchTeamRequest;
 use AnilcanCakir\MagicStarter\Http\Resources\UserResource;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use Illuminate\Auth\Events\Registered;
+use Illuminate\Auth\Events\Verified;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -53,6 +55,13 @@ class AuthController
         $user = app(CreatesUsers::class)->create($input);
 
         event(new Registered($user));
+
+        // An address born verified is announced as a provider-vouched one is, so whatever waits on a
+        // verified address (the support desk's linking) runs now. A host creator that dropped the
+        // timestamp leaves the address unverified, and nothing is announced.
+        if ($user instanceof MustVerifyEmail && $user->hasVerifiedEmail()) {
+            event(new Verified($user));
+        }
 
         // 3. Join the invited team, which becomes the current one.
         $joinedTeam = $invitation !== null && $user instanceof Model

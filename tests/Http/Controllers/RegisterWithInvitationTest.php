@@ -17,6 +17,7 @@ use AnilcanCakir\MagicStarter\Traits\HasTeams;
 use AnilcanCakir\MagicStarter\Traits\MustVerifyEmail;
 use Illuminate\Auth\Authenticatable as AuthenticatableTrait;
 use Illuminate\Auth\Events\Registered;
+use Illuminate\Auth\Events\Verified;
 use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
 use Illuminate\Contracts\Auth\MustVerifyEmail as MustVerifyEmailContract;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -149,6 +150,25 @@ final class RegisterWithInvitationTest extends TestCase
         $this->assertSame((string) $this->team->id, (string) $user->current_team_id);
         $this->assertSame(0, ConcreteTeamInvitation::query()->count());
         $this->assertSame(['data', 'message', 'joined_team'], array_keys($response->json()));
+    }
+
+    /**
+     * An address born verified is announced the way a provider-vouched one is,
+     * so whatever waits on a verified address (the support desk's linking)
+     * runs for it; an ordinary registration announces nothing of the kind.
+     */
+    public function test_only_a_matching_invitation_announces_the_verified_address(): void
+    {
+        $verified = [];
+        Event::listen(Verified::class, function (Verified $event) use (&$verified): void {
+            $verified[] = $event->user->getAttribute('email');
+        });
+        $this->invite('invitee@example.com', 'tok-announce');
+
+        $this->register('invitee@example.com', ['invitation' => 'tok-announce'])->assertCreated();
+        $this->register('stranger@example.com', ['invitation' => 'tok-unknown'])->assertCreated();
+
+        $this->assertSame(['invitee@example.com'], $verified);
     }
 
     public function test_the_email_match_ignores_case(): void

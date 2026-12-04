@@ -10,8 +10,9 @@ use Illuminate\Validation\ValidationException;
 /**
  * An invitation that cannot be accepted, whatever the person does next.
  *
- * Thrown by {@see AcceptTeamInvitation} for the two ways an invitation stops
- * being usable: it expired, or its person already belongs to the team. A
+ * Thrown by {@see AcceptTeamInvitation} for the three ways an invitation stops
+ * being usable: it expired, its person already belongs to the team, or another
+ * account spent it first. A
  * {@see ValidationException} like every other refusal of {@see AcceptsTeamInvitations}, so
  * a caller that handles those handles this, and an uncaught one answers 422
  * with `{message, code, errors}`. The invitation endpoint catches it to keep
