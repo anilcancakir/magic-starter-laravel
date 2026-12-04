@@ -22,6 +22,10 @@ use Illuminate\Validation\ValidationException;
  * When Features::extendedProfile() is enabled, stores locale and timezone.
  * When Features::newsletterSubscription() is enabled, records the newsletter consent of a ticked box.
  * Supports phone-based registration: when `phone` is provided without `email`, email stays null.
+ *
+ * `email_verified_at` in the input is trusted: it marks an address the caller has already proved
+ * (the registration endpoint sets it when an invitation link reached the mailbox), and a set one
+ * skips the verification mail. Never pass request input through with that key.
  */
 class CreateUser implements CreatesUsers
 {
@@ -51,11 +55,11 @@ class CreateUser implements CreatesUsers
                     Rule::unique((new (MagicStarter::userModel()))->getTable(), 'email'),
                 ],
             'password' => ['required', 'string', 'min:8'],
+            'email_verified_at' => ['nullable', 'date'],
         ];
 
         if (Features::hasExtendedProfileFeatures()) {
             $rules['locale'] = ['nullable', 'string', 'max:5'];
-            $rules['email_verified_at'] = ['nullable', 'date'];
         }
 
         if (Features::hasTimezoneOrExtendedProfileFeatures()) {
@@ -102,7 +106,6 @@ class CreateUser implements CreatesUsers
             $attributes['locale'] = Arr::get($validated, 'locale')
                 ?? $detectedLocale
                 ?? ($defaults['locale'] ?? 'en');
-            $attributes['email_verified_at'] = Arr::get($validated, 'email_verified_at');
         }
 
         if (Features::hasTimezoneOrExtendedProfileFeatures()) {
@@ -119,9 +122,19 @@ class CreateUser implements CreatesUsers
                 ?? ($defaults['timezone'] ?? 'UTC');
         }
 
-        // 3. Create the user via dynamic model resolution.
+        // 3. Create the user via dynamic model resolution. A proved address is forced past the
+        //    mass-assignment guard because the published User stub keeps `email_verified_at` out of `$fillable`.
         $userModel = MagicStarter::userModel();
-        $user = $userModel::query()->create($attributes);
+        $user = $userModel::query()->make($attributes);
+        $verifiedAt = Arr::get($validated, 'email_verified_at');
+
+        if ($verifiedAt !== null) {
+            $user->forceFill([
+                'email_verified_at' => $verifiedAt,
+            ]);
+        }
+
+        $user->save();
 
         // 4. Record the newsletter consent when the feature is enabled and the box was ticked.
         if (Features::hasNewsletterSubscriptionFeatures()
@@ -132,7 +145,7 @@ class CreateUser implements CreatesUsers
         }
 
         // 5. Send email verification notification when feature is enabled.
-        //    Skip for social login (email_verified_at already set) and phone-only users.
+        //    Skip an address the caller already proved (email_verified_at set) and phone-only users.
         if (Features::hasEmailVerificationFeatures()
             && $user->email !== null
             && $user->email_verified_at === null
