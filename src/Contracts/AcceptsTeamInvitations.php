@@ -30,9 +30,10 @@ interface AcceptsTeamInvitations
      *
      * @throws \AnilcanCakir\MagicStarter\Support\TeamInvitationRefused When the invitation has expired
      *                                                                  (`expired`) or the user already belongs
-     *                                                                  to the team (`already_joined`); either way the
-     *                                                                  invitation is deleted, because it can never
-     *                                                                  be used.
+     *                                                                  to the team (`already_joined`), either way
+     *                                                                  deleting the invitation because it can never
+     *                                                                  be used; or when another account spent it
+     *                                                                  first (`not_found`).
      * @throws \Illuminate\Validation\ValidationException When an implementation refuses the join (a plan's
      *                                                    member cap, say); nothing is attached and the
      *                                                    invitation stays, so it can be retried once the

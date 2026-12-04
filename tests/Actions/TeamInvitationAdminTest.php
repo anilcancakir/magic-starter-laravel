@@ -93,7 +93,13 @@ final class TeamInvitationAdminTest extends TestCase
         $this->assertNull(ConcreteTeamInvitation::query()->find($this->invitation->getKey()));
     }
 
-    public function test_resend_mails_the_same_invitation_again_with_a_fresh_expiry(): void
+    /**
+     * The same invitation goes out again with a fresh expiry and a fresh token:
+     * a sign-up through the token verifies the invited address, so a token
+     * someone else held must not outlive the resend. An older mail's link
+     * answers as spent; the new mail carries the live one.
+     */
+    public function test_resend_mails_the_same_invitation_again_with_a_fresh_expiry_and_token(): void
     {
         config(['magic-starter.invitation_expiry_days' => 7]);
         $this->freezeSecond();
@@ -101,7 +107,7 @@ final class TeamInvitationAdminTest extends TestCase
         app(ResendsTeamInvitations::class)->resend($this->owner, $this->invitation);
 
         $invitation = ConcreteTeamInvitation::query()->findOrFail($this->invitation->getKey());
-        $this->assertSame('a-token', $invitation->token, 'A resend keeps the link the invitee may already hold.');
+        $this->assertNotSame('a-token', $invitation->token);
         $this->assertTrue($invitation->expires_at?->equalTo(now()->addDays(7)));
         Notification::assertSentTo(
             new AnonymousNotifiable,

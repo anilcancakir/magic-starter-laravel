@@ -21,7 +21,9 @@ The team endpoints: creating and deleting teams, members and roles, invitations,
   - [List Invitations](#list-invitations)
   - [Create Invitation](#create-invitation)
   - [Cancel Invitation](#cancel-invitation)
+  - [Preview Invitation](#preview-invitation)
   - [Accept Invitation](#accept-invitation)
+  - [Registering With an Invitation](#registering-with-an-invitation)
 - [Team Photos](#team-photos)
   - [Upload Team Photo](#upload-team-photo)
   - [Delete Team Photo](#delete-team-photo)
@@ -43,7 +45,7 @@ The team endpoints: creating and deleting teams, members and roles, invitations,
 <a name="quick-reference"></a>
 ## Quick Reference
 
-Enable `Features::teams()`. Every endpoint needs `auth:sanctum` and sits under the configured route prefix.
+Enable `Features::teams()`. Every endpoint needs `auth:sanctum` except the invitation preview, and sits under the configured route prefix.
 
 | Method and URI | Needs | Does |
 |:---------------|:------|:-----|
@@ -53,7 +55,8 @@ Enable `Features::teams()`. Every endpoint needs `auth:sanctum` and sits under t
 | `GET teams/{team}/members`, `PUT teams/{team}/members/{user}`, `DELETE teams/{team}/members/{user}` | | Lists members, changes a role, removes a member. |
 | `DELETE teams/{team}/leave` | | Leaves a team. |
 | `GET teams/{team}/invitations`, `POST teams/{team}/invitations`, `DELETE teams/{team}/invitations/{invitation}` | | Lists, sends and cancels invitations. |
-| `POST invitations/{token}/accept` | | Accepts an invitation. |
+| `GET invitations/{token}` | | Previews an invitation before anyone signs in; the one route here without `auth:sanctum`. |
+| `POST invitations/{token}/accept` | | Accepts an invitation and makes its team the current one. |
 | `POST teams/{team}/profile-photo`, `DELETE teams/{team}/profile-photo` | `profile-photos` | Uploads or removes the team photo. |
 | `PUT user/current-team` | | Switches the current team. |
 
@@ -71,7 +74,7 @@ Team management is a feature-gated module. All team routes and logic are only re
 ],
 ```
 
-All team endpoints require `auth:sanctum` middleware. Routes are handled by `TeamController`, `TeamMemberController`, `TeamInvitationController`, and `TeamPhotoController`.
+All team endpoints require `auth:sanctum` middleware, except [Preview Invitation](#preview-invitation), which is public. Routes are handled by `TeamController`, `TeamMemberController`, `TeamInvitationController`, and `TeamPhotoController`.
 
 ---
 
@@ -540,7 +543,6 @@ Returns a paginated list of pending invitations for the team, ordered by most re
       "team_id": "9a8b7c6d-...",
       "email": "invite@example.com",
       "role": "member",
-      "token": "abc123def456...",
       "created_at": "2026-03-25T12:00:00.000000Z",
       "updated_at": "2026-03-25T12:00:00.000000Z"
     }
@@ -579,7 +581,6 @@ Sends a team invitation to an email address. Requires `manageInvitations` policy
     "team_id": "9a8b7c6d-...",
     "email": "invite@example.com",
     "role": "member",
-    "token": "abc123def456...",
     "created_at": "2026-03-25T12:00:00.000000Z",
     "updated_at": "2026-03-25T12:00:00.000000Z"
   }
@@ -636,6 +637,48 @@ Cancels (deletes) a pending invitation. Requires `manageInvitations` policy auth
 
 ---
 
+<a name="preview-invitation"></a>
+### Preview Invitation
+
+```
+GET /invitations/{token}
+```
+
+Shows what an invitation link is for, to someone who may not be signed in or have an account yet. The route has no `auth:sanctum` middleware: the token is the only credential, so it sits behind the `magic-starter-invitation-preview` limiter (30 a minute per address).
+
+**Response:** `200 OK`
+
+```json
+{
+  "data": {
+    "team": {
+      "name": "Acme"
+    },
+    "inviter": null,
+    "email": "invitee@example.com",
+    "role": "member",
+    "expires_at": "2026-12-11T09:30:00+00:00"
+  }
+}
+```
+
+`inviter` is always `null` today because an invitation records no inviter; the key stays so a client can read it once it does. The token, the team's key, its members and the inviter's address are never included.
+
+**Error (unknown token, or the team no longer exists):** `404 Not Found`, `{"message": "This invitation is invalid or has already been used.", "code": "not_found"}`
+
+**Error (expired):** `410 Gone`, with the invitation left in place (only an accept consumes it)
+
+```json
+{
+  "message": "This invitation has expired.",
+  "code": "expired"
+}
+```
+
+**Controller:** `TeamInvitationController@show`
+
+---
+
 <a name="accept-invitation"></a>
 ### Accept Invitation
 
@@ -643,15 +686,17 @@ Cancels (deletes) a pending invitation. Requires `manageInvitations` policy auth
 POST /invitations/{token}/accept
 ```
 
-Accepts a team invitation using a token. The authenticated user's email must match the invitation email (case-insensitive). Expired invitations return `410 Gone` and are automatically deleted.
+Accepts a team invitation using a token. The authenticated user's email must match the invitation email (case-insensitive). Expired invitations return `410 Gone` and are deleted by the accept.
 
-If the user is already a member, the invitation is deleted and a success message is returned.
+If the user is already a member, the invitation is deleted and the same `200` is returned with the already-a-member message. Both `200` answers make the invitation's team the user's current team, as `PUT user/current-team` does, and name it in `data.team_id`, so a client can open that team without a second call.
 
 **Response:** `200 OK`
 
 ```json
 {
-  "data": null,
+  "data": {
+    "team_id": "9d3c5e2a-7b1f-4c8e-a2d6-0f4b8e1c7a35"
+  },
   "message": "Invitation accepted. You have joined the team."
 }
 ```
@@ -660,7 +705,8 @@ If the user is already a member, the invitation is deleted and a success message
 
 ```json
 {
-  "message": "This invitation was sent to a different email address."
+  "message": "This invitation was sent to a different email address.",
+  "code": "wrong_email"
 }
 ```
 
@@ -668,16 +714,16 @@ If the user is already a member, the invitation is deleted and a success message
 
 ```json
 {
-  "message": "This invitation has expired."
+  "message": "This invitation has expired.",
+  "code": "expired"
 }
 ```
 
-**Confirming a different email (opt-in):** Sign in with Apple can hand the app a private relay address
-(`@privaterelay.appleid.com`), so someone invited at their real address can never match. Set
-`invitation_confirm_email_mismatch` (`MAGIC_STARTER_INVITATION_CONFIRM_EMAIL_MISMATCH`, off by default) and a user
-who may confirm is asked first instead of refused. They may confirm when they hold a Sign in with Apple link that has
-not been revoked, or their address is on `privaterelay.appleid.com` (the whole domain, case-insensitive). Everyone
-else keeps the `403` above, whatever the request carries.
+**Confirming a different email (opt-in):** people often sign in with another address than the one they were invited at: a work and a personal account, a social sign-in, or Sign in with Apple's private relay address. Set
+`invitation_confirm_email_mismatch` (`MAGIC_STARTER_INVITATION_CONFIRM_EMAIL_MISMATCH`, off by default) and any
+signed-in user who holds an email address is asked first instead of refused, whatever they signed in with. A user
+without an address, and a guest-auth account even when it set one, keeps the `403` above, whatever the request
+carries.
 
 `409 Conflict`, with nothing attached and the invitation left in place:
 
@@ -694,9 +740,37 @@ else keeps the `403` above, whatever the request carries.
 the request with `{"confirm_email_mismatch": true}` to join; only a true value confirms. The repeat goes through
 `AcceptsTeamInvitations` like any other accept, so the expiry, already-a-member and `ensureCanJoin()` checks all still
 run, and the token is used up by the join. The invitation token is the proof that the person was invited: anyone
-holding the link and an Apple account can use this, which is why it is off by default.
+holding the link and any account with an address can use this, which is why it is off by default. The token reaches
+only the invited mailbox: the invitation list and create answers never include it, and a resend issues a new
+one (an older mail's link then answers as spent). Releases before 1.1.0 returned the token in those answers, so a
+token a manager read before the upgrade stays valid until the invitation expires or is resent.
+
+One invitation seats one account. The join reads the invitation again under the team's lock, so when another account
+used it first (two confirmations at once, or a sign-up through the same link) the later one joins nobody. That
+answer, and the one for a token that names no invitation at all (never sent, or already accepted), is the same:
+
+`404 Not Found`
+
+```json
+{
+  "message": "This invitation is invalid or has already been used.",
+  "code": "not_found"
+}
+```
 
 **Controller:** `TeamInvitationController@accept`
+
+<a name="registering-with-an-invitation"></a>
+### Registering With an Invitation
+
+A person with no account yet can answer an invitation while registering: send the link's token as `invitation` to
+`POST auth/register` (see [Registration](authentication.md#registration)). When the token names an unexpired
+invitation sent to the registering address (compared ignoring case), the link has proved the mailbox, so the account is
+created with a verified address and no verification mail, joins the team through `AcceptsTeamInvitations`, and has
+that team as its current one. The `201` answer then carries a top-level `joined_team` with the team's `id` and `name`.
+Any other token, including one sent to another address, registers exactly as a registration without one. If the
+accepter refuses the join (a member cap from `ensureCanJoin()`, say), the registration still succeeds without
+`joined_team`, and the invitation stays for the accept screen to explain.
 
 ---
 

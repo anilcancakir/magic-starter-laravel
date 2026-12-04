@@ -10,6 +10,10 @@ class TeamInvitationResource extends JsonResource
     /**
      * Transform the team invitation into an array.
      *
+     * The acceptance token stays out: it reaches only the invited mailbox, and
+     * a sign-up through it verifies that address, so an inviter who could read
+     * it could create a verified account on any address they invite.
+     *
      * @return array<string, mixed>
      */
     public function toArray(Request $request): array
@@ -19,7 +23,6 @@ class TeamInvitationResource extends JsonResource
             'team_id' => $this->team_id,
             'email' => $this->email,
             'role' => $this->role,
-            'token' => $this->token,
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
         ];

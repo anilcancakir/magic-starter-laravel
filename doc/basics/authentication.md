@@ -6,6 +6,7 @@ The Sanctum token endpoints for signing in, registering, signing out, resetting 
 - [Introduction](#introduction)
 - [Login](#login)
 - [Registration](#registration)
+  - [Registering With an Invitation](#registering-with-an-invitation)
 - [Logout](#logout)
 - [Current User](#current-user)
 - [Social Login](#social-login)
@@ -183,7 +184,8 @@ Creates a new user account and returns an authenticated response with a Sanctum 
   "password_confirmation": "Secret123",
   "locale": "en",
   "timezone": "Europe/Istanbul",
-  "subscribe_newsletter": true
+  "subscribe_newsletter": true,
+  "invitation": "kP9mQ2xT7vLc4WnB8dRfJ3sHyA6uZeG1"
 }
 ```
 
@@ -197,6 +199,7 @@ Creates a new user account and returns an authenticated response with a Sanctum 
 | `locale`                | string  | Optional. Must be in `config('magic-starter.supported_locales')`.                          |
 | `timezone`              | string  | Optional. Must be a valid IANA timezone identifier.                                        |
 | `subscribe_newsletter`  | boolean | Optional. When `true` and the newsletter feature is enabled, creates a subscriber record.  |
+| `invitation`            | string  | Optional, only read with the `teams` feature. The token of a team invitation. Max 255 characters. |
 
 > [!NOTE]
 > The `locale` and `timezone` fields are auto-detected from request headers (`Accept-Language`, timezone headers) when not explicitly provided. They fall back to the defaults in `config('magic-starter.defaults')`.
@@ -216,7 +219,27 @@ Creates a new user account and returns an authenticated response with a Sanctum 
 The user resource shape is the same as described in [Login](#login).
 
 > [!NOTE]
-> When the `email-verification` feature is enabled and the user has an email address, a verification notification is automatically sent upon registration.
+> When the `email-verification` feature is enabled and the user has an email address, a verification notification is automatically sent upon registration, except for an address proved by an invitation (below).
+
+### Registering With an Invitation
+
+With the `teams` feature on, `invitation` answers a team invitation while registering. When the token names an unexpired invitation sent to the registering email (compared ignoring case), the account is created with a verified address (no verification mail), joins the invited team, and has that team as its current one. The `201` answer then gains a top-level `joined_team`:
+
+```json
+{
+  "data": {
+    "user": { "..." },
+    "token": "1|abc123..."
+  },
+  "message": "Registration successful",
+  "joined_team": {
+    "id": "9d3c5e2a-7b1f-4c8e-a2d6-0f4b8e1c7a35",
+    "name": "Acme"
+  }
+}
+```
+
+Any other token (unknown, expired or sent to another address) registers as if it were absent, with no `joined_team` and the usual verification mail. When the join itself is refused (a member cap, say), the account is still created and verified and the response has no `joined_team`. The request never sets the verified timestamp: only a matching invitation does. See [Registering With an Invitation](teams.md#registering-with-an-invitation).
 
 ### Validation Error Response (422)
 

@@ -55,6 +55,7 @@ return [
         'email_mismatch' => 'Bu davet farklı bir e-posta adresine gönderilmiş. Bu hesapla katılmak için onaylayın.',
         'expired' => 'Bu davetin süresi dolmuş.',
         'already_joined' => 'Bu takımın zaten üyesisiniz.',
+        'not_found' => 'Bu davet geçersiz ya da daha önce kullanılmış.',
         'accepted' => 'Davet kabul edildi. Takıma katıldınız.',
     ],
 

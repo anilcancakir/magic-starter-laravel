@@ -174,6 +174,26 @@ final class AcceptTeamInvitationTest extends TestCase
         $this->assertSame('admin', $this->roleOf($this->invitee));
     }
 
+    /**
+     * Two accounts that loaded the same invitation before either finished
+     * (a mismatch confirmation lets any account accept, and a sign-up through
+     * the invitation joins too) must not both join: the invitation is read
+     * again under the lock, and the second finds it spent.
+     */
+    public function test_an_invitation_another_account_already_used_joins_nobody_else(): void
+    {
+        $first = $this->invite($this->invitee, 'member');
+        $stale = ConcreteTeamInvitation::query()->findOrFail($first->getKey());
+        $other = ConcreteUser::query()->create(['name' => 'Other', 'email' => 'other@test.dev']);
+
+        (new AcceptTeamInvitation)->accept($this->invitee, $first);
+        $refusal = $this->defaultRefusalOf(fn () => (new AcceptTeamInvitation)->accept($other, $stale));
+
+        $this->assertSame(TeamInvitationRefused::NOT_FOUND, $refusal->refusal());
+        $this->assertSame(1, $this->team->users()->count());
+        $this->assertNull($this->roleOf($other));
+    }
+
     public function test_the_hook_runs_once_inside_a_transaction_and_before_the_attach(): void
     {
         $invitation = $this->invite($this->invitee, 'admin');
@@ -329,14 +349,18 @@ final class AcceptTeamInvitationTest extends TestCase
         $locking = [];
 
         DB::listen(function (QueryExecuted $query) use (&$locking): void {
-            if (preg_match('/^select .* from "teams" .* for update$/i', $query->sql) === 1) {
-                $locking[] = $query->sql;
+            if (preg_match('/^select .* from "(teams|team_invitations)" .* for update$/i', $query->sql, $match) === 1) {
+                $locking[] = $match[1];
             }
         });
 
         (new AcceptTeamInvitation)->accept($this->invitee, $invitation);
 
-        $this->assertNotEmpty($locking, 'No `for update` select from teams ran.');
+        $this->assertContains('teams', $locking, 'No `for update` select from teams ran.');
+
+        // The invitation is re-read only once the team is locked: read before, two accepts could both
+        // find it live and both attach.
+        $this->assertSame(['teams', 'team_invitations'], $locking);
     }
 
     private function invite(ConcreteUser $user, string $role, ?CarbonInterface $expiresAt = null): ConcreteTeamInvitation

@@ -230,8 +230,9 @@ class TelescopeRedactionTest extends TestCase
     }
 
     /**
-     * Each invitation on the page carries its acceptance token, at a path that
-     * moves with the page, so the entry is not kept at all.
+     * The page lists invited addresses at paths that move with the page, and a
+     * host resource may add the acceptance token back, so the entry is not
+     * kept at all.
      */
     public function test_an_invitation_list_is_not_recorded(): void
     {
@@ -252,7 +253,7 @@ class TelescopeRedactionTest extends TestCase
 
         $this->getJson("/teams/{$team->getKey()}/invitations")
             ->assertOk()
-            ->assertJsonPath('data.0.token', 'acceptance-token');
+            ->assertJsonPath('data.0.email', 'invitee@example.com');
 
         $this->assertSame(0, DB::table('telescope_entries')->where('type', 'request')->count());
     }

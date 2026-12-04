@@ -56,8 +56,9 @@ class TelescopeRedaction
 
     /**
      * Endpoints that answer secrets as list elements: the recovery codes as a
-     * bare list under `data`, and the invitation index as a page of
-     * invitations each carrying its acceptance `token`.
+     * bare list under `data`, and the invitation index, a page of invited
+     * addresses that once carried each acceptance `token` and stays
+     * unrecorded for a host resource that adds the token back.
      */
     public const UNRECORDED_ACTIONS = [
         TwoFactorRecoveryCodeController::class . '@index',

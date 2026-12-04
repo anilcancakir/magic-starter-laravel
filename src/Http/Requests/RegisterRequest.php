@@ -70,6 +70,16 @@ class RegisterRequest extends FormRequest
             ],
         ];
 
+        // The token of the team invitation this registration answers. Only a
+        // lookup key: AuthController decides server-side what it proves.
+        if (Features::hasTeamFeatures()) {
+            $rules['invitation'] = [
+                'nullable',
+                'string',
+                'max:255',
+            ];
+        }
+
         $emailEnabled = Features::emailIdentity();
         $phoneEnabled = Features::phoneIdentity();
         $userTable = (new (MagicStarter::userModel()))->getTable();

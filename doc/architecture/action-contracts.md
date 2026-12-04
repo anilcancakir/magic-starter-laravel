@@ -152,6 +152,14 @@ Creates a newly registered user. `$input` contains the raw registration payload;
 responsible for validation, hashing, feature-gated fields (locale, timezone, newsletter), and
 sending email verification when enabled.
 
+The default action accepts an optional `email_verified_at` in `$input` under every feature set and
+writes it with `forceFill`, because the published `User` stub keeps it out of `$fillable`. A set
+value skips the verification mail. It is trusted caller input, never request input: the
+registration endpoint sets it itself when a matching team invitation has proved the address, and
+its validation rules never let a client send one. A host `CreatesUsers` binding that
+handles `email_verified_at` itself should honour the same contract, or delegate to
+`Actions\CreateUser`.
+
 ---
 
 #### `CreatesGuestUsers`
@@ -415,12 +423,18 @@ public function accept(Authenticatable $user, Model $invitation): void;
 
 Joins the invitation's team as `$user` and deletes the invitation. The endpoint
 (`POST invitations/{token}/accept`) looks the token up and checks that `$user`'s email is the
-invitation's, then calls this; the default action holds the rest. It returns only after a join,
+invitation's (or a confirmed mismatch), then calls this; so does `POST auth/register` for a user
+who registers on an invitation sent to their address. The default action holds the rest. It
+returns only after a join,
 and refuses everything else:
 
 - `Support\TeamInvitationRefused` (a `ValidationException`) with `refusal()` of `expired` or
   `already_joined`. The invitation is deleted either way. The endpoint answers these with its own
-  410 and 200.
+  410 (`code: expired`) and 200, and the 200 makes the team current and names it as `data.team_id`.
+- `TeamInvitationRefused` with `refusal()` of `not_found` when the invitation, read again under the
+  team's lock, is gone: another account spent it after the caller loaded it. The endpoint answers 404
+  `code: not_found`, the same body as a token its own lookup finds no invitation for.
+  The contract does not switch the current team; the callers do.
 - Whatever `ensureCanJoin()` throws, which the endpoint lets through as the validation error it is.
 
 The join runs in one `DB::transaction` with the team row read `FOR UPDATE`, so two accepts for the

@@ -4,9 +4,9 @@ namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Contracts\AcceptsTeamInvitations;
 use AnilcanCakir\MagicStarter\Contracts\InvitesTeamMembers;
-use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\FindsRecords;
 use AnilcanCakir\MagicStarter\Http\Requests\StoreTeamInvitationRequest;
+use AnilcanCakir\MagicStarter\Http\Resources\TeamInvitationPreviewResource;
 use AnilcanCakir\MagicStarter\Http\Resources\TeamInvitationResource;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Support\TeamInvitationRefused;
@@ -24,11 +24,6 @@ use Illuminate\Support\Str;
 class TeamInvitationController
 {
     use FindsRecords;
-
-    /**
-     * The domain Sign in with Apple hands out when a person hides their address.
-     */
-    private const APPLE_RELAY_DOMAIN = 'privaterelay.appleid.com';
 
     /**
      * List all pending invitations for the specified team with pagination.
@@ -118,31 +113,67 @@ class TeamInvitationController
     }
 
     /**
+     * Preview an invitation for whoever holds its link, signed in or not.
+     *
+     * The token is the only credential, so the answer is what
+     * {@see TeamInvitationPreviewResource} lets out and nothing more. An
+     * unknown token, or one whose team is gone, answers 404 as the accept
+     * does. An expired invitation answers 410 with `code: expired` and is
+     * left in place: only the accept consumes an invitation.
+     */
+    public function show(string $token): TeamInvitationPreviewResource|JsonResponse
+    {
+        $invitationModelClass = MagicStarter::teamInvitationModel();
+        $invitation = $invitationModelClass::query()
+            ->where('token', $token)
+            ->whereHas('team')
+            ->first();
+
+        if ($invitation === null) {
+            return $this->missingInvitation();
+        }
+
+        if ($invitation->isExpired()) {
+            return $this->expiredInvitation((string) __('magic-starter::teams.invitations.expired'));
+        }
+
+        return new TeamInvitationPreviewResource($invitation);
+    }
+
+    /**
      * Accept a team invitation via token.
      *
      * The token and the email match stay here; the join itself, and whatever an
      * application refuses it for, is {@see AcceptsTeamInvitations}. An expired
-     * invitation answers 410, and one whose person already belongs answers 200,
-     * since they are where the link was taking them. Any other refusal is the
-     * binding's own validation error and propagates as its 422.
+     * invitation answers 410 with `code: expired`, and one whose person already
+     * belongs answers 200, since they are where the link was taking them. Any
+     * other refusal is the binding's own validation error and propagates as
+     * its 422. Both 200s make the invitation's team the user's current one and
+     * name it as `data.team_id`.
      *
-     * A different email answers 403. With `invitation_confirm_email_mismatch`
-     * on, a user who may confirm (an active Sign in with Apple link, or an
-     * address on Apple's private relay domain) is asked first: 409 with
-     * `code: email_mismatch` and the invited address masked, nothing attached
-     * and the invitation untouched. A repeat request with
-     * `confirm_email_mismatch: true` goes on to the contract like any other.
+     * A different email answers 403 with `code: wrong_email`. With
+     * `invitation_confirm_email_mismatch` on, a user who holds an email
+     * address is asked first instead: 409 with `code: email_mismatch` and the
+     * invited address masked, nothing attached and the invitation untouched.
+     * A repeat request with `confirm_email_mismatch: true` goes on to the
+     * contract like any other.
      */
     public function accept(Request $request, string $token, AcceptsTeamInvitations $accepter): JsonResponse
     {
         $invitationModelClass = MagicStarter::teamInvitationModel();
-        $invitation = $invitationModelClass::query()->where('token', $token)->firstOrFail();
+        $invitation = $invitationModelClass::query()->where('token', $token)->first();
         $user = $request->user();
 
+        if ($invitation === null) {
+            return $this->missingInvitation();
+        }
+
+        // 1. Anyone but the invited address either confirms or is refused, before the contract sees it.
         if (! $this->isInvitedAddress($invitation, $user->email)) {
             if (! $this->mayConfirmEmailMismatch($user)) {
                 return response()->json([
                     'message' => __('magic-starter::teams.invitations.wrong_email'),
+                    'code' => 'wrong_email',
                 ], 403);
             }
 
@@ -151,25 +182,63 @@ class TeamInvitationController
             }
         }
 
+        // 2. Read the team before the join: the accepter deletes the invitation it came from.
+        $teamId = (string) $invitation->team_id;
+
+        // 3. Join. An expired invitation is refused for good; a member is already where the link leads.
         try {
             $accepter->accept($user, $invitation);
         } catch (TeamInvitationRefused $refusal) {
             return match ($refusal->refusal()) {
-                TeamInvitationRefused::EXPIRED => response()->json([
-                    'message' => $refusal->getMessage(),
-                ], 410),
-                TeamInvitationRefused::ALREADY_JOINED => response()->json([
-                    'data' => null,
-                    'message' => $refusal->getMessage(),
-                ]),
+                TeamInvitationRefused::EXPIRED => $this->expiredInvitation($refusal->getMessage()),
+                TeamInvitationRefused::ALREADY_JOINED => $this->enterTeam($user, $teamId, $refusal->getMessage()),
+                TeamInvitationRefused::NOT_FOUND => $this->missingInvitation(),
                 default => throw $refusal,
             };
         }
 
+        return $this->enterTeam($user, $teamId, (string) __('magic-starter::teams.invitations.accepted'));
+    }
+
+    /**
+     * Make `$teamId` the user's current team and answer the 200 that names it.
+     *
+     * Persisted as `PUT user/current-team` persists it: `current_team_id` is
+     * kept out of `$fillable`, so it is force-filled.
+     */
+    private function enterTeam(Model $user, string $teamId, string $message): JsonResponse
+    {
+        $user->forceFill([
+            'current_team_id' => $teamId,
+        ])->save();
+
         return response()->json([
-            'data' => null,
-            'message' => __('magic-starter::teams.invitations.accepted'),
+            'data' => [
+                'team_id' => $teamId,
+            ],
+            'message' => $message,
         ]);
+    }
+
+    /**
+     * The one answer for a token that names no usable invitation: never sent,
+     * already accepted, or spent by another account while this request waited.
+     * Coded, so a client tells it from a missing route.
+     */
+    private function missingInvitation(): JsonResponse
+    {
+        return response()->json([
+            'message' => (string) __('magic-starter::teams.invitations.not_found'),
+            'code' => TeamInvitationRefused::NOT_FOUND,
+        ], 404);
+    }
+
+    private function expiredInvitation(string $message): JsonResponse
+    {
+        return response()->json([
+            'message' => $message,
+            'code' => TeamInvitationRefused::EXPIRED,
+        ], 410);
     }
 
     /**
@@ -183,10 +252,9 @@ class TeamInvitationController
     /**
      * Whether a user whose address is not the invited one may confirm joining anyway.
      *
-     * Off unless `invitation_confirm_email_mismatch` is set. Then only the people
-     * Sign in with Apple strands: an address on its private relay domain, or an
-     * Apple link that has not been revoked. Anyone else was not invited at this
-     * address, and no confirmation changes that.
+     * Off unless `invitation_confirm_email_mismatch` is set. Then any user who
+     * holds an address may, whatever they signed in with. A user without one
+     * (a guest) never may: there is no address to have been invited at.
      */
     private function mayConfirmEmailMismatch(Authenticatable $user): bool
     {
@@ -194,37 +262,13 @@ class TeamInvitationController
             return false;
         }
 
-        return $this->hasAppleRelayAddress($user->email) || $this->hasActiveAppleLink($user);
-    }
-
-    /**
-     * Whether `$email` sits on Apple's private relay domain, ignoring case.
-     *
-     * The match is on the whole domain after the `@`, so a lookalike such as
-     * `privaterelay.appleid.com.example.test` does not pass.
-     */
-    private function hasAppleRelayAddress(?string $email): bool
-    {
-        return $email !== null && str_ends_with(mb_strtolower($email), '@' . self::APPLE_RELAY_DOMAIN);
-    }
-
-    /**
-     * Whether the user holds a Sign in with Apple link that has not been revoked.
-     *
-     * An application without social login has no such link and may not have the
-     * `social_accounts` table, so it is not asked.
-     */
-    private function hasActiveAppleLink(Authenticatable $user): bool
-    {
-        if (! Features::hasSocialLoginFeatures()) {
+        // A guest-auth session can set an unclaimed address through its profile, but a device-bound
+        // guest is not a person to seat on a team.
+        if (method_exists($user, 'isGuest') && $user->isGuest()) {
             return false;
         }
 
-        return MagicStarter::socialAccountModel()::query()
-            ->where('user_id', $user->getAuthIdentifier())
-            ->where('provider', 'apple')
-            ->whereNull('revoked_at')
-            ->exists();
+        return (string) $user->email !== '';
     }
 
     /**

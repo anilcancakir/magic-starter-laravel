@@ -493,18 +493,18 @@ return [
     |--------------------------------------------------------------------------
     |
     | An invitation can only be accepted by the user whose email it was sent
-    | to, and anyone else is refused with a 403. Sign in with Apple can hand
-    | the app a private relay address (@privaterelay.appleid.com) instead of
-    | the person's real one, so someone invited at their real address can never
-    | match.
+    | to, and anyone else is refused with a 403 (`code: wrong_email`). People
+    | often sign in with another address than the one they were invited at: a
+    | work and a personal account, a social sign-in, or Sign in with Apple's
+    | private relay address.
     |
-    | When true, a user with an active Sign in with Apple link, or an address
-    | on that relay domain, is answered with a 409 (`code: email_mismatch`,
-    | `requires_confirmation: true`, the invited address masked) instead, and
-    | joins on a repeat request that carries `confirm_email_mismatch: true`.
-    | Every other user keeps the 403. The invitation token stays the proof that
-    | the person was invited: it is not consumed by the question, and is used
-    | up by the join.
+    | When true, any signed-in, non-guest user who holds an email address is
+    | answered with a 409 (`code: email_mismatch`, `requires_confirmation: true`, the
+    | invited address masked) instead, and joins on a repeat request that
+    | carries `confirm_email_mismatch: true`. A user without an address, and a
+    | guest-auth account even with one, keeps the 403. The invitation token stays the proof that the
+    | person was invited: it is not consumed by the question, and is used up
+    | by the join.
     |
     | Off by default, because it lets a holder of the link join with an
     | account whose address was never the invited one.

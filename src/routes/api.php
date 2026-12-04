@@ -146,6 +146,15 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 ->get('releases', [ReleaseController::class, 'index']);
         }
 
+        // What an invitation link shows before anyone signs in: the person
+        // opening it may not have an account yet. The token is the credential,
+        // so the limiter bounds guessing by address. Accepting stays below,
+        // behind a session.
+        if (Features::enabled(Features::teams())) {
+            Route::middleware(['throttle:magic-starter-invitation-preview'])
+                ->get('invitations/{token}', [TeamInvitationController::class, 'show']);
+        }
+
         // To require email verification on protected routes, add the 'verified'
         // middleware: Route::middleware(['auth:sanctum', 'verified'])->group(...)
         // Your User model must implement MustVerifyEmail.

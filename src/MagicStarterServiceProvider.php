@@ -1286,6 +1286,11 @@ class MagicStarterServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by($this->addressKey($request));
         });
 
+        // Public invitation preview: the token is the only credential, so the bound is on guessing by address.
+        RateLimiter::for('magic-starter-invitation-preview', function ($request) {
+            return Limit::perMinute(30)->by($this->addressKey($request));
+        });
+
         // Email verification
         RateLimiter::for('magic-starter-email-verification', function ($request) {
             return Limit::perMinute(1)->by($request->user()?->id ?: $this->addressKey($request));

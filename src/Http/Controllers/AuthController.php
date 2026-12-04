@@ -2,8 +2,10 @@
 
 namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Contracts\AcceptsTeamInvitations;
 use AnilcanCakir\MagicStarter\Contracts\CreatesUsers;
 use AnilcanCakir\MagicStarter\Contracts\RevokesApiTokens;
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
 use AnilcanCakir\MagicStarter\Http\Requests\LoginRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\RegisterRequest;
@@ -11,10 +13,16 @@ use AnilcanCakir\MagicStarter\Http\Requests\SwitchTeamRequest;
 use AnilcanCakir\MagicStarter\Http\Resources\UserResource;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use Illuminate\Auth\Events\Registered;
+use Illuminate\Auth\Events\Verified;
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Handles password authentication, registration, and team switching.
@@ -25,20 +33,60 @@ class AuthController
 
     /**
      * Handle a registration request.
+     *
+     * A registration may answer a team invitation (`invitation`, its token).
+     * When the token names a live invitation sent to the registering address,
+     * the link in that inbox has proved the mailbox: the account is created
+     * verified, joins the team through {@see AcceptsTeamInvitations}, switches
+     * to it, and the response carries `joined_team`. Any other token registers
+     * exactly as a registration without one.
      */
     public function register(RegisterRequest $request): JsonResponse
     {
-        $user = app(CreatesUsers::class)->create($request->validated());
+        // 1. Only a matching invitation proves the address; the request never sets the verified timestamp.
+        $invitation = $this->invitationFor($request);
+        $input = Arr::except($request->validated(), ['invitation']);
+
+        if ($invitation !== null) {
+            $input['email_verified_at'] = now();
+        }
+
+        // 2. Create the user; Registered gives them their personal team.
+        $user = app(CreatesUsers::class)->create($input);
 
         event(new Registered($user));
 
-        return $this->authenticatedResponse(
+        // An address born verified is announced as a provider-vouched one is, so whatever waits on a
+        // verified address (the support desk's linking) runs now. A host creator that dropped the
+        // timestamp leaves the address unverified, and nothing is announced.
+        if ($user instanceof MustVerifyEmail && $user->hasVerifiedEmail()) {
+            event(new Verified($user));
+        }
+
+        // 3. Join the invited team, which becomes the current one.
+        $joinedTeam = $invitation !== null && $user instanceof Model
+            ? $this->joinInvitedTeam($user, $invitation)
+            : null;
+
+        $response = $this->authenticatedResponse(
             $user,
             $request,
             $this->createAuthToken($user, $request, storeDeviceInfo: true),
             (string) __('magic-starter::auth.registration_successful'),
             201,
         );
+
+        if ($joinedTeam === null) {
+            return $response;
+        }
+
+        return $response->setData([
+            ...$response->getData(true),
+            'joined_team' => [
+                'id' => (string) $joinedTeam->getKey(),
+                'name' => $joinedTeam->getAttribute('name'),
+            ],
+        ]);
     }
 
     /**
@@ -138,6 +186,70 @@ class AuthController
             ], 403);
         }
 
+        $this->switchCurrentTeam($user, $teamId);
+
+        return response()->json([
+            'data' => new UserResource($request->user()->fresh()),
+            'message' => __('magic-starter::teams.switched'),
+        ]);
+    }
+
+    /**
+     * The invitation a registration answers, when it is one the registering address may use.
+     *
+     * Null without the teams feature, for an unknown or expired token, and
+     * for an invitation sent to another address (compared ignoring case).
+     */
+    private function invitationFor(RegisterRequest $request): ?Model
+    {
+        $token = $request->validated('invitation');
+        $email = $request->validated('email');
+
+        if (! Features::hasTeamFeatures() || ! is_string($token) || ! is_string($email)) {
+            return null;
+        }
+
+        $invitation = MagicStarter::teamInvitationModel()::query()->where('token', $token)->first();
+
+        if ($invitation === null
+            || $invitation->isExpired()
+            || mb_strtolower($invitation->email) !== mb_strtolower($email)
+        ) {
+            return null;
+        }
+
+        return $invitation;
+    }
+
+    /**
+     * Join the invitation's team as the new user and make it their current team.
+     *
+     * Returns the team joined, or null when the accepter refused.
+     */
+    private function joinInvitedTeam(Model&Authenticatable $user, Model $invitation): ?Model
+    {
+        $teamId = $invitation->getAttribute('team_id');
+
+        // A refusal (a member cap from the binding's hook, or a race that expired
+        // the invitation) must not undo a registration that already happened.
+        // The invitation stays for the accept screen to explain, and the address
+        // stays verified because the token still proved the mailbox.
+        try {
+            app(AcceptsTeamInvitations::class)->accept($user, $invitation);
+        } catch (ValidationException) {
+            return null;
+        }
+
+        $this->switchCurrentTeam($user, $teamId);
+
+        return MagicStarter::teamModel()::query()->findOrFail($teamId);
+    }
+
+    /**
+     * Persist `$teamId` as the user's current team.
+     */
+    private function switchCurrentTeam(Model $user, mixed $teamId): void
+    {
         // current_team_id is a system-managed field deliberately kept out of
         // the User model's $fillable; forceFill persists it regardless of the
         // consumer model's mass-assignment guard (mirrors Jetstream switchTeam).
@@ -145,9 +257,8 @@ class AuthController
             'current_team_id' => $teamId,
         ])->save();
 
-        return response()->json([
-            'data' => new UserResource($request->user()->fresh()),
-            'message' => __('magic-starter::teams.switched'),
-        ]);
+        // The response reads the current team and the team list, which the
+        // personal team's creation may have cached.
+        $user->unsetRelation('currentTeam')->unsetRelation('teams');
     }
 }
