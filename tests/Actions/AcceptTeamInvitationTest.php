@@ -349,14 +349,18 @@ final class AcceptTeamInvitationTest extends TestCase
         $locking = [];
 
         DB::listen(function (QueryExecuted $query) use (&$locking): void {
-            if (preg_match('/^select .* from "teams" .* for update$/i', $query->sql) === 1) {
-                $locking[] = $query->sql;
+            if (preg_match('/^select .* from "(teams|team_invitations)" .* for update$/i', $query->sql, $match) === 1) {
+                $locking[] = $match[1];
             }
         });
 
         (new AcceptTeamInvitation)->accept($this->invitee, $invitation);
 
-        $this->assertNotEmpty($locking, 'No `for update` select from teams ran.');
+        $this->assertContains('teams', $locking, 'No `for update` select from teams ran.');
+
+        // The invitation is re-read only once the team is locked: read before, two accepts could both
+        // find it live and both attach.
+        $this->assertSame(['teams', 'team_invitations'], $locking);
     }
 
     private function invite(ConcreteUser $user, string $role, ?CarbonInterface $expiresAt = null): ConcreteTeamInvitation

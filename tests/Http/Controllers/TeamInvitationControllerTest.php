@@ -432,9 +432,15 @@ final class TeamInvitationControllerTest extends TestCase
     public function test_accept_returns_404_for_invalid_token(): void
     {
         $user = TeamInvitationControllerTestUser::query()->create(['name' => 'User', 'email' => 'user@test.dev']);
+        // A spent invitation answers the same coded 404 as one another account used mid-request, so a
+        // client can tell it from a missing route.
         $this->actingAs($user)
             ->postJson('/invitations/nonexistent-token/accept')
-            ->assertStatus(404);
+            ->assertStatus(404)
+            ->assertExactJson([
+                'message' => 'This invitation is invalid or has already been used.',
+                'code' => 'not_found',
+            ]);
     }
 
     /**
@@ -596,7 +602,12 @@ final class TeamInvitationControllerTest extends TestCase
 
     public function test_preview_answers_404_for_an_unknown_token(): void
     {
-        $this->getJson('/invitations/no-such-token')->assertNotFound();
+        $this->getJson('/invitations/no-such-token')
+            ->assertNotFound()
+            ->assertExactJson([
+                'message' => 'This invitation is invalid or has already been used.',
+                'code' => 'not_found',
+            ]);
     }
 
     /**

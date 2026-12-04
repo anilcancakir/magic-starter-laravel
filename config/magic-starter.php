@@ -498,11 +498,11 @@ return [
     | work and a personal account, a social sign-in, or Sign in with Apple's
     | private relay address.
     |
-    | When true, any signed-in user who holds an email address is answered
-    | with a 409 (`code: email_mismatch`, `requires_confirmation: true`, the
+    | When true, any signed-in, non-guest user who holds an email address is
+    | answered with a 409 (`code: email_mismatch`, `requires_confirmation: true`, the
     | invited address masked) instead, and joins on a repeat request that
-    | carries `confirm_email_mismatch: true`. A user without an address (a
-    | guest) keeps the 403. The invitation token stays the proof that the
+    | carries `confirm_email_mismatch: true`. A user without an address, and a
+    | guest-auth account even with one, keeps the 403. The invitation token stays the proof that the
     | person was invited: it is not consumed by the question, and is used up
     | by the join.
     |

@@ -127,7 +127,11 @@ class TeamInvitationController
         $invitation = $invitationModelClass::query()
             ->where('token', $token)
             ->whereHas('team')
-            ->firstOrFail();
+            ->first();
+
+        if ($invitation === null) {
+            return $this->missingInvitation();
+        }
 
         if ($invitation->isExpired()) {
             return $this->expiredInvitation((string) __('magic-starter::teams.invitations.expired'));
@@ -157,8 +161,12 @@ class TeamInvitationController
     public function accept(Request $request, string $token, AcceptsTeamInvitations $accepter): JsonResponse
     {
         $invitationModelClass = MagicStarter::teamInvitationModel();
-        $invitation = $invitationModelClass::query()->where('token', $token)->firstOrFail();
+        $invitation = $invitationModelClass::query()->where('token', $token)->first();
         $user = $request->user();
+
+        if ($invitation === null) {
+            return $this->missingInvitation();
+        }
 
         // 1. Anyone but the invited address either confirms or is refused, before the contract sees it.
         if (! $this->isInvitedAddress($invitation, $user->email)) {
@@ -184,10 +192,7 @@ class TeamInvitationController
             return match ($refusal->refusal()) {
                 TeamInvitationRefused::EXPIRED => $this->expiredInvitation($refusal->getMessage()),
                 TeamInvitationRefused::ALREADY_JOINED => $this->enterTeam($user, $teamId, $refusal->getMessage()),
-                TeamInvitationRefused::NOT_FOUND => response()->json([
-                    'message' => $refusal->getMessage(),
-                    'code' => TeamInvitationRefused::NOT_FOUND,
-                ], 404),
+                TeamInvitationRefused::NOT_FOUND => $this->missingInvitation(),
                 default => throw $refusal,
             };
         }
@@ -213,6 +218,19 @@ class TeamInvitationController
             ],
             'message' => $message,
         ]);
+    }
+
+    /**
+     * The one answer for a token that names no usable invitation: never sent,
+     * already accepted, or spent by another account while this request waited.
+     * Coded, so a client tells it from a missing route.
+     */
+    private function missingInvitation(): JsonResponse
+    {
+        return response()->json([
+            'message' => (string) __('magic-starter::teams.invitations.not_found'),
+            'code' => TeamInvitationRefused::NOT_FOUND,
+        ], 404);
     }
 
     private function expiredInvitation(string $message): JsonResponse

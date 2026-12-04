@@ -664,7 +664,7 @@ Shows what an invitation link is for, to someone who may not be signed in or hav
 
 `inviter` is always `null` today because an invitation records no inviter; the key stays so a client can read it once it does. The token, the team's key, its members and the inviter's address are never included.
 
-**Error (unknown token, or the team no longer exists):** `404 Not Found`
+**Error (unknown token, or the team no longer exists):** `404 Not Found`, `{"message": "This invitation is invalid or has already been used.", "code": "not_found"}`
 
 **Error (expired):** `410 Gone`, with the invitation left in place (only an accept consumes it)
 
@@ -741,10 +741,13 @@ the request with `{"confirm_email_mismatch": true}` to join; only a true value c
 `AcceptsTeamInvitations` like any other accept, so the expiry, already-a-member and `ensureCanJoin()` checks all still
 run, and the token is used up by the join. The invitation token is the proof that the person was invited: anyone
 holding the link and any account with an address can use this, which is why it is off by default. The token reaches
-only the invited mailbox: the invitation list and create answers never include it.
+only the invited mailbox: the invitation list and create answers never include it, and a resend issues a new
+one (an older mail's link then answers as spent). Releases before 1.1.0 returned the token in those answers, so a
+token a manager read before the upgrade stays valid until the invitation expires or is resent.
 
 One invitation seats one account. The join reads the invitation again under the team's lock, so when another account
-used it first (two confirmations at once, or a sign-up through the same link) the later one joins nobody:
+used it first (two confirmations at once, or a sign-up through the same link) the later one joins nobody. That
+answer, and the one for a token that names no invitation at all (never sent, or already accepted), is the same:
 
 `404 Not Found`
 

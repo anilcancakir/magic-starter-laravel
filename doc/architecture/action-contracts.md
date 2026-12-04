@@ -431,6 +431,9 @@ and refuses everything else:
 - `Support\TeamInvitationRefused` (a `ValidationException`) with `refusal()` of `expired` or
   `already_joined`. The invitation is deleted either way. The endpoint answers these with its own
   410 (`code: expired`) and 200, and the 200 makes the team current and names it as `data.team_id`.
+- `TeamInvitationRefused` with `refusal()` of `not_found` when the invitation, read again under the
+  team's lock, is gone: another account spent it after the caller loaded it. The endpoint answers 404
+  `code: not_found`, the same body as a token its own lookup finds no invitation for.
   The contract does not switch the current team; the callers do.
 - Whatever `ensureCanJoin()` throws, which the endpoint lets through as the validation error it is.
 

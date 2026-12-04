@@ -102,6 +102,27 @@ final class InviteTeamMemberLocaleTest extends TestCase
         $this->assertInvitationLocale('tr');
     }
 
+    /**
+     * A sign-up through the token verifies the invited address, so a resend
+     * issues a new one: a token an older release handed to the team's
+     * managers stops working once the invitation is sent again.
+     */
+    public function test_a_resend_issues_a_new_token(): void
+    {
+        $actor = InviteTeamMemberLocaleTestUser::query()->create(['name' => 'Ada', 'locale' => 'en']);
+        $invitation = $this->teamOwnedBy($actor)->invitations()->create([
+            'email' => 'invitee@test.dev',
+            'role' => 'member',
+            'token' => 'exposed-token',
+        ]);
+
+        (new ResendTeamInvitation)->resend($actor, $invitation);
+
+        $token = (string) $invitation->fresh()->getAttribute('token');
+        $this->assertNotSame('exposed-token', $token);
+        $this->assertSame(32, strlen($token));
+    }
+
     private function teamOwnedBy(ConcreteUser $owner): ConcreteTeam
     {
         return ConcreteTeam::query()->create([
