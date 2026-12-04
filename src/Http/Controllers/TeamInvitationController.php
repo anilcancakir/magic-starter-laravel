@@ -184,6 +184,10 @@ class TeamInvitationController
             return match ($refusal->refusal()) {
                 TeamInvitationRefused::EXPIRED => $this->expiredInvitation($refusal->getMessage()),
                 TeamInvitationRefused::ALREADY_JOINED => $this->enterTeam($user, $teamId, $refusal->getMessage()),
+                TeamInvitationRefused::NOT_FOUND => response()->json([
+                    'message' => $refusal->getMessage(),
+                    'code' => TeamInvitationRefused::NOT_FOUND,
+                ], 404),
                 default => throw $refusal,
             };
         }
@@ -237,6 +241,12 @@ class TeamInvitationController
     private function mayConfirmEmailMismatch(Authenticatable $user): bool
     {
         if (! config('magic-starter.invitation_confirm_email_mismatch')) {
+            return false;
+        }
+
+        // A guest-auth session can set an unclaimed address through its profile, but a device-bound
+        // guest is not a person to seat on a team.
+        if (method_exists($user, 'isGuest') && $user->isGuest()) {
             return false;
         }
 

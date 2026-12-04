@@ -63,6 +63,14 @@ class AcceptTeamInvitation implements AcceptsTeamInvitations
                 return false;
             }
 
+            // The row this request read may have been spent since, by another account confirming a
+            // mismatch or signing up through it. Every join holds the team lock, so the re-read here
+            // is the truth: a gone row joins nobody, which also keeps one invitation to one seat.
+            $live = $invitation->newQuery()->whereKey($invitation->getKey())->lockForUpdate()->exists();
+            if (! $live) {
+                throw TeamInvitationRefused::because(TeamInvitationRefused::NOT_FOUND);
+            }
+
             $this->ensureCanJoin($team, $user);
 
             $team->users()->attach($user->getAuthIdentifier(), ['role' => $invitation->role]);

@@ -31,6 +31,12 @@ class TeamInvitationRefused extends ValidationException
      */
     public const ALREADY_JOINED = 'already_joined';
 
+    /**
+     * The invitation was spent by another account between this request's read
+     * and its join.
+     */
+    public const NOT_FOUND = 'not_found';
+
     private string $refusal = '';
 
     /**

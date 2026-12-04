@@ -64,6 +64,7 @@ return [
         'email_mismatch' => 'This invitation was sent to a different email address. Confirm to join with this account.',
         'expired' => 'This invitation has expired.',
         'already_joined' => 'You are already a member of this team.',
+        'not_found' => 'This invitation is invalid or has already been used.',
         'accepted' => 'Invitation accepted. You have joined the team.',
     ],
 

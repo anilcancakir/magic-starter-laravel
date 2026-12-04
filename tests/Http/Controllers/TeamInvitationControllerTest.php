@@ -132,7 +132,54 @@ final class TeamInvitationControllerTest extends TestCase
             ->getJson('/teams/' . $team->id . '/invitations')
             ->assertOk()
             ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', $invitation->id);
+            ->assertJsonPath('data.0.id', $invitation->id)
+            ->assertJsonMissingPath('data.0.token');
+    }
+
+    /**
+     * The acceptance token proves the invited mailbox: a sign-up through it
+     * gets a verified address. An inviter who could read it could therefore
+     * make a verified account on any address they invite.
+     */
+    public function test_store_never_hands_the_inviter_the_acceptance_token(): void
+    {
+        $owner = TeamInvitationControllerTestUser::query()->create(['name' => 'Owner', 'email' => 'owner@test.dev']);
+        $team = TeamInvitationControllerTestTeam::query()->create(['user_id' => $owner->id, 'name' => 'A Team', 'personal_team' => false]);
+
+        $this->actingAs($owner)
+            ->postJson('/teams/' . $team->id . '/invitations', [
+                'email' => 'new@test.dev',
+                'role' => 'editor',
+            ])
+            ->assertStatus(201)
+            ->assertJsonMissingPath('data.token');
+    }
+
+    public function test_an_invitation_used_by_another_account_answers_404(): void
+    {
+        config()->set('magic-starter.invitation_confirm_email_mismatch', true);
+        $owner = TeamInvitationControllerTestUser::query()->create(['name' => 'Owner', 'email' => 'owner@test.dev']);
+        $team = TeamInvitationControllerTestTeam::query()->create(['user_id' => $owner->id, 'name' => 'A Team', 'personal_team' => false]);
+        $team->invitations()->create(['email' => 'invitee@test.dev', 'role' => 'member', 'token' => 'spent-token']);
+        $accepter = new class implements AcceptsTeamInvitations
+        {
+            public function accept(AuthenticatableContract $user, Model $invitation): void
+            {
+                // Another account consumed the row after this request read it.
+                $invitation->newQuery()->whereKey($invitation->getKey())->delete();
+
+                (new AcceptTeamInvitation)->accept($user, $invitation);
+            }
+        };
+        $this->app->instance(AcceptsTeamInvitations::class, $accepter);
+        $stranger = TeamInvitationControllerTestUser::query()->create(['name' => 'Stranger', 'email' => 'stranger@test.dev']);
+
+        $this->actingAs($stranger)
+            ->postJson('/invitations/spent-token/accept', ['confirm_email_mismatch' => true])
+            ->assertNotFound()
+            ->assertJsonPath('code', 'not_found');
+
+        $this->assertFalse($team->users()->whereKey($stranger->id)->exists());
     }
 
     public function test_store_creates_invitation_via_contract_action(): void
@@ -758,6 +805,26 @@ final class TeamInvitationControllerTest extends TestCase
     }
 
     /**
+     * A guest-auth session may set an unclaimed address through its profile,
+     * but a device-bound guest is not a person to seat on a team: it keeps the
+     * 403 even with an address and the confirmation on.
+     */
+    public function test_accept_keeps_the_403_for_a_guest_account_with_an_address(): void
+    {
+        $this->enableEmailMismatchConfirmation();
+        [$team] = $this->teamWithInvitation('ayse@example.com', 'guest-with-email');
+        $guest = $this->makeUser('set-by-guest@example.com');
+        $guest->setAttribute('is_guest', true);
+
+        $this->actingAs($guest)
+            ->postJson('/invitations/guest-with-email/accept', ['confirm_email_mismatch' => true])
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'wrong_email');
+
+        $this->assertSame(0, $team->fresh()->users()->count());
+    }
+
+    /**
      * A user without an address (a guest) can never match, and nothing about
      * the account opens the question for them, not even an Apple link: there
      * is no address to have been invited at.
@@ -1072,6 +1139,7 @@ final class TeamInvitationControllerTest extends TestCase
 
 final class TeamInvitationControllerTestUser extends Model implements AuthenticatableContract
 {
+    use \AnilcanCakir\MagicStarter\Traits\HasGuestSupport;
     use \AnilcanCakir\MagicStarter\Traits\HasProfilePhoto;
     use \AnilcanCakir\MagicStarter\Traits\HasTeams;
     use AuthenticatableTrait;

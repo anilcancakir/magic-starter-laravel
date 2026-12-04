@@ -174,6 +174,26 @@ final class AcceptTeamInvitationTest extends TestCase
         $this->assertSame('admin', $this->roleOf($this->invitee));
     }
 
+    /**
+     * Two accounts that loaded the same invitation before either finished
+     * (a mismatch confirmation lets any account accept, and a sign-up through
+     * the invitation joins too) must not both join: the invitation is read
+     * again under the lock, and the second finds it spent.
+     */
+    public function test_an_invitation_another_account_already_used_joins_nobody_else(): void
+    {
+        $first = $this->invite($this->invitee, 'member');
+        $stale = ConcreteTeamInvitation::query()->findOrFail($first->getKey());
+        $other = ConcreteUser::query()->create(['name' => 'Other', 'email' => 'other@test.dev']);
+
+        (new AcceptTeamInvitation)->accept($this->invitee, $first);
+        $refusal = $this->defaultRefusalOf(fn () => (new AcceptTeamInvitation)->accept($other, $stale));
+
+        $this->assertSame(TeamInvitationRefused::NOT_FOUND, $refusal->refusal());
+        $this->assertSame(1, $this->team->users()->count());
+        $this->assertNull($this->roleOf($other));
+    }
+
     public function test_the_hook_runs_once_inside_a_transaction_and_before_the_attach(): void
     {
         $invitation = $this->invite($this->invitee, 'admin');

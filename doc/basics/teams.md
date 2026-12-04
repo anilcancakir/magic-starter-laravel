@@ -543,7 +543,6 @@ Returns a paginated list of pending invitations for the team, ordered by most re
       "team_id": "9a8b7c6d-...",
       "email": "invite@example.com",
       "role": "member",
-      "token": "abc123def456...",
       "created_at": "2026-03-25T12:00:00.000000Z",
       "updated_at": "2026-03-25T12:00:00.000000Z"
     }
@@ -582,7 +581,6 @@ Sends a team invitation to an email address. Requires `manageInvitations` policy
     "team_id": "9a8b7c6d-...",
     "email": "invite@example.com",
     "role": "member",
-    "token": "abc123def456...",
     "created_at": "2026-03-25T12:00:00.000000Z",
     "updated_at": "2026-03-25T12:00:00.000000Z"
   }
@@ -724,7 +722,8 @@ If the user is already a member, the invitation is deleted and the same `200` is
 **Confirming a different email (opt-in):** people often sign in with another address than the one they were invited at: a work and a personal account, a social sign-in, or Sign in with Apple's private relay address. Set
 `invitation_confirm_email_mismatch` (`MAGIC_STARTER_INVITATION_CONFIRM_EMAIL_MISMATCH`, off by default) and any
 signed-in user who holds an email address is asked first instead of refused, whatever they signed in with. A user
-without an address (a guest) keeps the `403` above, whatever the request carries.
+without an address, and a guest-auth account even when it set one, keeps the `403` above, whatever the request
+carries.
 
 `409 Conflict`, with nothing attached and the invitation left in place:
 
@@ -741,7 +740,20 @@ without an address (a guest) keeps the `403` above, whatever the request carries
 the request with `{"confirm_email_mismatch": true}` to join; only a true value confirms. The repeat goes through
 `AcceptsTeamInvitations` like any other accept, so the expiry, already-a-member and `ensureCanJoin()` checks all still
 run, and the token is used up by the join. The invitation token is the proof that the person was invited: anyone
-holding the link and any account with an address can use this, which is why it is off by default.
+holding the link and any account with an address can use this, which is why it is off by default. The token reaches
+only the invited mailbox: the invitation list and create answers never include it.
+
+One invitation seats one account. The join reads the invitation again under the team's lock, so when another account
+used it first (two confirmations at once, or a sign-up through the same link) the later one joins nobody:
+
+`404 Not Found`
+
+```json
+{
+  "message": "This invitation is invalid or has already been used.",
+  "code": "not_found"
+}
+```
 
 **Controller:** `TeamInvitationController@accept`
 
