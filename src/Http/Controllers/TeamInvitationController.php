@@ -152,8 +152,8 @@ class TeamInvitationController
      * name it as `data.team_id`.
      *
      * A different email answers 403 with `code: wrong_email`. With
-     * `invitation_confirm_email_mismatch` on, a user who holds an email
-     * address is asked first instead: 409 with `code: email_mismatch` and the
+     * `invitation_confirm_email_mismatch` on, a non-guest user who holds an
+     * email address is asked first instead: 409 with `code: email_mismatch` and the
      * invited address masked, nothing attached and the invitation untouched.
      * A repeat request with `confirm_email_mismatch: true` goes on to the
      * contract like any other.
@@ -252,9 +252,10 @@ class TeamInvitationController
     /**
      * Whether a user whose address is not the invited one may confirm joining anyway.
      *
-     * Off unless `invitation_confirm_email_mismatch` is set. Then any user who
-     * holds an address may, whatever they signed in with. A user without one
-     * (a guest) never may: there is no address to have been invited at.
+     * Off unless `invitation_confirm_email_mismatch` is set. Then any non-guest
+     * user who holds an address may, whatever they signed in with. A user
+     * without one never may (there is no address to have been invited at), and
+     * neither may a guest-auth account that set one.
      */
     private function mayConfirmEmailMismatch(Authenticatable $user): bool
     {
