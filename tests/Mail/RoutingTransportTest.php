@@ -4,6 +4,8 @@ namespace AnilcanCakir\MagicStarter\Tests\Mail;
 
 use AnilcanCakir\MagicStarter\Listeners\StampMailClass;
 use AnilcanCakir\MagicStarter\Mail\MailRoute;
+use AnilcanCakir\MagicStarter\Mail\OneSignalTransport;
+use AnilcanCakir\MagicStarter\Mail\RecipientRefusedException;
 use AnilcanCakir\MagicStarter\Mail\RoutingTransport;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Contracts\Debug\ExceptionHandler;
@@ -12,6 +14,7 @@ use Illuminate\Mail\Events\MessageSent;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
+use Illuminate\Mail\Mailables\Headers;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\Event;
@@ -68,6 +71,61 @@ final class RoutingTransportTest extends TestCase
         // Assert
         $this->assertCount(2, $this->delivered('default-sink'));
         $this->assertCount(0, $this->delivered('routed-sink'));
+    }
+
+    public function test_a_marketing_refusal_inside_the_routed_failover_reaches_the_caller_and_skips_the_next_member(): void
+    {
+        // Arrange: OneSignal declines the marketing mail; the failover's second member is a spy.
+        $client = $this->createMock(DefaultApi::class);
+        $client->expects($this->once())
+            ->method('createNotification')
+            ->willReturn(new CreateNotificationSuccessResponse([
+                'id' => '',
+                'errors' => ['All included players are not subscribed'],
+            ]));
+        $this->app->instance(DefaultApi::class, $client);
+
+        $spy = new class
+        {
+            public int $count = 0;
+        };
+
+        Mail::extend('spy', fn () => new class($spy) extends AbstractTransport
+        {
+            public function __construct(private object $spy)
+            {
+                parent::__construct();
+            }
+
+            public function __toString(): string
+            {
+                return 'spy://sink';
+            }
+
+            protected function doSend(SentMessage $message): void
+            {
+                $this->spy->count++;
+            }
+        });
+
+        config([
+            'mail.mailers.onesignal' => ['transport' => 'onesignal'],
+            'mail.mailers.spy' => ['transport' => 'spy'],
+            'mail.mailers.onesignal-failover' => ['transport' => 'failover', 'mailers' => ['onesignal', 'spy']],
+            'magic-starter.mail.onesignal.mailer' => 'onesignal-failover',
+        ]);
+        $this->routeClasses(['RoutedMarketingTestMailable']);
+
+        // Act
+        try {
+            Mail::mailer('routed')->to('a@example.test')->send(new RoutedMarketingTestMailable);
+            $this->fail('A RecipientRefusedException was expected.');
+        } catch (RecipientRefusedException) {
+            // Assert: the router passed it through unchanged, and neither the spy nor the default sink saw the mail.
+            $this->assertSame(0, $spy->count);
+            $this->assertCount(0, $this->delivered('default-sink'));
+            $this->assertNull(app(MailRoute::class)->currentClass());
+        }
     }
 
     public function test_switch_on_sends_a_listed_class_through_the_routed_mailer(): void
@@ -573,6 +631,26 @@ final class RoutedTestMailable extends Mailable
     public function content(): Content
     {
         return new Content(htmlString: '<p>Hello</p>');
+    }
+}
+
+final class RoutedMarketingTestMailable extends Mailable
+{
+    public function envelope(): Envelope
+    {
+        return new Envelope(subject: 'Routed newsletter');
+    }
+
+    public function content(): Content
+    {
+        return new Content(htmlString: '<p>News</p>');
+    }
+
+    public function headers(): Headers
+    {
+        return new Headers(text: [
+            OneSignalTransport::MARKETING_HEADER => OneSignalTransport::MARKETING_AUDIENCE,
+        ]);
     }
 }
 

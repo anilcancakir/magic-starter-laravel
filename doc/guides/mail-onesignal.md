@@ -7,6 +7,7 @@ How to send selected mail classes through OneSignal email, with an SMTP failover
 - [The Mailers](#the-mailers)
 - [Routing a Mail Class](#routing-a-mail-class)
 - [The Failover](#the-failover)
+- [Marketing Mail](#marketing-mail)
 - [Send Records and the Doctor](#send-records-and-the-doctor)
 - [Limits](#limits)
 - [Related Documentation](#related-documentation)
@@ -103,7 +104,7 @@ The class is the notification or the mailable that sent the mail, matched by bas
 <a name="the-failover"></a>
 ## The Failover
 
-Every OneSignal failure throws a `TransportException`, which is the one exception type Laravel's failover mailer acts on. So the next member (your SMTP mailer) delivers the mail when OneSignal:
+Every OneSignal failure but a declined [marketing mail](#marketing-mail) throws a `TransportException`, which is the one exception type Laravel's failover mailer acts on. So the next member (your SMTP mailer) delivers the mail when OneSignal:
 
 - is not provisioned (no app id or REST key);
 - gets a mail it has no field for (cc, bcc, attachments, or no HTML body);
@@ -115,6 +116,33 @@ A request to OneSignal gives up after 10 seconds (5 seconds to connect), so a ha
 A failed member is skipped for `retry_after` seconds in that worker process, so a burst after one OneSignal error goes to SMTP for that window.
 
 No recipient, subject or body appears in an exception or a log line. The failover logs each failure at ERROR, so the messages carry error keys and counts only.
+
+---
+
+<a name="marketing-mail"></a>
+## Marketing Mail
+
+A mailable opts in to marketing delivery with one header:
+
+```php
+use AnilcanCakir\MagicStarter\Mail\OneSignalTransport;
+use Illuminate\Mail\Mailables\Headers;
+
+public function headers(): Headers
+{
+    return new Headers(text: [
+        OneSignalTransport::MARKETING_HEADER => OneSignalTransport::MARKETING_AUDIENCE,
+    ]);
+}
+```
+
+The header is `X-Magic-Starter-Mail-Audience: marketing`, matched ignoring case; any other value, or none, sends the mail as before. Route the class through OneSignal as usual.
+
+For a marketing mail the transport sends `include_unsubscribed` as false, so OneSignal becomes the opt-out of record: it adds its own `List-Unsubscribe` header and skips an address that unsubscribed through it. Link tracking stays off.
+
+When OneSignal accepts a marketing mail but returns an empty message id, which means no subscriber matched (typically because the address unsubscribed), the transport throws `AnilcanCakir\MagicStarter\Mail\RecipientRefusedException` instead of a `TransportException`. It is not a transport exception on purpose: the failover mailer does not catch it, so SMTP never mails an unsubscribed address through the back door, and the exception reaches your code. Catch it where you send the campaign and suppress that recipient for marketing mail. Like every other message of the transport, its message names error keys only.
+
+A marketing mail OneSignal could not take at all (not provisioned, a mail it has no field for, a failed or unreachable request, an error or rate-limit answer) still throws a `TransportException` and fails over to SMTP, which knows nothing of OneSignal's unsubscribes. Keep your own opt-out check before you send, or send marketing mail through the bare `onesignal` mailer so such a failure reaches your code instead of SMTP.
 
 ---
 
@@ -139,9 +167,9 @@ It prints whether the credentials are set, whether OneSignal reports the email c
 <a name="limits"></a>
 ## Limits
 
-- Every send uses `include_unsubscribed`, because your own database is the opt-out of record. OneSignal therefore adds no `List-Unsubscribe` header, and it cannot carry the one your mailable sets: keep the unsubscribe link in the body.
+- Every send that is not [marketing mail](#marketing-mail) uses `include_unsubscribed`, because your own database is the opt-out of record. OneSignal therefore adds no `List-Unsubscribe` header, and it cannot carry the one your mailable sets: keep the unsubscribe link in the body.
 - OneSignal creates an email subscription for every address it sends to. Name OneSignal in your privacy notice before you route mail to people outside your own users.
-- Marketing mail is out of scope: the transport sends to explicit addresses only and never targets a segment.
+- The transport sends to explicit addresses only and never targets a segment, marketing mail included.
 
 <a name="related-documentation"></a>
 ## Related Documentation

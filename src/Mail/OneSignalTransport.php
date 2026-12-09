@@ -34,7 +34,12 @@ use Throwable;
  * Contract: every failure throws a `TransportException`, so a failover mailer
  * moves on to its next member. That covers an unprovisioned OneSignal, a message
  * OneSignal has no field for (cc, bcc, attachments, no HTML body), a failed
- * request, and an answer that sent nothing. No recipient, subject or body is
+ * request, and an answer that sent nothing. The one exception is marketing mail
+ * (a mailable sets `MARKETING_HEADER` to `MARKETING_AUDIENCE`): OneSignal then
+ * honours its own unsubscribes, and an answer that sent nothing throws a
+ * `RecipientRefusedException`, which a failover mailer does not catch, so an
+ * unsubscribed address is never mailed by the next member. A failed request for
+ * marketing mail still throws a `TransportException`. No recipient, subject or body is
  * ever logged or placed in an exception message: Symfony's failover logs every
  * member failure at ERROR together with the exception, and OneSignal error
  * values can hold addresses, so a message names error keys and counts only. For
@@ -54,6 +59,16 @@ class OneSignalTransport extends AbstractTransport
      */
     public const TRANSPORT = 'onesignal';
 
+    /**
+     * The header a mailable sets, to `MARKETING_AUDIENCE`, to send as marketing mail.
+     */
+    public const MARKETING_HEADER = 'X-Magic-Starter-Mail-Audience';
+
+    /**
+     * The `MARKETING_HEADER` value, matched ignoring case, that marks marketing mail.
+     */
+    public const MARKETING_AUDIENCE = 'marketing';
+
     public function __construct(private Container $container)
     {
         parent::__construct();
@@ -65,7 +80,8 @@ class OneSignalTransport extends AbstractTransport
     }
 
     /**
-     * @throws TransportException On every failure, so the next failover member takes the message.
+     * @throws TransportException On every other failure, so the next failover member takes the message.
+     * @throws RecipientRefusedException When OneSignal sent nothing for marketing mail, so no member takes it.
      */
     protected function doSend(SentMessage $message): void
     {
@@ -93,17 +109,24 @@ class OneSignalTransport extends AbstractTransport
             ));
         }
 
-        // 4. A union answer (GenericError, RateLimitError) or an empty id means nothing was sent.
-        if (! $response instanceof CreateNotificationSuccessResponse
-            || $response->getId() === null
-            || $response->getId() === '') {
-            throw new TransportException(sprintf(
-                'OneSignal did not send the email (%s): %s.',
+        // 4. A union answer (GenericError, RateLimitError) or an empty id means nothing was sent. Only an accepted
+        //    answer with an empty id is OneSignal matching no subscriber, which for marketing mail means it is
+        //    honouring an unsubscribe, so that alone must not fail over to a member that would not. A union
+        //    answer is an error, not a verdict on the recipient, and stays a TransportException.
+        $accepted = $response instanceof CreateNotificationSuccessResponse;
+
+        if (! $accepted || $response->getId() === null || $response->getId() === '') {
+            $reason = sprintf(
+                '(%s): %s.',
                 get_debug_type($response),
                 $this->describeErrors(is_object($response) && method_exists($response, 'getErrors')
                     ? $response->getErrors()
                     : null),
-            ));
+            );
+
+            throw $accepted && $this->isMarketing($email)
+                ? new RecipientRefusedException('OneSignal declined the marketing email ' . $reason)
+                : new TransportException('OneSignal did not send the email ' . $reason);
         }
 
         // 5. An accepted id can still carry addresses OneSignal skipped; surface the count only.
@@ -186,6 +209,13 @@ class OneSignalTransport extends AbstractTransport
         }
     }
 
+    private function isMarketing(Email $email): bool
+    {
+        $audience = $email->getHeaders()->get(self::MARKETING_HEADER)?->getBodyAsString();
+
+        return $audience !== null && strcasecmp(trim($audience), self::MARKETING_AUDIENCE) === 0;
+    }
+
     /**
      * @return OneSignalNotification<int|null, mixed>
      */
@@ -196,8 +226,9 @@ class OneSignalTransport extends AbstractTransport
             ->setEmailTo(array_map(fn ($address) => $address->getAddress(), $email->getTo()))
             ->setEmailSubject((string) $email->getSubject())
             ->setEmailBody($email->getHtmlBody())
-            // Transactional and tenant audience mail: our own database is the opt-out of record.
-            ->setIncludeUnsubscribed(true)
+            // Transactional and tenant audience mail: our own database is the opt-out of record. Marketing mail
+            // leaves the opt-out to OneSignal, which then adds its List-Unsubscribe header.
+            ->setIncludeUnsubscribed(! $this->isMarketing($email))
             // A rewritten link would break reset tokens and one-time URLs.
             ->setDisableEmailClickTracking(true)
             ->setIdempotencyKey($this->idempotencyKey($message));

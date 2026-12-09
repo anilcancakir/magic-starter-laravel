@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Tests\Mail;
 
 use AnilcanCakir\MagicStarter\Mail\OneSignalTransport;
+use AnilcanCakir\MagicStarter\Mail\RecipientRefusedException;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
@@ -12,6 +13,10 @@ use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Mail\Events\MessageSent;
+use Illuminate\Mail\Mailable;
+use Illuminate\Mail\Mailables\Content;
+use Illuminate\Mail\Mailables\Envelope as MailableEnvelope;
+use Illuminate\Mail\Mailables\Headers as MailableHeaders;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Monolog\Formatter\LineFormatter;
@@ -31,7 +36,9 @@ use ReflectionProperty;
 use RuntimeException;
 use Symfony\Component\Mailer\Envelope;
 use Symfony\Component\Mailer\Exception\TransportException;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Symfony\Component\Mailer\SentMessage;
+use Symfony\Component\Mailer\Transport\AbstractTransport;
 use Symfony\Component\Mime\Address;
 use Symfony\Component\Mime\Email;
 use Symfony\Component\Mime\Header\Headers;
@@ -689,6 +696,211 @@ final class OneSignalTransportTest extends TestCase
         $this->assertSame(5, $client->getConfig('connect_timeout'));
     }
 
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function marketingAudiences(): array
+    {
+        return [
+            'lower case' => ['marketing'],
+            'mixed case' => ['Marketing'],
+        ];
+    }
+
+    #[DataProvider('marketingAudiences')]
+    public function test_a_marketing_mail_lets_onesignal_honour_its_unsubscribes(string $audience): void
+    {
+        // Arrange
+        $payload = null;
+        $client = $this->createMock(DefaultApi::class);
+        $client->expects($this->once())
+            ->method('createNotification')
+            ->willReturnCallback(function (OneSignalNotification $notification) use (&$payload) {
+                $payload = $notification;
+
+                return $this->accepted('notif-1');
+            });
+        $this->app->instance(DefaultApi::class, $client);
+
+        // Act
+        $this->transport()->send($this->marketingEmail($audience));
+
+        // Assert
+        $this->assertFalse($payload->getIncludeUnsubscribed());
+        $this->assertTrue($payload->getDisableEmailClickTracking());
+    }
+
+    public function test_another_audience_value_keeps_the_transactional_behaviour(): void
+    {
+        // Arrange
+        $payload = null;
+        $client = $this->createMock(DefaultApi::class);
+        $client->method('createNotification')
+            ->willReturnCallback(function (OneSignalNotification $notification) use (&$payload) {
+                $payload = $notification;
+
+                return $this->accepted('notif-1');
+            });
+        $this->app->instance(DefaultApi::class, $client);
+
+        // Act
+        $this->transport()->send($this->marketingEmail('transactional'));
+
+        // Assert
+        $this->assertTrue($payload->getIncludeUnsubscribed());
+    }
+
+    public function test_a_marketing_mail_on_the_wire_sends_include_unsubscribed_false(): void
+    {
+        // Arrange
+        $history = [];
+        $this->app->instance(DefaultApi::class, $this->realClient([
+            new Response(200, ['Content-Type' => 'application/json'], '{"id":"notif-1","errors":[]}'),
+        ], $history));
+
+        // Act
+        $this->transport()->send($this->marketingEmail());
+
+        // Assert
+        $body = json_decode((string) $history[0]['request']->getBody(), true);
+        $this->assertFalse($body['include_unsubscribed']);
+        $this->assertTrue($body['disable_email_click_tracking']);
+    }
+
+    /**
+     * @return array<string, array{callable(): CreateNotificationSuccessResponse}>
+     */
+    public static function emptyIdResponses(): array
+    {
+        return [
+            'empty id' => [fn () => new CreateNotificationSuccessResponse([
+                'id' => '',
+                'errors' => ['All included players are not subscribed ' . self::SECRET_ADDRESS],
+            ])],
+            'null id' => [fn () => new CreateNotificationSuccessResponse([
+                'id' => null,
+                'errors' => ['invalid_email_tokens' => [self::SECRET_ADDRESS]],
+            ])],
+        ];
+    }
+
+    /**
+     * @return array<string, array{callable(): mixed}>
+     */
+    public static function errorResponses(): array
+    {
+        return [
+            'generic error' => [fn () => new GenericError([
+                'errors' => ['bad ' . self::SECRET_ADDRESS],
+            ])],
+            'rate limit error' => [fn () => new RateLimitError([
+                'errors' => ['slow down ' . self::SECRET_ADDRESS],
+                'limit' => '10',
+            ])],
+        ];
+    }
+
+    /**
+     * @param  callable(): mixed  $response
+     */
+    #[DataProvider('errorResponses')]
+    public function test_a_marketing_mail_answered_with_an_error_still_throws_a_transport_exception(
+        callable $response,
+    ): void {
+        // Arrange
+        $client = $this->createMock(DefaultApi::class);
+        $client->method('createNotification')->willReturn($response());
+        $this->app->instance(DefaultApi::class, $client);
+
+        // Act + Assert
+        $this->expectException(TransportException::class);
+        $this->transport()->send($this->marketingEmail());
+    }
+
+    /**
+     * @param  callable(): mixed  $response
+     */
+    #[DataProvider('emptyIdResponses')]
+    public function test_a_marketing_mail_onesignal_declined_is_refused_outside_the_transport_contract(
+        callable $response,
+    ): void {
+        // Arrange
+        $client = $this->createMock(DefaultApi::class);
+        $client->method('createNotification')->willReturn($response());
+        $this->app->instance(DefaultApi::class, $client);
+
+        // Act
+        try {
+            $this->transport()->send($this->marketingEmail());
+            $this->fail('A RecipientRefusedException was expected.');
+        } catch (RecipientRefusedException $exception) {
+            // Assert
+            $this->assertNotInstanceOf(TransportExceptionInterface::class, $exception);
+            $this->assertNull($exception->getPrevious());
+            $this->assertStringNotContainsString('@', $exception->getMessage());
+            $this->assertStringNotContainsString('Welcome', $exception->getMessage());
+        }
+    }
+
+    public function test_a_marketing_mail_whose_request_fails_still_throws_a_transport_exception(): void
+    {
+        // Arrange
+        $client = $this->createMock(DefaultApi::class);
+        $client->method('createNotification')
+            ->willThrowException(new ApiException('[500] upstream ' . self::SECRET_ADDRESS, 500));
+        $this->app->instance(DefaultApi::class, $client);
+
+        // Act
+        try {
+            $this->transport()->send($this->marketingEmail());
+            $this->fail('A TransportException was expected.');
+        } catch (TransportException $exception) {
+            // Assert
+            $this->assertNull($exception->getPrevious());
+            $this->assertStringNotContainsString('@', $exception->getMessage());
+        }
+    }
+
+    public function test_an_unprovisioned_app_refuses_a_marketing_mail_with_a_transport_exception(): void
+    {
+        // Arrange
+        config(['magic-starter.onesignal.app_id' => null, 'services.onesignal.app_id' => null]);
+
+        // Act + Assert
+        $this->expectException(TransportException::class);
+        $this->transport()->send($this->marketingEmail());
+    }
+
+    public function test_a_marketing_refusal_never_reaches_the_next_failover_member(): void
+    {
+        // Arrange
+        $spy = $this->failoverOverSpy(new CreateNotificationSuccessResponse([
+            'id' => '',
+            'errors' => ['All included players are not subscribed'],
+        ]));
+
+        // Act
+        try {
+            Mail::mailer('of')->to('a@example.test')->send(new MarketingTestMailable);
+            $this->fail('A RecipientRefusedException was expected.');
+        } catch (RecipientRefusedException) {
+            // Assert
+            $this->assertSame(0, $spy->count);
+        }
+    }
+
+    public function test_a_transactional_refusal_still_reaches_the_next_failover_member(): void
+    {
+        // Arrange
+        $spy = $this->failoverOverSpy(new GenericError(['errors' => ['All included players are not subscribed']]));
+
+        // Act
+        Mail::mailer('of')->html('<p>Hello</p>', fn ($message) => $message->to('a@example.test')->subject('Hi'));
+
+        // Assert
+        $this->assertSame(1, $spy->count);
+    }
+
     public function test_it_names_itself_without_leaking_configuration(): void
     {
         $this->assertSame('onesignal://api', (string) $this->transport());
@@ -728,6 +940,57 @@ final class OneSignalTransportTest extends TestCase
             ->text('Hello');
     }
 
+    private function marketingEmail(string $audience = OneSignalTransport::MARKETING_AUDIENCE): Email
+    {
+        $email = $this->email();
+        $email->getHeaders()->addTextHeader(OneSignalTransport::MARKETING_HEADER, $audience);
+
+        return $email;
+    }
+
+    /**
+     * Configures the `of` failover as [onesignal, spy], OneSignal answering with the given response.
+     *
+     * @return object{count: int} Counts every message the spy member was handed.
+     */
+    private function failoverOverSpy(mixed $response): object
+    {
+        $client = $this->createMock(DefaultApi::class);
+        $client->method('createNotification')->willReturn($response);
+        $this->app->instance(DefaultApi::class, $client);
+
+        $spy = new class
+        {
+            public int $count = 0;
+        };
+
+        Mail::extend('spy', fn () => new class($spy) extends AbstractTransport
+        {
+            public function __construct(private object $spy)
+            {
+                parent::__construct();
+            }
+
+            public function __toString(): string
+            {
+                return 'spy://sink';
+            }
+
+            protected function doSend(SentMessage $message): void
+            {
+                $this->spy->count++;
+            }
+        });
+
+        config([
+            'mail.mailers.onesignal' => ['transport' => 'onesignal'],
+            'mail.mailers.spy' => ['transport' => 'spy'],
+            'mail.mailers.of' => ['transport' => 'failover', 'mailers' => ['onesignal', 'spy']],
+        ]);
+
+        return $spy;
+    }
+
     private function accepted(string $id): CreateNotificationSuccessResponse
     {
         return new CreateNotificationSuccessResponse(['id' => $id, 'errors' => []]);
@@ -765,5 +1028,28 @@ final class OneSignalTransportTest extends TestCase
         $config = Configuration::getDefaultConfiguration()->setRestApiKeyToken('key');
 
         return new DefaultApi(new Client(['handler' => $stack]), $config);
+    }
+}
+
+/**
+ * A mailable that opts in to marketing delivery the way a host app does.
+ */
+final class MarketingTestMailable extends Mailable
+{
+    public function envelope(): MailableEnvelope
+    {
+        return new MailableEnvelope(subject: 'Newsletter');
+    }
+
+    public function content(): Content
+    {
+        return new Content(htmlString: '<p>News</p>');
+    }
+
+    public function headers(): MailableHeaders
+    {
+        return new MailableHeaders(text: [
+            OneSignalTransport::MARKETING_HEADER => OneSignalTransport::MARKETING_AUDIENCE,
+        ]);
     }
 }
