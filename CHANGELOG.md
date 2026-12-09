@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-10
+
 ### Added
 
 - **A mailable can mark itself as marketing mail for the OneSignal transport.** A mailable whose `headers()` sets `OneSignalTransport::MARKETING_HEADER` (`X-Magic-Starter-Mail-Audience`) to `OneSignalTransport::MARKETING_AUDIENCE` (`marketing`, matched ignoring case) is sent with `include_unsubscribed` false, so OneSignal adds its own `List-Unsubscribe` header and honours its unsubscribes; link tracking stays off. When OneSignal answers such a mail without a message id, the transport throws the new `AnilcanCakir\MagicStarter\Mail\RecipientRefusedException`, which is not a Symfony transport exception, so a failover mailer does not hand an unsubscribed recipient to SMTP and the caller can suppress them; its message names error keys only. A failed request for marketing mail, and every send without the header, behaves as before. (`src/Mail/OneSignalTransport.php`, `src/Mail/RecipientRefusedException.php`, `doc/guides/mail-onesignal.md`)
