@@ -140,9 +140,9 @@ The header is `X-Magic-Starter-Mail-Audience: marketing`, matched ignoring case;
 
 For a marketing mail the transport sends `include_unsubscribed` as false, so OneSignal becomes the opt-out of record: it adds its own `List-Unsubscribe` header and skips an address that unsubscribed through it. Link tracking stays off.
 
-When OneSignal answers without a message id for a marketing mail, typically because the address unsubscribed, the transport throws `AnilcanCakir\MagicStarter\Mail\RecipientRefusedException` instead of a `TransportException`. It is not a transport exception on purpose: the failover mailer does not catch it, so SMTP never mails an unsubscribed address through the back door, and the exception reaches your code. Catch it where you send the campaign and suppress that recipient for marketing mail. Like every other message of the transport, its message names error keys only.
+When OneSignal accepts a marketing mail but returns an empty message id, which means no subscriber matched (typically because the address unsubscribed), the transport throws `AnilcanCakir\MagicStarter\Mail\RecipientRefusedException` instead of a `TransportException`. It is not a transport exception on purpose: the failover mailer does not catch it, so SMTP never mails an unsubscribed address through the back door, and the exception reaches your code. Catch it where you send the campaign and suppress that recipient for marketing mail. Like every other message of the transport, its message names error keys only.
 
-A marketing mail OneSignal could not take at all (not provisioned, a mail it has no field for, a failed or unreachable request) still throws a `TransportException` and fails over to SMTP, which knows nothing of OneSignal's unsubscribes. Keep your own opt-out check before you send.
+A marketing mail OneSignal could not take at all (not provisioned, a mail it has no field for, a failed or unreachable request, an error or rate-limit answer) still throws a `TransportException` and fails over to SMTP, which knows nothing of OneSignal's unsubscribes. Keep your own opt-out check before you send, or send marketing mail through the bare `onesignal` mailer so such a failure reaches your code instead of SMTP.
 
 ---
 

@@ -22,7 +22,6 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification as NotificationFacade;
 use onesignal\client\api\DefaultApi;
 use onesignal\client\model\CreateNotificationSuccessResponse;
-use onesignal\client\model\GenericError;
 use Symfony\Component\Mailer\Envelope as MailerEnvelope;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\SentMessage;
@@ -80,7 +79,10 @@ final class RoutingTransportTest extends TestCase
         $client = $this->createMock(DefaultApi::class);
         $client->expects($this->once())
             ->method('createNotification')
-            ->willReturn(new GenericError(['errors' => ['All included players are not subscribed']]));
+            ->willReturn(new CreateNotificationSuccessResponse([
+                'id' => '',
+                'errors' => ['All included players are not subscribed'],
+            ]));
         $this->app->instance(DefaultApi::class, $client);
 
         $spy = new class

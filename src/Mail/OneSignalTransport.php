@@ -109,11 +109,13 @@ class OneSignalTransport extends AbstractTransport
             ));
         }
 
-        // 4. A union answer (GenericError, RateLimitError) or an empty id means nothing was sent. For marketing
-        //    mail that is OneSignal honouring an unsubscribe, so it must not fail over to a member that would not.
-        if (! $response instanceof CreateNotificationSuccessResponse
-            || $response->getId() === null
-            || $response->getId() === '') {
+        // 4. A union answer (GenericError, RateLimitError) or an empty id means nothing was sent. Only an accepted
+        //    answer with an empty id is OneSignal matching no subscriber, which for marketing mail means it is
+        //    honouring an unsubscribe, so that alone must not fail over to a member that would not. A union
+        //    answer is an error, not a verdict on the recipient, and stays a TransportException.
+        $accepted = $response instanceof CreateNotificationSuccessResponse;
+
+        if (! $accepted || $response->getId() === null || $response->getId() === '') {
             $reason = sprintf(
                 '(%s): %s.',
                 get_debug_type($response),
@@ -122,7 +124,7 @@ class OneSignalTransport extends AbstractTransport
                     : null),
             );
 
-            throw $this->isMarketing($email)
+            throw $accepted && $this->isMarketing($email)
                 ? new RecipientRefusedException('OneSignal declined the marketing email ' . $reason)
                 : new TransportException('OneSignal did not send the email ' . $reason);
         }

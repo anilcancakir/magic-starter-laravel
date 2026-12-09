@@ -768,9 +768,59 @@ final class OneSignalTransportTest extends TestCase
     }
 
     /**
+     * @return array<string, array{callable(): CreateNotificationSuccessResponse}>
+     */
+    public static function emptyIdResponses(): array
+    {
+        return [
+            'empty id' => [fn () => new CreateNotificationSuccessResponse([
+                'id' => '',
+                'errors' => ['All included players are not subscribed ' . self::SECRET_ADDRESS],
+            ])],
+            'null id' => [fn () => new CreateNotificationSuccessResponse([
+                'id' => null,
+                'errors' => ['invalid_email_tokens' => [self::SECRET_ADDRESS]],
+            ])],
+        ];
+    }
+
+    /**
+     * @return array<string, array{callable(): mixed}>
+     */
+    public static function errorResponses(): array
+    {
+        return [
+            'generic error' => [fn () => new GenericError([
+                'errors' => ['bad ' . self::SECRET_ADDRESS],
+            ])],
+            'rate limit error' => [fn () => new RateLimitError([
+                'errors' => ['slow down ' . self::SECRET_ADDRESS],
+                'limit' => '10',
+            ])],
+        ];
+    }
+
+    /**
      * @param  callable(): mixed  $response
      */
-    #[DataProvider('unacceptedResponses')]
+    #[DataProvider('errorResponses')]
+    public function test_a_marketing_mail_answered_with_an_error_still_throws_a_transport_exception(
+        callable $response,
+    ): void {
+        // Arrange
+        $client = $this->createMock(DefaultApi::class);
+        $client->method('createNotification')->willReturn($response());
+        $this->app->instance(DefaultApi::class, $client);
+
+        // Act + Assert
+        $this->expectException(TransportException::class);
+        $this->transport()->send($this->marketingEmail());
+    }
+
+    /**
+     * @param  callable(): mixed  $response
+     */
+    #[DataProvider('emptyIdResponses')]
     public function test_a_marketing_mail_onesignal_declined_is_refused_outside_the_transport_contract(
         callable $response,
     ): void {
@@ -824,7 +874,10 @@ final class OneSignalTransportTest extends TestCase
     public function test_a_marketing_refusal_never_reaches_the_next_failover_member(): void
     {
         // Arrange
-        $spy = $this->failoverOverSpy(new GenericError(['errors' => ['All included players are not subscribed']]));
+        $spy = $this->failoverOverSpy(new CreateNotificationSuccessResponse([
+            'id' => '',
+            'errors' => ['All included players are not subscribed'],
+        ]));
 
         // Act
         try {
