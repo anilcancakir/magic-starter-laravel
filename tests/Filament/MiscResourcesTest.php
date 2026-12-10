@@ -556,6 +556,7 @@ class MiscResourcesTest extends FilamentTestCase
 
         $this->assertSame([
             __('magic-starter::admin_misc.dashboard.stats.users') => 2,
+            __('magic-starter::admin_misc.dashboard.stats.guests') => 0,
             __('magic-starter::admin_misc.dashboard.stats.teams') => 1,
             __('magic-starter::admin_misc.dashboard.stats.scheduled_deletions') => 1,
             __('magic-starter::admin_misc.dashboard.stats.active_subscriptions') => 1,
@@ -568,8 +569,30 @@ class MiscResourcesTest extends FilamentTestCase
 
         $this->assertSame([
             __('magic-starter::admin_misc.dashboard.stats.users'),
+            __('magic-starter::admin_misc.dashboard.stats.guests'),
             __('magic-starter::admin_misc.dashboard.stats.scheduled_deletions'),
         ], array_keys($this->stats()));
+    }
+
+    public function test_the_stats_widget_counts_guests_apart_and_not_in_users_or_teams(): void
+    {
+        $registered = $this->admin();
+        $this->admin('second@example.com');
+        $guest = $this->guest();
+
+        ConcreteTeam::query()->create(['name' => 'Acme', 'user_id' => $registered->getKey(), 'personal_team' => false]);
+        ConcreteTeam::query()->create(['name' => 'Tapped', 'user_id' => $guest->getKey(), 'personal_team' => true]);
+
+        $stats = $this->stats();
+
+        $this->assertSame(2, $stats[__('magic-starter::admin_misc.dashboard.stats.users')]);
+        $this->assertSame(1, $stats[__('magic-starter::admin_misc.dashboard.stats.guests')]);
+        $this->assertSame(1, $stats[__('magic-starter::admin_misc.dashboard.stats.teams')]);
+        $this->assertSame([
+            __('magic-starter::admin_misc.dashboard.stats.users'),
+            __('magic-starter::admin_misc.dashboard.stats.guests'),
+            __('magic-starter::admin_misc.dashboard.stats.teams'),
+        ], array_slice(array_keys($stats), 0, 3));
     }
 
     /**
@@ -598,6 +621,14 @@ class MiscResourcesTest extends FilamentTestCase
             'email_verified_at' => now(),
             'password' => 'secret',
         ])->save();
+
+        return $user;
+    }
+
+    private function guest(): ConcreteAdminUser
+    {
+        $user = new ConcreteAdminUser;
+        $user->forceFill(['name' => 'Guest', 'is_guest' => true])->save();
 
         return $user;
     }
