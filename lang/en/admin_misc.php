@@ -258,6 +258,7 @@ return [
     'dashboard' => [
         'stats' => [
             'users' => 'Users',
+            'guests' => 'Guests',
             'teams' => 'Teams',
             'scheduled_deletions' => 'Scheduled deletions',
             'active_subscriptions' => 'Active subscriptions',

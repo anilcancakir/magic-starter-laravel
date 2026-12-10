@@ -260,6 +260,7 @@ return [
     'dashboard' => [
         'stats' => [
             'users' => 'Kullanıcılar',
+            'guests' => 'Misafirler',
             'teams' => 'Ekipler',
             'scheduled_deletions' => 'Planlanmış silmeler',
             'active_subscriptions' => 'Aktif abonelikler',
