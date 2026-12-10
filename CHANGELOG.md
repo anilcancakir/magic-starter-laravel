@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-10
+
 ### Changed
 
 - **The admin dashboard counts real users and teams, and shows guests as their own figure.** When the user model has `isGuest()` (the `HasGuestSupport` trait; the guest-auth feature need not be on), `StarterStatsWidget` counts "Users" without guest accounts, "Teams" only for teams whose owner is not a guest, and adds a "Guests" stat right after "Users". A user model without the trait gets the plain counts and no Guests stat, as before. A host with guests sees a lower Users and Teams figure after upgrading, and a new Guests card. (`src/Filament/Widgets/StarterStatsWidget.php`, `lang/en/admin_misc.php`, `lang/tr/admin_misc.php`)
