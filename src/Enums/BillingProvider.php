@@ -97,6 +97,21 @@ enum BillingProvider: string
     }
 
     /**
+     * True for the rails where somebody pays: the card and the two stores.
+     *
+     * `MANUAL` grants without a payment, so an operator's comp is never
+     * revenue, and `NONE` backs nothing. Like {@see self::grants()}, the
+     * `match` has no `default` arm, so a new rail is decided here.
+     */
+    public function isPaid(): bool
+    {
+        return match ($this) {
+            self::STRIPE, self::APP_STORE, self::PLAY_STORE => true,
+            self::NONE, self::MANUAL => false,
+        };
+    }
+
+    /**
      * True for the rails where the purchase is managed by the store rather
      * than by the application.
      *

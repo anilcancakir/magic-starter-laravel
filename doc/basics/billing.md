@@ -819,6 +819,20 @@ Event::listen(BillingOutcome::class, function (BillingOutcome $event): void {
 
 `record()` is the `BillingEvent`, unsaved (`exists` false) when the row could not be written, so read its attributes and not its key. `type` and `source` cast to the `BillingEventType` and `BillingSource` enums, and `provider` to `BillingProvider`. Listen to one concrete class for a single outcome.
 
+To count conversions or reward a first payment, read the edge off an `EntitlementApplied` instead of comparing its `before` and `after` yourself:
+
+```php
+use AnilcanCakir\MagicStarter\Events\Billing\EntitlementApplied;
+
+Event::listen(EntitlementApplied::class, function (EntitlementApplied $event): void {
+    if ($event->startsPaying()) {
+        // first payment: a conversion, a referral reward...
+    }
+});
+```
+
+`startsPaying()` is true when the subscriber becomes `active` on a paid rail (`BillingProvider::isPaid()`: Stripe or a store) after a state that was not already a running paid subscription. An operator's grant is never a start, since nobody paid, and the first payment after a grant is one, whether the grant was open or had ended. A subscriber moving from one paid rail to another is not a start, and neither is a recovered `past_due` or `grace`. `startsTrial()` is true when the subscriber becomes `trialing` on a paid rail after any other status, so an `active` subscription whose trial is extended counts too, and a move between paid rails does not. A grant that covered a paused paid subscription hands the record back to that rail when it ends, so a resume during the grant reads as a first payment. Both answer false when the stored row could not be read (a null `before`).
+
 ### Logs and retention
 
 Billing log lines (webhook outcomes, reconciler runs, drops, refusals) go to the channel named by `magic-starter.billing.log_channel`, and successes are logged at info level. Null or blank, the default, uses the application's default channel. Boot-time messages and the trial eligibility warning keep using the default channel.
