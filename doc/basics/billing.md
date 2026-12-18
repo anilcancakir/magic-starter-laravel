@@ -831,7 +831,7 @@ Event::listen(EntitlementApplied::class, function (EntitlementApplied $event): v
 });
 ```
 
-`startsPaying()` is true when the subscriber becomes `active` on a paid rail (`BillingProvider::isPaid()`: Stripe or a store) after a state that was not already a running paid subscription. An operator's grant is never a start, since nobody paid, and the first payment after a grant is one, whether the grant was open or had ended. A subscriber moving from one paid rail to another is not a start, and neither is a recovered `past_due` or `grace`. `startsTrial()` is the same edge for `trialing`. Both answer false when the stored row could not be read (a null `before`).
+`startsPaying()` is true when the subscriber becomes `active` on a paid rail (`BillingProvider::isPaid()`: Stripe or a store) after a state that was not already a running paid subscription. An operator's grant is never a start, since nobody paid, and the first payment after a grant is one, whether the grant was open or had ended. A subscriber moving from one paid rail to another is not a start, and neither is a recovered `past_due` or `grace`. `startsTrial()` is true when the subscriber becomes `trialing` on a paid rail after any other status, so an `active` subscription whose trial is extended counts too, and a move between paid rails does not. A grant that covered a paused paid subscription hands the record back to that rail when it ends, so a resume during the grant reads as a first payment. Both answer false when the stored row could not be read (a null `before`).
 
 ### Logs and retention
 
