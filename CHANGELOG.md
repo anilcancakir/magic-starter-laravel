@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`EntitlementApplied` tells the first paid activation and the start of a trial.** `startsPaying()` is true when the apply makes the subscriber `active` on a paid rail after a state that was not already a running paid subscription; `startsTrial()` is the same edge for `trialing`. An operator's grant (`BillingProvider::MANUAL`) is never a start, the first payment after a grant is one whether the grant was open or had ended, a move between paid rails is not, and a row with an unreadable `before` claims no edge. The new `BillingProvider::isPaid()` names the paid rails (Stripe and both stores). A host that compared `before` and `after` itself, and read `cross_rail` as "not a new subscription", missed the first payment after a grant, because `cross_rail` is also set when the stored provider is `MANUAL`. (`src/Events/Billing/EntitlementApplied.php`, `src/Enums/BillingProvider.php`, `doc/basics/billing.md`)
+
 ## [1.1.2] - 2026-12-10
 
 ### Changed
