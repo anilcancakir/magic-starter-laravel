@@ -60,7 +60,7 @@ Write the failing test first, make it pass with the least code, then refactor wi
 ## Testing
 
 - Base class `AnilcanCakir\MagicStarter\Tests\TestCase` (Orchestra Testbench); fixtures in `tests/Fixtures/` (`ConcreteUser`, `ConcreteTeam`, `ConcreteTeamUser`, `ConcreteTeamInvitation`)
-- CI runs PHP 8.2 to 8.4 on Laravel 12, plus legs for Filament, a run without the optional packages and PostgreSQL
+- CI runs PHP 8.2 to 8.4 on Laravel 12 and PHP 8.3 and 8.4 on Laravel 13, plus legs for Filament, a run without the optional packages and PostgreSQL
 
 ## Key Gotchas
 

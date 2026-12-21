@@ -48,7 +48,7 @@ class AppServiceProvider extends ServiceProvider
 
 ## Platforms
 
-- PHP ^8.2 with `ext-gd` and `ext-exif`; Laravel 12.32 or later, or 13. CI runs Laravel 12 on PHP 8.2, 8.3 and 8.4, the Filament 4 and 5 legs, a leg without Filament, Horizon, Pulse and Telescope, and the support tests on PostgreSQL.
+- PHP ^8.2 with `ext-gd` and `ext-exif`; Laravel 12.32 or later, or 13. CI runs Laravel 12 on PHP 8.2, 8.3 and 8.4, Laravel 13 on PHP 8.3 and 8.4, the Filament 4 and 5 legs, a leg without Filament, Horizon, Pulse and Telescope, and the support tests on PostgreSQL.
 - Filament, Horizon, Pulse and Telescope are optional; their commands and panel tools exist only where the package is installed.
 
 ## Rules for agents
