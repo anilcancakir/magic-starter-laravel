@@ -15,7 +15,8 @@ use Illuminate\Http\JsonResponse;
 class ReleaseController
 {
     /**
-     * Return the cached `{data, meta.latest_build}` feed of published releases.
+     * Return the feed of published releases: the cached `{data, meta.latest_build}` body plus
+     * `meta.minimum_build`, which is read from config on every request.
      */
     public function index(): JsonResponse
     {

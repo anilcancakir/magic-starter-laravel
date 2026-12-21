@@ -1562,7 +1562,9 @@ return [
     | supports, a whole number from 1 to 2147483647. The endpoint reports it
     | as `meta.minimum_build`; the app compares its own build with it to show
     | a required-update screen. Null means no minimum for that platform. The
-    | value is read on every request, so a change needs no cache flush.
+    | value is read outside the cached response body, so a change needs no
+    | cache flush; a cached config (`php artisan config:cache`) still has to
+    | be rebuilt.
     |
     */
 

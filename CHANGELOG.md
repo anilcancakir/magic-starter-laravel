@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- **The public release feed can report a minimum supported build per platform.** Set `releases.minimum_build.ios` and `releases.minimum_build.android` (env `MAGIC_STARTER_RELEASES_MINIMUM_IOS_BUILD` and `MAGIC_STARTER_RELEASES_MINIMUM_ANDROID_BUILD`) and `GET /releases` returns them as `meta.minimum_build`, next to the unchanged `meta.latest_build`, so the app can compare its own build and show a required-update screen. A platform without a minimum is `null`, and so is every platform by default. The value is read on every request rather than cached with the body, so a change applies at once. A value that is not a whole number from 1 to 2147483647 makes the endpoint throw an `InvalidArgumentException` naming the config key. (`config/magic-starter.php`, `src/Support/ReleaseFeed.php`, `doc/basics/releases.md`)
+- **The public release feed can report a minimum supported build per platform.** Set `releases.minimum_build.ios` and `releases.minimum_build.android` (env `MAGIC_STARTER_RELEASES_MINIMUM_IOS_BUILD` and `MAGIC_STARTER_RELEASES_MINIMUM_ANDROID_BUILD`) and `GET /releases` returns them as `meta.minimum_build`, next to the unchanged `meta.latest_build`, so the app can compare its own build and show a required-update screen. A platform without a minimum is `null`, and so is every platform by default. The value is read outside the cached response body, so a change does not wait for that cache (a cached config still has to be rebuilt). A value that is not a whole number from 1 to 2147483647 makes the endpoint throw an `InvalidArgumentException` naming the config key. (`config/magic-starter.php`, `src/Support/ReleaseFeed.php`, `doc/basics/releases.md`)
 
 ### Fixed
 
