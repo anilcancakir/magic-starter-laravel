@@ -1558,10 +1558,20 @@ return [
     | `limit` caps how many of the newest published releases that endpoint
     | returns.
     |
+    | `minimum_build` is the lowest build of each platform the app still
+    | supports, a whole number from 1 to 2147483647. The endpoint reports it
+    | as `meta.minimum_build`; the app compares its own build with it to show
+    | a required-update screen. Null means no minimum for that platform. The
+    | value is read on every request, so a change needs no cache flush.
+    |
     */
 
     'releases' => [
         'limit' => 50,
+        'minimum_build' => [
+            'ios' => env('MAGIC_STARTER_RELEASES_MINIMUM_IOS_BUILD'),
+            'android' => env('MAGIC_STARTER_RELEASES_MINIMUM_ANDROID_BUILD'),
+        ],
     ],
 
     /*

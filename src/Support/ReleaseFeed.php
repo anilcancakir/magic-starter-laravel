@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Http\Resources\AppReleaseResource;
 use AnilcanCakir\MagicStarter\Models\AppRelease;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 
 /**
  * The cached body of the public releases endpoint.
@@ -34,7 +35,10 @@ final class ReleaseFeed
      *
      * @return array{
      *     data: list<array<string, mixed>>,
-     *     meta: array{latest_build: array{ios: int|null, android: int|null}},
+     *     meta: array{
+     *         latest_build: array{ios: int|null, android: int|null},
+     *         minimum_build: array{ios: int|null, android: int|null},
+     *     },
      * }
      */
     public static function payload(): array
@@ -43,12 +47,18 @@ final class ReleaseFeed
         //    leaves this body under the version it replaced.
         $key = self::CACHE_KEY . ':' . self::version();
 
-        return Cache::remember($key, self::TTL_SECONDS, static fn (): array => [
+        $body = Cache::remember($key, self::TTL_SECONDS, static fn (): array => [
             'data' => self::releases(),
             'meta' => [
                 'latest_build' => self::latestBuilds(),
             ],
         ]);
+
+        // 2. The minimum is config, not table state: read it outside the cached body so
+        //    a change applies on the next request instead of after the TTL.
+        $body['meta']['minimum_build'] = self::minimumBuilds();
+
+        return $body;
     }
 
     /**
@@ -109,5 +119,45 @@ final class ReleaseFeed
             'ios' => $builds?->ios === null ? null : (int) $builds->ios,
             'android' => $builds?->android === null ? null : (int) $builds->android,
         ];
+    }
+
+    /**
+     * The configured minimum supported build of each platform, null for a platform with none.
+     *
+     * The server never compares it with a client build. The env value is operator input and
+     * arrives as a string, so a string of digits is accepted; the bounds are the ones a
+     * release build is stored under.
+     *
+     * @return array{ios: int|null, android: int|null}
+     *
+     * @throws InvalidArgumentException when a configured value is not a build number
+     */
+    private static function minimumBuilds(): array
+    {
+        $minimums = [];
+
+        foreach (['ios', 'android'] as $platform) {
+            $value = config("magic-starter.releases.minimum_build.{$platform}");
+
+            if ($value === null || $value === '') {
+                $minimums[$platform] = null;
+
+                continue;
+            }
+
+            $build = is_int($value) || (is_string($value) && ctype_digit($value)) ? (int) $value : 0;
+
+            if ($build < 1 || $build > 2147483647) {
+                throw new InvalidArgumentException(sprintf(
+                    'magic-starter.releases.minimum_build.%s must be a build number from 1 to 2147483647, got %s.',
+                    $platform,
+                    var_export($value, true),
+                ));
+            }
+
+            $minimums[$platform] = $build;
+        }
+
+        return $minimums;
     }
 }
