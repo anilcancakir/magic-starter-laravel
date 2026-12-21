@@ -11,6 +11,7 @@ use Illuminate\Auth\Events\Verified;
 use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
 use Illuminate\Contracts\Auth\MustVerifyEmail as MustVerifyEmailContract;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -104,6 +105,27 @@ final class MustVerifyEmailTest extends TestCase
             Verified::class,
             static fn (Verified $event): bool => $event->user === $user,
         );
+    }
+
+    /**
+     * Laravel 13 added `markEmailAsUnverified()` to the contract. A model that
+     * extends `Foundation\Auth\User` inherits it from Illuminate's own trait, but
+     * one that extends `Model` and takes only this trait gets it from nowhere,
+     * and PHP refuses to load the class on Laravel 13.
+     */
+    public function test_mark_email_as_unverified_clears_timestamp_on_a_plain_model(): void
+    {
+        $user = MustVerifyEmailPlainModelTestUser::query()->create([
+            'email' => 'test@example.com',
+            'email_verified_at' => now(),
+        ]);
+
+        $this->assertTrue($user->markEmailAsUnverified());
+
+        $user->refresh();
+
+        $this->assertNull($user->email_verified_at);
+        $this->assertFalse($user->hasVerifiedEmail());
     }
 
     public function test_get_email_for_verification_returns_email(): void
@@ -217,6 +239,33 @@ final class MustVerifyEmailTestUser extends Authenticatable implements Authentic
     {
         return [
             'is_guest' => 'boolean',
+            'email_verified_at' => 'datetime',
+        ];
+    }
+}
+
+/**
+ * Takes the verification methods from this package's trait alone: unlike
+ * `Foundation\Auth\User`, `Model` brings no Illuminate `MustVerifyEmail` trait.
+ *
+ * @property \Illuminate\Support\Carbon|null $email_verified_at
+ */
+final class MustVerifyEmailPlainModelTestUser extends Model implements MustVerifyEmailContract
+{
+    use HasUuids;
+    use MustVerifyEmail;
+    use Notifiable;
+
+    protected $table = 'users';
+
+    protected $guarded = [];
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
             'email_verified_at' => 'datetime',
         ];
     }

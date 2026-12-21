@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A user model extending `Model` with the `MustVerifyEmail` trait loads on Laravel 13.** Laravel 13 added `markEmailAsUnverified()` to the `MustVerifyEmail` contract. The trait now provides it, clearing `email_verified_at` with a plain `save()` as Illuminate's own trait does. Before this, a model implementing the contract on top of `Model` with only this trait failed with a fatal "contains 1 abstract method" error. The published User stub extends `Foundation\Auth\User`, which already inherits the method, so it was not affected. CI found this on the Testbench 11 upgrade (#208), and the test matrix now includes Laravel 13 on PHP 8.3 and 8.4. (`src/Traits/MustVerifyEmail.php`, `.github/workflows/ci.yml`)
+
 ## [1.1.3] - 2026-12-18
 
 ### Added

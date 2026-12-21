@@ -830,10 +830,14 @@ class SocialFlowTest extends TestCase
     {
         $harness = $this->harness;
 
+        // Resolved here, not inside the closure: Laravel 13's `Manager::extend()` binds the closure to the
+        // manager, so `$this` in it is the SocialiteManager rather than this test.
+        $microsoftHandler = $this->microsoftHandler();
+
         Socialite::extend('github', fn ($app) => $harness->githubProvider($app['request'], ''));
 
-        Socialite::extend('microsoft', function ($app) use ($harness): MicrosoftProvider {
-            $provider = new class($app['request'], FakeOAuthServer::CLIENT_ID, FakeOAuthServer::CLIENT_SECRET, '', ['handler' => $this->microsoftHandler()], $harness) extends MicrosoftProvider
+        Socialite::extend('microsoft', function ($app) use ($harness, $microsoftHandler): MicrosoftProvider {
+            $provider = new class($app['request'], FakeOAuthServer::CLIENT_ID, FakeOAuthServer::CLIENT_SECRET, '', ['handler' => $microsoftHandler], $harness) extends MicrosoftProvider
             {
                 public function __construct($request, $clientId, $clientSecret, $redirectUrl, $guzzle, private FakeOAuthServer $harness)
                 {

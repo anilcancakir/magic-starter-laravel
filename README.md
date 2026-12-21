@@ -30,7 +30,7 @@
 | Install | `composer require anilcancakir/magic-starter-laravel`, then `php artisan magic-starter:install` |
 | Namespace | `AnilcanCakir\MagicStarter\` |
 | Entry points | `MagicStarterServiceProvider` (auto-discovered), `Features` (toggle keys and checks), `MagicStarter` (model resolution: `userModel()`, `teamModel()`, `billableModel()`), the action contracts under `Contracts\`, `magic-starter:install`; with Filament installed, `magic-starter:filament:install` and `MagicStarterPlugin` |
-| Requires | PHP `^8.2` with `ext-gd` and `ext-exif`; Laravel 12.32 or later, or 13 (`illuminate/*` `^12.32\|^13.0`). CI runs Laravel 12 on PHP 8.2, 8.3 and 8.4 |
+| Requires | PHP `^8.2` with `ext-gd` and `ext-exif`; Laravel 12.32 or later, or 13 (`illuminate/*` `^12.32\|^13.0`). CI runs Laravel 12 on PHP 8.2, 8.3 and 8.4, and Laravel 13 on PHP 8.3 and 8.4 |
 | Dependencies | `laravel/sanctum`, `laravel/socialite` with the Apple and Microsoft providers, `laravel/cashier`, `stripe/stripe-php`, `onesignal/onesignal-php-api`, `pragmarx/google2fa`, `bacon/bacon-qr-code`, `firebase/php-jwt`, `sebastian/diff`. Optional: Filament, Horizon, Pulse, Telescope, `geoip2/geoip2` |
 | Client | [`magic_starter`](https://pub.dev/packages/magic_starter), the Flutter screens that call these routes |
 | License | MIT |
