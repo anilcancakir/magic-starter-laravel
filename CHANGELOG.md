@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **The public release feed can report a minimum supported build per platform.** Set `releases.minimum_build.ios` and `releases.minimum_build.android` (env `MAGIC_STARTER_RELEASES_MINIMUM_IOS_BUILD` and `MAGIC_STARTER_RELEASES_MINIMUM_ANDROID_BUILD`) and `GET /releases` returns them as `meta.minimum_build`, next to the unchanged `meta.latest_build`, so the app can compare its own build and show a required-update screen. A platform without a minimum is `null`, and so is every platform by default. The value is read outside the cached response body, so a change does not wait for that cache (a cached config still has to be rebuilt, and an Octane worker reloaded). A value that is not a whole number from 1 to 2147483647 makes the endpoint throw an `InvalidArgumentException` naming the config key; a digit string is range-checked before any cast, so on 32-bit PHP it cannot saturate into the range. A host that published `config/magic-starter.php` before this release copies the `minimum_build` block into its `releases` array: Laravel merges a published config one level deep, so the env values alone never reach it. (`config/magic-starter.php`, `src/Support/ReleaseFeed.php`, `doc/basics/releases.md`)
+
 ### Fixed
 
 - **A user model extending `Model` with the `MustVerifyEmail` trait loads on Laravel 13.** Laravel 13 added `markEmailAsUnverified()` to the `MustVerifyEmail` contract. The trait now provides it, clearing `email_verified_at` with a plain `save()` as Illuminate's own trait does. Before this, a model implementing the contract on top of `Model` with only this trait failed with a fatal "contains 1 abstract method" error. The published User stub extends `Foundation\Auth\User`, which already inherits the method, so it was not affected. CI found this on the Testbench 11 upgrade (#208), and the test matrix now includes Laravel 13 on PHP 8.3 and 8.4. (`src/Traits/MustVerifyEmail.php`, `.github/workflows/ci.yml`)

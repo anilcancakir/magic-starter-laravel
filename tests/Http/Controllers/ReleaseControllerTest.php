@@ -13,6 +13,8 @@ use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * The public release feed: any client reads the published releases, no draft
@@ -84,6 +86,7 @@ class ReleaseControllerTest extends TestCase
                 ],
                 'meta' => [
                     'latest_build' => ['ios' => 15, 'android' => 15],
+                    'minimum_build' => ['ios' => null, 'android' => null],
                 ],
             ]);
     }
@@ -210,8 +213,112 @@ class ReleaseControllerTest extends TestCase
                 'data' => [],
                 'meta' => [
                     'latest_build' => ['ios' => null, 'android' => null],
+                    'minimum_build' => ['ios' => null, 'android' => null],
                 ],
             ]);
+    }
+
+    public function test_minimum_build_is_null_on_both_platforms_by_default_and_latest_build_is_unchanged(): void
+    {
+        $this->makeRelease('1.0.0', publishedAt: now()->subDay(), iosBuild: 10, androidBuild: 11);
+
+        $this->getJson('/api/v1/releases')
+            ->assertOk()
+            ->assertJsonPath('meta.latest_build', ['ios' => 10, 'android' => 11])
+            ->assertJsonPath('meta.minimum_build', ['ios' => null, 'android' => null]);
+    }
+
+    public function test_minimum_build_is_reported_verbatim_below_equal_to_and_above_the_latest_build(): void
+    {
+        $this->makeRelease('1.0.0', publishedAt: now()->subDay(), iosBuild: 20, androidBuild: 20);
+
+        foreach ([19, 20, 21] as $minimum) {
+            config([
+                'magic-starter.releases.minimum_build.ios' => $minimum,
+                'magic-starter.releases.minimum_build.android' => $minimum,
+            ]);
+
+            $this->getJson('/api/v1/releases')
+                ->assertOk()
+                ->assertJsonPath('meta.latest_build', ['ios' => 20, 'android' => 20])
+                ->assertJsonPath('meta.minimum_build', ['ios' => $minimum, 'android' => $minimum]);
+        }
+    }
+
+    public function test_minimum_build_reads_a_string_env_value_as_an_integer(): void
+    {
+        config(['magic-starter.releases.minimum_build.ios' => '230']);
+
+        $minimum = $this->getJson('/api/v1/releases')
+            ->assertOk()
+            ->json('meta.minimum_build');
+
+        $this->assertSame(230, $minimum['ios']);
+    }
+
+    public function test_minimum_build_may_be_set_for_one_platform_only(): void
+    {
+        config(['magic-starter.releases.minimum_build.android' => 42]);
+
+        $this->getJson('/api/v1/releases')
+            ->assertOk()
+            ->assertJsonPath('meta.minimum_build', ['ios' => null, 'android' => 42]);
+
+        config([
+            'magic-starter.releases.minimum_build.ios' => '',
+            'magic-starter.releases.minimum_build.android' => null,
+        ]);
+
+        $this->getJson('/api/v1/releases')
+            ->assertOk()
+            ->assertJsonPath('meta.minimum_build', ['ios' => null, 'android' => null]);
+    }
+
+    public function test_a_minimum_build_change_is_visible_while_the_body_is_cached(): void
+    {
+        $this->makeRelease('1.0.0', publishedAt: now()->subDay(), iosBuild: 10);
+
+        $this->getJson('/api/v1/releases')
+            ->assertOk()
+            ->assertJsonPath('meta.minimum_build.ios', null);
+
+        config(['magic-starter.releases.minimum_build.ios' => 8]);
+
+        $this->getJson('/api/v1/releases')
+            ->assertOk()
+            ->assertJsonPath('meta.minimum_build.ios', 8)
+            ->assertJsonPath('meta.latest_build.ios', 10);
+    }
+
+    /**
+     * @return array<string, array{mixed}>
+     */
+    public static function invalidMinimumBuilds(): array
+    {
+        return [
+            'zero' => [0],
+            'negative' => [-1],
+            'text' => ['abc'],
+            'float' => [1.5],
+            'above the column bound' => [2147483648],
+            // An env value arrives as a string; on 32-bit PHP an (int) cast
+            // saturates it to 2147483647, which the bound would accept.
+            'digit string above the column bound' => ['2147483648'],
+            'digit string past PHP_INT_MAX' => ['99999999999999999999'],
+            'zero as a string' => ['0'],
+        ];
+    }
+
+    #[DataProvider('invalidMinimumBuilds')]
+    public function test_an_invalid_minimum_build_is_rejected_naming_the_config_key(mixed $value): void
+    {
+        config(['magic-starter.releases.minimum_build.ios' => $value]);
+
+        $this->withoutExceptionHandling();
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('magic-starter.releases.minimum_build.ios');
+
+        $this->getJson('/api/v1/releases');
     }
 
     public function test_second_request_is_served_from_cache_until_a_release_is_saved(): void
