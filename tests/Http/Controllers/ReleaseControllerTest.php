@@ -301,6 +301,11 @@ class ReleaseControllerTest extends TestCase
             'text' => ['abc'],
             'float' => [1.5],
             'above the column bound' => [2147483648],
+            // An env value arrives as a string; on 32-bit PHP an (int) cast
+            // saturates it to 2147483647, which the bound would accept.
+            'digit string above the column bound' => ['2147483648'],
+            'digit string past PHP_INT_MAX' => ['99999999999999999999'],
+            'zero as a string' => ['0'],
         ];
     }
 

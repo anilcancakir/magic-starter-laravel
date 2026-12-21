@@ -162,6 +162,9 @@ The route is throttled to 60 requests per minute per IP (the `magic-starter-rele
 | `releases.minimum_build.ios` | `null` (`MAGIC_STARTER_RELEASES_MINIMUM_IOS_BUILD`) | The lowest iOS build still supported, reported as `meta.minimum_build.ios`. A whole number from 1 to 2147483647; anything else makes the endpoint throw. |
 | `releases.minimum_build.android` | `null` (`MAGIC_STARTER_RELEASES_MINIMUM_ANDROID_BUILD`) | The same for Android, reported as `meta.minimum_build.android`. |
 
+> [!WARNING]
+> Laravel merges a published config with the package default one level deep, so a `config/magic-starter.php` published before `minimum_build` existed keeps its own `releases` array, and the two env values never reach it. Copy the `minimum_build` block above into that array; until then both minimums stay `null`.
+
 ---
 
 <a name="overriding-the-actions"></a>

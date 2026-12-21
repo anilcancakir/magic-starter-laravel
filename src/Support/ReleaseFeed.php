@@ -145,9 +145,21 @@ final class ReleaseFeed
                 continue;
             }
 
-            $build = is_int($value) || (is_string($value) && ctype_digit($value)) ? (int) $value : 0;
+            // filter_var checks the range on the digits themselves, so a string past the platform's
+            // integer size is rejected instead of saturating to PHP_INT_MAX before the bound check.
+            $build = match (true) {
+                is_int($value) => $value,
+                is_string($value) && ctype_digit($value) => ltrim($value, '0'),
+                default => null,
+            };
+            $build = filter_var($build, FILTER_VALIDATE_INT, [
+                'options' => [
+                    'min_range' => 1,
+                    'max_range' => 2147483647,
+                ],
+            ]);
 
-            if ($build < 1 || $build > 2147483647) {
+            if ($build === false) {
                 throw new InvalidArgumentException(sprintf(
                     'magic-starter.releases.minimum_build.%s must be a build number from 1 to 2147483647, got %s.',
                     $platform,
