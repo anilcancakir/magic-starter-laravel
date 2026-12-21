@@ -138,7 +138,7 @@ The route is throttled to 60 requests per minute per IP (the `magic-starter-rele
 - `type` is one of `new`, `improved` or `fixed`.
 - `text` carries every key of `magic-starter.supported_locales`. A locale the staff left empty shows the `defaults.locale` text, so a client can read its own locale without a fallback of its own.
 - `meta.latest_build.ios` and `meta.latest_build.android` hold the highest build number across all published releases, not only the ones in `data`. Each is `null` when no published release carries a build for that platform.
-- `meta.minimum_build.ios` and `meta.minimum_build.android` hold the lowest build of that platform the app still supports, from `releases.minimum_build`. Each is `null` when no minimum is configured for that platform. The server only reports it: the app compares its own build with it, for instance to show a required-update screen. It is read outside the cached response body, so a change does not wait for that cache; with `php artisan config:cache` in production, rebuild the config cache after changing the env value.
+- `meta.minimum_build.ios` and `meta.minimum_build.android` hold the lowest build of that platform the app still supports, from `releases.minimum_build`. Each is `null` when no minimum is configured for that platform. The server only reports it: the app compares its own build with it, for instance to show a required-update screen. It is read outside the cached response body, so a change does not wait for that cache; with `php artisan config:cache` in production, rebuild the config cache after changing the env value, and reload long-lived workers (`php artisan octane:reload` under Octane) so they boot with the new value.
 
 ---
 
