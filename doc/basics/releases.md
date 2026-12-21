@@ -19,7 +19,7 @@ Release notes that staff write per app version in the admin panel and that any c
 |:-----|:------|
 | Feature | `Features::releases()`, then `php artisan magic-starter:install --features=releases` and `php artisan migrate`. |
 | Endpoint | `GET {prefix}/releases`, no authentication, 60 requests a minute per IP. |
-| Answer | Published releases newest first, at most `releases.limit` (50 by default), `meta.latest_build` and an optional `meta.minimum_build`, each for `ios` and `android`. |
+| Answer | Published releases newest first, at most `releases.limit` (50 by default), `meta.latest_build` and `meta.minimum_build`, each with an `ios` and an `android` value that may be `null`. |
 | Staff | A Releases resource in the admin panel, under the key `releases`. |
 | Override | `CreatesAppReleases`, `UpdatesAppReleases` and `DeletesAppReleases`. |
 
