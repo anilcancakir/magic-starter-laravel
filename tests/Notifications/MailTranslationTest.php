@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Notifications\TeamInvitationNotification;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Lang;
 
@@ -21,6 +22,15 @@ use Illuminate\Support\Facades\Lang;
 final class MailTranslationTest extends TestCase
 {
     /**
+     * The reset subject's Turkish text, keyed by the English key each framework major sends:
+     * Laravel 13 renamed `Reset Password Notification` to `Reset your password`.
+     */
+    private const RESET_SUBJECTS = [
+        'Reset Password Notification' => 'Şifre Sıfırlama Bildirimi',
+        'Reset your password' => 'Şifrenizi sıfırlayın',
+    ];
+
+    /**
      * An app's `lang` directory, written per test: `lang/tr.json` overrides the reset
      * subject and `lang/vendor/magic-starter/tr/mail.php` overrides ONE invitation key.
      */
@@ -35,7 +45,7 @@ final class MailTranslationTest extends TestCase
         File::ensureDirectoryExists($this->appLang . '/vendor/magic-starter/tr');
         File::put(
             $this->appLang . '/tr.json',
-            json_encode(['Reset Password Notification' => 'Uygulamanin Sifre Konusu'], JSON_THROW_ON_ERROR),
+            json_encode([$this->resetSubjectKey() => 'Uygulamanin Sifre Konusu'], JSON_THROW_ON_ERROR),
         );
         File::put(
             $this->appLang . '/vendor/magic-starter/tr/mail.php',
@@ -57,7 +67,7 @@ final class MailTranslationTest extends TestCase
 
         $mail = (new ResetPassword('tok-123'))->toMail(new MailTranslationTestUser(['email' => 'ada@example.test']));
 
-        $this->assertSame('Şifre Sıfırlama Bildirimi', $mail->subject);
+        $this->assertSame(self::RESET_SUBJECTS[$this->resetSubjectKey()], $mail->subject);
         $this->assertSame('Şifreyi Sıfırla', $mail->actionText);
         $this->assertSame([
             'Hesabınız için bir şifre sıfırlama isteği aldığımız için bu e-postayı alıyorsunuz.',
@@ -74,7 +84,7 @@ final class MailTranslationTest extends TestCase
 
         $mail = (new ResetPassword('tok-123'))->toMail(new MailTranslationTestUser(['email' => 'ada@example.test']));
 
-        $this->assertSame('Reset Password Notification', $mail->subject);
+        $this->assertSame($this->resetSubjectKey(), $mail->subject);
         $this->assertSame('Reset Password', $mail->actionText);
     }
 
@@ -148,6 +158,16 @@ final class MailTranslationTest extends TestCase
 
         $this->assertSame('Uygulamanin Davet Konusu', $mail->subject);
         $this->assertSame('Daveti kabul edin', $mail->actionText);
+    }
+
+    /**
+     * The English subject key the installed framework sends with its reset mail.
+     */
+    private function resetSubjectKey(): string
+    {
+        return version_compare(Application::VERSION, '13.0.0', '>=')
+            ? 'Reset your password'
+            : 'Reset Password Notification';
     }
 }
 
