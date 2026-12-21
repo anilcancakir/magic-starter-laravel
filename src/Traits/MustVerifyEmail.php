@@ -41,6 +41,20 @@ trait MustVerifyEmail
     }
 
     /**
+     * Clear the user's verified timestamp.
+     *
+     * Laravel 13 made this a contract method. A model extending
+     * `Foundation\Auth\User` also inherits it from Illuminate's trait, but one
+     * extending `Model` gets it only here, or the class fails to load.
+     */
+    public function markEmailAsUnverified(): bool
+    {
+        return $this->forceFill([
+            'email_verified_at' => null,
+        ])->save();
+    }
+
+    /**
      * Whether this instance has already queued a verification notification.
      *
      * Deliberately an INSTANCE property and never a static keyed by id. The
