@@ -56,9 +56,9 @@
 
 - `POST auth/otp/send` and `auth/otp/verify` take exactly one of `phone` (`phone-otp`) and `email` (`email-otp`); with `phone-otp` alone an `email` beside the phone is ignored.
 - `SendsOtpCodes` is bound to `LogOtpProvider`, which writes the code with `Log::info()` and does nothing else; bind your own for SMS. It never gets an email: `SendsEmailOtpCodes` does, and its default queues a translated mail with an encrypted payload.
-- `VerifiesOtpCodes` serves both, with the phone or the lower-cased email as its first argument. `CacheOtpVerifier` passes a code once and refuses it after `otp.max_guesses` wrong guesses; a replacement bounds the guesses itself. `CacheOtpVerifier::key()` names the cache entry and `TTL_SECONDS` its life.
-- `ResolvesOtpUsers` decides the account. `otp.registration` (default off) creates a passwordless one for an unknown recipient as a social sign-up does; off, the answer is 404. An account whose email was never verified is claimed as `ResolveSocialUser` claims it; 409 `email_unconfirmed` when it holds a confirmed provider link or belongs to a guest.
-- The `magic-starter-otp` limiter also limits sends per recipient across addresses: `otp.max_sends` per `otp.send_window_minutes`, `otp.resend_seconds` apart.
+- `VerifiesOtpCodes` serves both, with the phone or the lower-cased email as its first argument. `CacheOtpVerifier` passes a code once and refuses it after twice `otp.max_guesses` wrong guesses (the routes give one IP `otp.max_guesses`); a replacement bounds the guesses itself. `CacheOtpVerifier::key()` names the cache entry and `TTL_SECONDS` its life.
+- `ResolvesOtpUsers` decides the account. `otp.registration` (default off) creates a passwordless one for an unknown recipient as a social sign-up does; off, the answer is 404. An account whose email was never verified is claimed as `ResolveSocialUser` claims it; 409 `email_unconfirmed` when it holds a confirmed provider link, belongs to a guest, stores another address than the code went to (an accent-blind MySQL collation), or is an unverified account of a model without `MustVerifyEmail`. A replacement compares the stored address itself, and refuses with `new OtpSignInRefused('code', 'message')`.
+- The `magic-starter-otp` limiter also limits sends per recipient across addresses: `otp.max_sends` per `otp.send_window_minutes`, `otp.resend_seconds` apart; one IP gets half of them, rounded up, and `otp.max_sends_per_ip` over all recipients.
 
 ### The auth response (`AuthenticatesUsers`)
 

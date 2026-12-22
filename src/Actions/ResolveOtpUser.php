@@ -20,6 +20,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 /**
  * Default action deciding which user a verified one-time code signs in as.
@@ -60,20 +61,39 @@ class ResolveOtpUser implements ResolvesOtpUsers
 
             // Another sign-up may take the address between the read and the
             // insert; the code proves the recipient all the same, so the
-            // winner's account answers.
+            // winner's account answers. With no winner to be found the index
+            // holds a row the query hides, such as a soft-deleted account.
             try {
                 return $this->create($field, $recipient, $name, $request);
             } catch (UniqueConstraintViolationException $lost) {
-                $holder = $this->holder($field, $recipient) ?? throw $lost;
+                $holder = $this->holder($field, $recipient) ?? throw new OtpSignInRefused(previous: $lost);
             }
         }
 
         return $field === 'email' ? $this->proven($holder) : $holder;
     }
 
+    /**
+     * The account on the recipient, or null.
+     *
+     * The database decides what it calls equal, and MySQL's default collation
+     * calls `gmàil.com` equal to `gmail.com`. The code proved only the address it
+     * was mailed to, so a row with another one is refused.
+     *
+     * @throws OtpSignInRefused
+     */
     private function holder(string $field, string $recipient): ?Model
     {
-        return MagicStarter::userModel()::query()->where($field, $recipient)->first();
+        $holder = MagicStarter::userModel()::query()->where($field, $recipient)->first();
+
+        if ($holder !== null
+            && $field === 'email'
+            && Str::lower((string) $holder->getAttribute('email')) !== $recipient
+        ) {
+            throw new OtpSignInRefused;
+        }
+
+        return $holder;
     }
 
     /**
@@ -116,6 +136,15 @@ class ResolveOtpUser implements ResolvesOtpUsers
         // A guest may type any address, and its device id keeps opening the
         // row; the package's trait calls a guest verified, so this comes first.
         if ((bool) $holder->getAttribute('is_guest')) {
+            throw new OtpSignInRefused;
+        }
+
+        // A model without the contract cannot be claimed, so an address nobody
+        // proved may still belong to whoever typed it in.
+        if (! $holder instanceof MustVerifyEmail
+            && $holder->getAttribute('email_verified_at') === null
+            && ! $this->guardedBySecondFactor($holder)
+        ) {
             throw new OtpSignInRefused;
         }
 

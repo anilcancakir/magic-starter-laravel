@@ -52,7 +52,10 @@ class UpdateProfileRequest extends FormRequest
                 'string',
                 'max:20',
                 new E164Phone,
-                ...Features::phoneSignsIn() ? [Rule::unique($userTable, 'phone')->ignore($user?->id)] : [],
+                // Only a new number: accounts that already share one can save the rest.
+                ...Features::phoneSignsIn() && $this->input('phone') !== $user?->getAttribute('phone')
+                    ? [Rule::unique($userTable, 'phone')]
+                    : [],
             ],
             'timezone' => [
                 'nullable',

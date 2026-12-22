@@ -77,7 +77,9 @@ class UpdateUserProfile implements UpdatesUserProfiles
                 'string',
                 'max:20',
                 new E164Phone,
-                ...Features::phoneSignsIn() ? [Rule::unique($userTable, 'phone')->ignore($user->getAuthIdentifier())] : [],
+                ...Features::phoneSignsIn() && ($input['phone'] ?? null) !== $user->getAttribute('phone')
+                    ? [Rule::unique($userTable, 'phone')]
+                    : [],
             ];
             $rules['locale'] = [
                 'nullable',
@@ -118,16 +120,22 @@ class UpdateUserProfile implements UpdatesUserProfiles
         // 3a. Update the user with validated attributes.
         $user->update($validated);
 
-        // 3b. When email changes and verification is required, reset verification status.
-        //     This re-queues the user for verification without breaking unrelated updates.
-        if (Features::hasEmailVerificationFeatures()
-            && isset($validated['email'])
-            && $validated['email'] !== $originalEmail
-            && $user instanceof MustVerifyEmail
+        // 3b. A new address is not proven yet. With `email-otp` this holds without
+        //     `email-verification` too: an emailed code signs in to a verified
+        //     account as it is, so one left verified would let its registrant wait
+        //     in it for the owner of the address.
+        $emailChanged = isset($validated['email']) && $validated['email'] !== $originalEmail;
+
+        if ($emailChanged
+            && (Features::hasEmailOtpFeatures()
+                || (Features::hasEmailVerificationFeatures() && $user instanceof MustVerifyEmail))
         ) {
             // forceFill: the stub user does not mass-assign this column, and a
             // dropped reset would leave a new address marked verified.
             $user->forceFill(['email_verified_at' => null])->save();
+        }
+
+        if ($emailChanged && Features::hasEmailVerificationFeatures() && $user instanceof MustVerifyEmail) {
             $user->sendEmailVerificationNotification();
         }
 

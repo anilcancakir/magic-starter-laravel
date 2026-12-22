@@ -143,6 +143,32 @@ final class ProfileControllerTest extends TestCase
         $this->assertSame('+15552000000', $user->fresh()->phone);
     }
 
+    /**
+     * Two accounts may share a number from before the rule, and a client sends
+     * the stored phone along with the field that changed.
+     */
+    public function test_update_profile_saves_the_rest_for_accounts_that_already_share_a_phone(): void
+    {
+        \call_user_func('config', [
+            'magic-starter.features' => [
+                Features::extendedProfile(),
+                Features::phoneOtp(),
+            ],
+        ]);
+        $attributes = [
+            'name' => 'Old Name',
+            'phone' => '+15551000000',
+        ];
+        ProfileControllerTestUser::query()->create([...$attributes, 'email' => 'holder@example.com']);
+        $user = ProfileControllerTestUser::query()->create([...$attributes, 'email' => 'other@example.com']);
+
+        $this->actingAs($user)
+            ->putJson('/user/profile', ['name' => 'New Name', 'phone' => '+15551000000'])
+            ->assertOk();
+
+        $this->assertSame('New Name', $user->fresh()->name);
+    }
+
     public function test_update_profile_keeps_a_shared_contact_phone_where_no_phone_signs_in(): void
     {
         \call_user_func('config', [

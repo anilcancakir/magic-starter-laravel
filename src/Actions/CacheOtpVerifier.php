@@ -10,10 +10,12 @@ use SensitiveParameter;
 /**
  * OTP verifier implementation using the system cache.
  *
- * A code passes once and is dead after `otp.max_guesses` wrong guesses. Both
- * rules rest on one atomic cache write each, never on a read followed by a
- * write, so requests racing on one code cannot pass it twice or guess past the
- * limit.
+ * A code passes once and is dead after twice `otp.max_guesses` wrong guesses.
+ * The routes give one address `otp.max_guesses` of them, so nobody burns the
+ * code of somebody else alone. Both rules rest on one cache write each, never
+ * on a read followed by a write, so requests racing on one code cannot pass it
+ * twice or guess past the limit where the store increments and adds atomically
+ * (Redis, Memcached, database); the file store does not.
  */
 class CacheOtpVerifier implements VerifiesOtpCodes
 {
@@ -55,7 +57,7 @@ class CacheOtpVerifier implements VerifiesOtpCodes
         $attempt = hash('sha256', $recipient . '|' . $storedCode);
         $guesses = RateLimiter::hit('otp_guesses_' . $attempt, self::TTL_SECONDS);
 
-        if ($guesses > (int) config('magic-starter.otp.max_guesses', 5)) {
+        if ($guesses > 2 * (int) config('magic-starter.otp.max_guesses', 5)) {
             return false;
         }
 

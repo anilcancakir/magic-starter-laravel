@@ -61,7 +61,7 @@ Updates the authenticated user's profile information.
 |-------|------|-------|
 | `name` | string | Optional, but never empty when sent; min:2, max:255 |
 | `email` | string | Nullable, valid email, max:255, unique per user table |
-| `phone` | string | Nullable, max:20, E.164 format (requires `extended-profile` feature). With `phone-otp` or `auth.phone` on, 422 when another account holds it |
+| `phone` | string | Nullable, max:20, E.164 format (requires `extended-profile` feature). With `phone-otp` or `auth.phone` on, 422 when another account holds a number that is new to this one |
 | `timezone` | string | Nullable, valid IANA timezone (requires `extended-profile` or `timezones` feature) |
 | `locale` | string | Nullable, must be in `magic-starter.supported_locales` (requires `extended-profile` feature) |
 

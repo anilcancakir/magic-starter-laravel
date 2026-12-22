@@ -35,8 +35,8 @@ Every path sits under `{prefix}`, the `route_prefix` config value (`api/v1` by d
 | `POST {prefix}/auth/reset-password` | none | | 3 a minute per IP and email |
 | `POST {prefix}/auth/guest` | none | `guest-auth` | 10 a minute per IP and device ID |
 | `POST {prefix}/auth/guest/claim` | `auth:sanctum` | `guest-auth` | 10 a minute per IP |
-| `POST {prefix}/auth/otp/send` | none | `phone-otp` or `email-otp` | 2 a minute per IP and recipient; one per 30 seconds and 5 per 15 minutes per recipient |
-| `POST {prefix}/auth/otp/verify` | none | `phone-otp` or `email-otp` | 5 a minute per IP and recipient; 5 wrong guesses per code |
+| `POST {prefix}/auth/otp/send` | none | `phone-otp` or `email-otp` | 30 per 15 minutes per IP, 3 of them to one recipient; one per 30 seconds and 5 per 15 minutes per recipient |
+| `POST {prefix}/auth/otp/verify` | none | `phone-otp` or `email-otp` | 30 a minute per IP; 5 guesses in 5 minutes per IP and recipient; 10 wrong guesses per code |
 | `POST {prefix}/auth/two-factor-challenge` | none | `two-factor-authentication` | 5 a minute per IP and challenge token |
 | `PUT {prefix}/user/current-team` | `auth:sanctum` | `teams` | none |
 
@@ -591,7 +591,7 @@ Verifies the code and signs in the user who holds the phone number or the email 
 
 **Middleware:** `throttle:magic-starter-otp`
 
-**Rate Limit:** 5 requests per minute, keyed by IP + recipient.
+**Rate Limit:** 30 requests per minute per IP, and `otp.max_guesses` (5) in 5 minutes per IP + recipient.
 
 #### Request Body
 
@@ -615,7 +615,7 @@ Same shape as the [Login](#login) success response, also when the code created t
 
 #### Error Response (401)
 
-Returned for a wrong, expired, spent or dead code alike. After 5 wrong guesses only a new code helps.
+Returned for a wrong, expired, spent or dead code alike. After 10 wrong guesses only a new code helps; one IP gets a `429` after 5.
 
 ```json
 {
@@ -664,7 +664,7 @@ A guest session is not converted by the sign-in: post its token to [`auth/guest/
 
 An email code proves the mailbox, but the account on that address may have been registered by somebody else. When the user model implements `MustVerifyEmail` and the address was never verified, the sign-in claims the account the way a [social sign-in](social-login.md#claiming-an-unverified-account) does: the password is removed, the remember token rotated, the phone removed when `phone-otp` is on, every token, approved device code and provisional provider link deleted, and the address marked verified.
 
-An account with confirmed two-factor is not claimed and meets the challenge. The sign-in is refused with `409 email_unconfirmed` when a provider already proved another owner for the account, and when a guest account holds the address. A phone has no verified state, so a phone code signs in the account as it is.
+An account with confirmed two-factor is not claimed and meets the challenge. The sign-in is refused with `409 email_unconfirmed` when a provider already proved another owner for the account, when a guest account holds the address, and when the code went to a lookalike of the stored address, which a MySQL collation calls equal (`gmàil.com` and `gmail.com`). A user model that does not implement `MustVerifyEmail` cannot be claimed: its account signs in by an email code only while `email_verified_at` is set. With `email-otp` on, changing the address through `PUT user/profile` clears that column, with or without `email-verification`. A phone has no verified state, so a phone code signs in the account as it is.
 
 ---
 

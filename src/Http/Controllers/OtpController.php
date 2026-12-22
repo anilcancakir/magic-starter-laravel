@@ -77,7 +77,7 @@ class OtpController
         } catch (OtpSignInRefused $refusal) {
             return response()->json([
                 'message' => $refusal->getMessage(),
-                'code' => OtpSignInRefused::CODE,
+                'code' => $refusal->code(),
             ], 409);
         }
 

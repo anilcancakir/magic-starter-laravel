@@ -41,14 +41,18 @@ class CacheOtpVerifierTest extends TestCase
         $this->assertTrue($verifier->verify(self::PHONE, self::CODE));
     }
 
-    public function test_the_code_is_dead_after_the_configured_wrong_guesses(): void
+    /**
+     * The routes give one address the configured guesses; from all addresses
+     * together a code stands twice as many.
+     */
+    public function test_the_code_is_dead_after_twice_the_configured_wrong_guesses(): void
     {
         config(['magic-starter.otp.max_guesses' => 3]);
         Cache::put('otp_' . self::PHONE, self::CODE, 300);
 
         $verifier = new CacheOtpVerifier;
 
-        foreach (range(1, 3) as $ignored) {
+        foreach (range(1, 6) as $ignored) {
             $this->assertFalse($verifier->verify(self::PHONE, '654321'));
         }
 
@@ -62,8 +66,10 @@ class CacheOtpVerifierTest extends TestCase
 
         $verifier = new CacheOtpVerifier;
 
-        $this->assertFalse($verifier->verify(self::PHONE, '654321'));
-        $this->assertFalse($verifier->verify(self::PHONE, '654321'));
+        foreach (range(1, 5) as $ignored) {
+            $this->assertFalse($verifier->verify(self::PHONE, '654321'));
+        }
+
         $this->assertTrue($verifier->verify(self::PHONE, self::CODE));
     }
 

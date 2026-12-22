@@ -581,8 +581,10 @@ public function verify(string $recipient, string $code): bool;
 
 Returns `true` when `$code` is the valid, unexpired code for `$recipient`, a phone number or a
 lower-cased email address. The default reads the code from the Laravel cache (several servers need a
-shared store), passes it once, and refuses it after `otp.max_guesses` wrong guesses. A replacement,
-such as a third-party verification service, has to bound the guesses itself.
+shared store with atomic increments, such as Redis, Memcached or the database; the file store has
+none), passes it once, and refuses it after twice `otp.max_guesses` wrong guesses. The routes give one
+IP `otp.max_guesses` of them. A replacement, such as a third-party verification service, has to bound
+the guesses across IPs itself.
 
 > [!NOTE]
 > Phone numbers must always be passed in **E.164 format** (e.g. `+14155552671`). Use the

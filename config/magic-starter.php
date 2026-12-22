@@ -572,15 +572,18 @@ return [
     | account created from a phone.
     |
     | A recipient is sent at most `max_sends` codes per `send_window_minutes`,
-    | `resend_seconds` apart, whatever address the requests come from. A code is
-    | dead after `max_guesses` wrong guesses. All four are positive whole
-    | numbers.
+    | `resend_seconds` apart, whatever address the requests come from; one
+    | address gets half of them, rounded up. `max_sends_per_ip` caps what one
+    | address sends to all recipients together: raise it when many of your users
+    | share one. One address may guess `max_guesses` times per code, and twice
+    | that from all addresses kills the code. All are positive whole numbers.
     |
     */
 
     'otp' => [
         'registration' => (bool) env('MAGIC_STARTER_OTP_REGISTRATION', false),
         'max_sends' => 5,
+        'max_sends_per_ip' => 30,
         'send_window_minutes' => 15,
         'resend_seconds' => 30,
         'max_guesses' => 5,

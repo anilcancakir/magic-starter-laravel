@@ -152,9 +152,11 @@ The route prefix is read from `config('magic-starter.route_prefix')` (default: `
 | `magic-starter-auth-password-reset` | 3 / minute | `ip\|email` |
 | `magic-starter-2fa-challenge` | 5 / minute | `ip\|two_factor_token` |
 | `magic-starter-guest-auth` | 10 / minute | `ip\|device_id` |
-| `magic-starter-otp` (send) | 2 / minute | `ip\|send\|recipient` |
+| `magic-starter-otp` (send) | `otp.max_sends_per_ip` / `otp.send_window_minutes` | `ip` |
+| `magic-starter-otp` (send) | half of `otp.max_sends`, rounded up / `otp.send_window_minutes` | `ip\|send\|recipient` |
 | `magic-starter-otp` (send) | 1 / `otp.resend_seconds` and `otp.max_sends` / `otp.send_window_minutes` | `recipient` |
-| `magic-starter-otp` (verify) | 5 / minute | `ip\|verify\|recipient` |
+| `magic-starter-otp` (verify) | 30 / minute | `ip` |
+| `magic-starter-otp` (verify) | `otp.max_guesses` / 5 minutes | `ip\|verify\|recipient` |
 | `magic-starter-settings` | 30 / minute | `ip` |
 | `magic-starter-email-verification` | 1 / minute | `user.id` or `ip` |
 | `magic-starter-auth-handoff` | 10 / minute | `user.id\|ip` |

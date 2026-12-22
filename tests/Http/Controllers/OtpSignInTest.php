@@ -2,12 +2,17 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Actions\Exceptions\OtpSignInRefused;
+use AnilcanCakir\MagicStarter\Actions\SendEmailOtpCode;
+use AnilcanCakir\MagicStarter\Contracts\ResolvesOtpUsers;
 use AnilcanCakir\MagicStarter\Contracts\SendsEmailOtpCodes;
 use AnilcanCakir\MagicStarter\Contracts\SendsOtpCodes;
+use AnilcanCakir\MagicStarter\Contracts\UpdatesUserProfiles;
 use AnilcanCakir\MagicStarter\Contracts\VerifiesOtpCodes;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\SocialAccount;
+use AnilcanCakir\MagicStarter\Notifications\EmailOtpNotification;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasGuestSupport;
 use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
@@ -16,6 +21,7 @@ use AnilcanCakir\MagicStarter\Traits\TwoFactorAuthenticatable;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Schema\Blueprint;
@@ -24,6 +30,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\HasApiTokens;
@@ -498,7 +505,209 @@ final class OtpSignInTest extends TestCase
         $this->assertNull($user->fresh()->email_verified_at);
     }
 
+    /**
+     * MySQL's default collation holds `à` equal to `a`, so the lookup can return
+     * an account whose mailbox the code never reached. SQLite compares as the
+     * column says, which stands in for it here.
+     */
+    #[DataProvider('registrationSettings')]
+    public function test_a_code_for_a_lookalike_address_does_not_open_the_account_it_resembles(bool $registration): void
+    {
+        config(['magic-starter.otp.registration' => $registration]);
+        DB::connection()->getPdo()->sqliteCreateCollation(
+            'accent_blind',
+            fn (string $a, string $b): int => strcmp(str_replace('à', 'a', $a), str_replace('à', 'a', $b)),
+        );
+        Schema::table('users', function (Blueprint $table): void {
+            $table->string('email')->nullable()->collation('accent_blind')->change();
+        });
+        $this->makeUser([
+            'email' => 'victim@gmail.com',
+            'email_verified_at' => now(),
+        ]);
+        $this->requestCode(['email' => 'victim@gmàil.com'])->assertOk();
+
+        $this->submitCode([
+            'email' => 'victim@gmàil.com',
+            'code' => $this->outbox->codes['victim@gmàil.com'],
+        ])
+            ->assertConflict()
+            ->assertJsonMissingPath('data.token');
+    }
+
+    /**
+     * @return array<string, array{0: bool}>
+     */
+    public static function registrationSettings(): array
+    {
+        return [
+            'registration off' => [false],
+            'registration on' => [true],
+        ];
+    }
+
+    /**
+     * Without the reset, somebody who proved their own mailbox could move the
+     * account to another address and wait in it for that address's owner.
+     */
+    public function test_an_email_change_has_to_be_proven_again_without_email_verification(): void
+    {
+        $user = $this->makeUser([
+            'email' => 'mallory@example.com',
+            'email_verified_at' => now(),
+        ]);
+        $user->createToken('mallory');
+
+        app(UpdatesUserProfiles::class)->update($user, ['email' => self::EMAIL]);
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $this->submitCode([
+            'email' => self::EMAIL,
+            'code' => $this->outbox->codes[self::EMAIL],
+        ])->assertOk();
+
+        $this->assertSame(1, $user->tokens()->count(), 'Only the session of the proven owner is left.');
+    }
+
+    /**
+     * Nothing marks such an account as claimed, so a code cannot tell its
+     * mailbox owner from whoever typed the address in.
+     */
+    public function test_a_model_without_the_verification_contract_needs_a_proven_address(): void
+    {
+        config(['magic-starter.models.user' => OtpSignInTestPlainUser::class]);
+        MagicStarter::useUserModel(OtpSignInTestPlainUser::class);
+        $user = $this->makeUser();
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]])
+            ->assertConflict()
+            ->assertJsonPath('code', 'email_unconfirmed');
+
+        $user->forceFill(['email_verified_at' => now()])->save();
+        $this->travel(31)->seconds();
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]])->assertOk();
+    }
+
+    public function test_an_address_held_by_a_row_the_query_hides_is_refused(): void
+    {
+        config(['magic-starter.otp.registration' => true]);
+        $this->makeUser();
+        OtpSignInTestUser::addGlobalScope('hidden', fn (Builder $query) => $query->whereKey('none'));
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+
+        try {
+            $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]])
+                ->assertConflict()
+                ->assertJsonPath('code', 'email_unconfirmed');
+        } finally {
+            OtpSignInTestUser::clearBootedModels();
+            OtpSignInTestUser::setAllGlobalScopes([]);
+        }
+    }
+
+    public function test_a_host_refuses_with_a_code_of_its_own(): void
+    {
+        $this->mock(ResolvesOtpUsers::class)
+            ->shouldReceive('resolve')
+            ->andThrow(new OtpSignInRefused('account_banned', 'This account is closed.'));
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]])
+            ->assertConflict()
+            ->assertExactJson([
+                'message' => 'This account is closed.',
+                'code' => 'account_banned',
+            ]);
+    }
+
     // Limits
+
+    /**
+     * One address asking for codes again and again must not use up the sends
+     * the owner needs, nor hold the wait between two of them.
+     */
+    #[DataProvider('recipients')]
+    public function test_one_address_cannot_use_up_the_sends_of_a_recipient(string $field, string $recipient): void
+    {
+        $this->freezeSecond();
+
+        foreach (range(1, 3) as $ignored) {
+            $this->requestCode([$field => $recipient], '203.0.113.7')->assertOk();
+            $this->travel(31)->seconds();
+        }
+
+        foreach (range(1, 5) as $ignored) {
+            $this->requestCode([$field => $recipient], '203.0.113.7')->assertTooManyRequests();
+        }
+
+        $this->requestCode([$field => $recipient], '203.0.113.8')->assertOk();
+    }
+
+    public function test_a_resend_tapped_too_early_costs_no_send(): void
+    {
+        $this->freezeSecond();
+        $this->requestCode(['email' => self::EMAIL], '203.0.113.7')->assertOk();
+
+        foreach (range(1, 4) as $ignored) {
+            $this->requestCode(['email' => self::EMAIL], '203.0.113.7')->assertTooManyRequests();
+        }
+
+        $this->travel(31)->seconds();
+        $this->requestCode(['email' => self::EMAIL], '203.0.113.7')->assertOk();
+    }
+
+    public function test_one_address_cannot_burn_the_code_of_a_recipient(): void
+    {
+        $this->makeUser([
+            'email_verified_at' => now(),
+        ]);
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $code = $this->outbox->codes[self::EMAIL];
+        $guess = [
+            'email' => self::EMAIL,
+            'code' => $this->wrong($code),
+        ];
+
+        foreach (range(1, 5) as $ignored) {
+            $this->submitCode($guess, address: '203.0.113.7')->assertUnauthorized();
+        }
+        $this->travel(61)->seconds();
+        foreach (range(1, 5) as $ignored) {
+            $this->submitCode($guess, address: '203.0.113.7')->assertTooManyRequests();
+        }
+
+        $this->submitCode(['email' => self::EMAIL, 'code' => $code])->assertOk();
+    }
+
+    public function test_one_address_sends_to_thirty_recipients_in_a_window(): void
+    {
+        $this->freezeSecond();
+
+        foreach (range(1, 30) as $number) {
+            $this->requestCode(['email' => "person{$number}@example.com"], '203.0.113.7')->assertOk();
+        }
+
+        $this->requestCode(['email' => 'person31@example.com'], '203.0.113.7')
+            ->assertTooManyRequests()
+            ->assertHeader('Retry-After', 15 * 60);
+        $this->requestCode(['email' => 'person31@example.com'], '203.0.113.8')->assertOk();
+    }
+
+    public function test_one_address_guesses_for_thirty_recipients_a_minute(): void
+    {
+        $this->freezeSecond();
+
+        foreach (range(1, 30) as $number) {
+            $this->submitCode(
+                ['email' => "person{$number}@example.com", 'code' => '000000'],
+                address: '203.0.113.7',
+            )->assertUnauthorized();
+        }
+
+        $this->submitCode(['email' => 'person31@example.com', 'code' => '000000'], address: '203.0.113.7')
+            ->assertTooManyRequests();
+    }
 
     #[DataProvider('recipients')]
     public function test_a_resend_waits_thirty_seconds_across_addresses(string $field, string $recipient): void
@@ -580,19 +789,15 @@ final class OtpSignInTest extends TestCase
             ->assertHeader('Retry-After', 60 * 60 - 12);
     }
 
-    public function test_one_address_still_sends_twice_a_minute_at_most(): void
+    /**
+     * The field is part of the budget's name, so a request that is refused on
+     * the phone channel cannot make an email address wait.
+     */
+    public function test_an_address_sent_as_a_phone_spends_no_send_of_that_address(): void
     {
-        config(['magic-starter.otp.resend_seconds' => 1]);
-        $this->freezeSecond();
+        $this->requestCode(['phone' => self::EMAIL])->assertUnprocessable();
 
-        foreach (range(1, 2) as $ignored) {
-            $this->requestCode(['phone' => self::PHONE], '203.0.113.7')->assertOk();
-            $this->travel(2)->seconds();
-        }
-
-        $this->requestCode(['phone' => self::PHONE], '203.0.113.7')->assertTooManyRequests();
-        $this->travel(2)->seconds();
-        $this->requestCode(['phone' => self::PHONE], '203.0.113.8')->assertOk();
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
     }
 
     public function test_the_right_code_still_works_after_a_wrong_guess(): void
@@ -611,7 +816,7 @@ final class OtpSignInTest extends TestCase
         $this->submitCode(['email' => self::EMAIL, 'code' => $code])->assertOk();
     }
 
-    public function test_five_wrong_guesses_from_five_addresses_kill_the_code(): void
+    public function test_ten_wrong_guesses_from_ten_addresses_kill_the_code(): void
     {
         $this->makeUser([
             'email_verified_at' => now(),
@@ -619,7 +824,7 @@ final class OtpSignInTest extends TestCase
         $this->requestCode(['email' => self::EMAIL])->assertOk();
         $code = $this->outbox->codes[self::EMAIL];
 
-        foreach (range(1, 5) as $ignored) {
+        foreach (range(1, 10) as $ignored) {
             $this->submitCode(['email' => self::EMAIL, 'code' => $this->wrong($code)])->assertUnauthorized();
         }
 
@@ -680,11 +885,16 @@ final class OtpSignInTest extends TestCase
     public function test_an_email_code_never_reaches_the_phone_sender_or_the_log(): void
     {
         $this->app->bind(SendsOtpCodes::class, fn () => $this->fail('An email went to the SMS sender.'));
+        $this->app->bind(SendsEmailOtpCodes::class, SendEmailOtpCode::class);
+        Notification::fake();
         Log::spy();
 
         $this->requestCode(['email' => self::EMAIL])->assertOk();
 
+        Notification::assertSentOnDemand(EmailOtpNotification::class);
         Log::shouldNotHaveReceived('info');
+        Log::shouldNotHaveReceived('debug');
+        Log::shouldNotHaveReceived('log');
     }
 
     /**
@@ -711,9 +921,9 @@ final class OtpSignInTest extends TestCase
      * @param  array<string, mixed>  $payload
      * @param  array<string, string>  $headers
      */
-    private function submitCode(array $payload, array $headers = []): TestResponse
+    private function submitCode(array $payload, array $headers = [], ?string $address = null): TestResponse
     {
-        return $this->fromAddress()->postJson('/auth/otp/verify', $payload, $headers);
+        return $this->fromAddress($address)->postJson('/auth/otp/verify', $payload, $headers);
     }
 
     /**
@@ -810,4 +1020,17 @@ final class OtpSignInTestUser extends Authenticatable implements MustVerifyEmail
             'two_factor_confirmed_at' => 'datetime',
         ];
     }
+}
+
+/**
+ * A user model that does not implement `MustVerifyEmail`.
+ */
+final class OtpSignInTestPlainUser extends Authenticatable
+{
+    use HasApiTokens;
+    use HasUuids;
+
+    protected $table = 'users';
+
+    protected $guarded = [];
 }
