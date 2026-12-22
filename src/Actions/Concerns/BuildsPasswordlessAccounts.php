@@ -5,7 +5,6 @@ namespace AnilcanCakir\MagicStarter\Actions\Concerns;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Support\RequestLocaleDetector;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
 
 /**
  * Attributes of an account created without a password, by a social sign-in or a
@@ -13,6 +12,8 @@ use Illuminate\Support\Str;
  */
 trait BuildsPasswordlessAccounts
 {
+    use NamesAccounts;
+
     /**
      * Build the new user's attributes.
      *
@@ -48,21 +49,5 @@ trait BuildsPasswordlessAccounts
         }
 
         return $attributes;
-    }
-
-    /**
-     * The given name, else the address's local part, because the `name` column is required.
-     */
-    private function accountName(?string $name, ?string $email): string
-    {
-        $name = trim((string) $name);
-
-        if ($name !== '') {
-            return $name;
-        }
-
-        $localPart = Str::before((string) $email, '@');
-
-        return $localPart !== '' ? $localPart : 'User';
     }
 }

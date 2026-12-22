@@ -23,6 +23,7 @@
 - `LoginRequest` and `RegisterRequest` call both when they build their rules, so config, not code, decides what a request must carry.
 - With both on, `email` is `required_without:phone` and `phone` is `required_without:email`: the user supplies at least one.
 - A phone value always passes the `E164Phone` rule.
+- `Features::registrationRequiresName()` reads `magic-starter.registration.requires_name` (default `true`, `features.registration_requires_name` in `GET settings`). Off, `POST auth/register` accepts a request without `name`, and `CreateUser` stores the email's local part, or `User` without an email, as a one-time code sign-up does; a sent `name` may not be empty. A custom `CreatesUsers` then gets an input without the `name` key.
 
 ### Guest users have a null email and a null password
 

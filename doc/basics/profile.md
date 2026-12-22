@@ -367,6 +367,7 @@ This endpoint intentionally does not require authentication. It only exposes all
     "supported_locales": ["en", "tr", "de"],
     "features": {
         "registration": true,
+        "registration_requires_name": true,
         "teams": true,
         "social_login": false,
         "email_verification": true,
