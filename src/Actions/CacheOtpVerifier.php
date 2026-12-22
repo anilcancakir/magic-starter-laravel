@@ -11,7 +11,7 @@ use SensitiveParameter;
  * OTP verifier implementation using the system cache.
  *
  * A code passes once and is dead after twice `otp.max_guesses` wrong guesses.
- * The routes give one address `otp.max_guesses` of them, so nobody burns the
+ * The routes give one address `otp.max_guesses` per code, so nobody burns the
  * code of somebody else alone. Both rules rest on one cache write each, never
  * on a read followed by a write, so requests racing on one code cannot pass it
  * twice or guess past the limit where the store increments and adds atomically
@@ -37,6 +37,20 @@ class CacheOtpVerifier implements VerifiesOtpCodes
     }
 
     /**
+     * The name guesses at one stored code are counted under, without showing the code.
+     *
+     * The `magic-starter-otp` limiter counts by it as well, so both counts start
+     * again with a newly sent code.
+     *
+     * @param  string  $recipient  A phone number in E.164 format or a lower-cased email address.
+     * @param  string  $storedCode  The code cached for the recipient, not the one a request guessed.
+     */
+    public static function attempt(string $recipient, #[SensitiveParameter] string $storedCode): string
+    {
+        return hash('sha256', $recipient . '|' . $storedCode);
+    }
+
+    /**
      * Verify an OTP code for a recipient.
      *
      * @param  string  $recipient  A phone number in E.164 format or a lower-cased email address.
@@ -54,7 +68,7 @@ class CacheOtpVerifier implements VerifiesOtpCodes
 
         // 1. Take a guess before comparing, so parallel guesses share one count.
         //    It is counted per code: a newly sent one starts from zero.
-        $attempt = hash('sha256', $recipient . '|' . $storedCode);
+        $attempt = self::attempt($recipient, $storedCode);
         $guesses = RateLimiter::hit('otp_guesses_' . $attempt, self::TTL_SECONDS);
 
         if ($guesses > 2 * (int) config('magic-starter.otp.max_guesses', 5)) {

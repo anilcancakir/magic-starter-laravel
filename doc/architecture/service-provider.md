@@ -156,7 +156,7 @@ The route prefix is read from `config('magic-starter.route_prefix')` (default: `
 | `magic-starter-otp` (send) | half of `otp.max_sends`, rounded up / `otp.send_window_minutes` | `ip\|send\|recipient` |
 | `magic-starter-otp` (send) | 1 / `otp.resend_seconds` and `otp.max_sends` / `otp.send_window_minutes` | `recipient` |
 | `magic-starter-otp` (verify) | 30 / minute | `ip` |
-| `magic-starter-otp` (verify) | `otp.max_guesses` / 5 minutes | `ip\|verify\|recipient` |
+| `magic-starter-otp` (verify) | `otp.max_guesses` / 5 minutes | `ip\|verify\|recipient\|code hash` |
 | `magic-starter-confirm-identity` | `otp.max_guesses` / 5 minutes | `user.id` |
 | `magic-starter-settings` | 30 / minute | `ip` |
 | `magic-starter-email-verification` | 1 / minute | `user.id` or `ip` |
@@ -172,7 +172,7 @@ The request field in a key counts as empty unless it is a string: a limiter runs
 
 The support routes carry their own limiters, described with the [support desk](../basics/support.md).
 
-The `magic-starter-otp` limiter is a single named limiter that branches internally on whether the request path contains `otp/send`. The recipient is the phone, or the email in lower case.
+The `magic-starter-otp` limiter is a single named limiter that branches internally on whether the request path contains `otp/send`. The recipient is the phone, or the email in lower case. The guess limit adds a hash of the recipient and its current code (`CacheOtpVerifier::attempt()`), so a newly sent code starts from zero; with no code cached the recipient alone is counted. That tells nothing about accounts, because a code is cached for every recipient asked for, known or not.
 
 The `magic-starter-auth-social` limiter covers every social route: the redirect, the exchange, the native token endpoint, the provider callback, and the authenticated link ticket, disconnect and set-password routes. The `provider` half of the key is the `{provider}` route segment, so it is empty on the routes that carry none, and those share one bucket per IP. See [Social Login](../basics/social-login.md).
 

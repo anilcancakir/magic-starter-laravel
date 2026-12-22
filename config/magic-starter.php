@@ -575,8 +575,9 @@ return [
     | `resend_seconds` apart, whatever address the requests come from; one
     | address gets half of them, rounded up. `max_sends_per_ip` caps what one
     | address sends to all recipients together: raise it when many of your users
-    | share one. One address may guess `max_guesses` times per code, and twice
-    | that from all addresses kills the code. All are positive whole numbers.
+    | share one. One address may guess `max_guesses` times per code, so a newly
+    | sent code starts from zero, and twice that from all addresses kills the
+    | code. All are positive whole numbers.
     |
     */
 

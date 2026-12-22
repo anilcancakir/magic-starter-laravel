@@ -548,7 +548,7 @@ Event::listen(GuestClaimed::class, function (GuestClaimed $event): void {
 <a name="one-time-codes"></a>
 ## One-Time Codes
 
-A two-step sign-in without a password: send a 6-digit code to a phone number or an email address, then verify the code to receive an auth token. A code lives 5 minutes, works once, and is dead after 5 wrong guesses. A new code replaces the previous one.
+A two-step sign-in without a password: send a 6-digit code to a phone number or an email address, then verify the code to receive an auth token. A code lives 5 minutes, works once, and is dead after 10 wrong guesses, of which one IP gets 5. A new code replaces the previous one and starts with fresh guesses.
 
 > [!NOTE]
 > The endpoints exist when `phone-otp` or `email-otp` is in `config('magic-starter.features')`. `phone` is accepted only with `phone-otp` on, `email` only with `email-otp` on.
@@ -594,7 +594,7 @@ Verifies the code and signs in the user who holds the phone number or the email 
 
 **Middleware:** `throttle:magic-starter-otp`
 
-**Rate Limit:** 30 requests per minute per IP, and `otp.max_guesses` (5) in 5 minutes per IP + recipient.
+**Rate Limit:** 30 requests per minute per IP, and `otp.max_guesses` (5) per IP for each code sent. While the recipient has no live code, that second limit counts per IP + recipient over 5 minutes. A refusal is a `429` with `Retry-After` in seconds.
 
 #### Request Body
 
@@ -618,7 +618,7 @@ Same shape as the [Login](#login) success response, also when the code created t
 
 #### Error Response (401)
 
-Returned for a wrong, expired, spent or dead code alike. After 10 wrong guesses only a new code helps; one IP gets a `429` after 5.
+Returned for a wrong, expired, spent or dead code alike. After 10 wrong guesses only a new code helps; one IP gets a `429` after 5, until a new code is sent.
 
 ```json
 {

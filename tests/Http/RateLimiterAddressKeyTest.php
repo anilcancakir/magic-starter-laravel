@@ -2,11 +2,13 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Http;
 
+use AnilcanCakir\MagicStarter\Actions\CacheOtpVerifier;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -124,6 +126,42 @@ final class RateLimiterAddressKeyTest extends TestCase
                 $this->keysFor($name, 'POST', $path, '203.0.113.7', input: ['email' => ' A@Example.TEST ']),
                 "{$name} must not hand a fresh bucket to each spelling of one address.",
             );
+        }
+    }
+
+    /**
+     * A limiter key can end up in a log or a cache listing, so it names the code by a hash.
+     */
+    public function test_the_otp_guess_key_follows_the_stored_code_without_showing_it(): void
+    {
+        $guessKey = fn (): string => $this->keysFor('magic-starter-otp', 'POST', '/auth/otp/verify', '203.0.113.7')[1];
+
+        $without = $guessKey();
+        Cache::put(CacheOtpVerifier::key('+905550000000'), '482913', 300);
+        $first = $guessKey();
+        Cache::put(CacheOtpVerifier::key('+905550000000'), '739164', 300);
+        $second = $guessKey();
+
+        $this->assertSame('203.0.113.7|verify|phone|+905550000000', $without);
+        $this->assertCount(3, array_unique([$without, $first, $second]));
+        $this->assertStringNotContainsString('482913', $first);
+        $this->assertStringNotContainsString('739164', $second);
+    }
+
+    /**
+     * A phone is a cache key as typed, and a store may refuse one with a NUL
+     * byte or of any length, which would answer 500 instead of the 422.
+     */
+    public function test_a_malformed_phone_never_reaches_the_cache(): void
+    {
+        Cache::shouldReceive('get')->never();
+
+        foreach (["+90555\0000", '+' . str_repeat('9', 5000), 'phone'] as $phone) {
+            $keys = $this->keysFor('magic-starter-otp', 'POST', '/auth/otp/verify', '203.0.113.7', input: [
+                'phone' => $phone,
+            ]);
+
+            $this->assertSame('203.0.113.7|verify|phone|' . $phone, $keys[1]);
         }
     }
 

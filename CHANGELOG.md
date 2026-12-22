@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - **The admin panel page no longer says that a panel discovers a resource built on `MagicStarterResource`.** The base class turns Filament's discovery off, so such a resource stayed out of the panel without an error. The page and the skill now say to register it on the plugin or, in a panel that calls `discoverResources()`, to set `$isDiscovered = true` on it. (`doc/basics/admin-panel.md`, `resources/boost/skills/magic-starter-development/references/admin-panel.md`)
+- **A new one-time code gives an IP its guesses back.** The limit of `otp.max_guesses` on `POST auth/otp/verify` counted per IP and recipient for five minutes whatever code the guesses were for, so someone who mistyped five times and asked for a new code got a 429 on the new, right one. It now counts per code, as the config and the 1.2.0 notes say. With no code sent, guesses are still counted per IP and recipient. The 30 requests a minute per IP and the death of a code after twice `otp.max_guesses` wrong guesses are unchanged. (`src/MagicStarterServiceProvider.php`, `src/Actions/CacheOtpVerifier.php`)
 
 ## [1.2.0] - 2026-12-22
 

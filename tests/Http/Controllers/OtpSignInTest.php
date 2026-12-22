@@ -680,6 +680,98 @@ final class OtpSignInTest extends TestCase
         $this->submitCode(['email' => self::EMAIL, 'code' => $code])->assertOk();
     }
 
+    #[DataProvider('recipients')]
+    public function test_a_new_code_gives_the_same_address_its_guesses_back(string $field, string $recipient): void
+    {
+        $this->makeUser([
+            'email_verified_at' => now(),
+            'phone' => self::PHONE,
+        ]);
+        $this->freezeSecond();
+        $this->requestCode([$field => $recipient], '203.0.113.7')->assertOk();
+        $code = $this->outbox->codes[$recipient];
+
+        foreach (range(1, 5) as $ignored) {
+            $this->submitCode([$field => $recipient, 'code' => $this->wrong($code)], address: '203.0.113.7')
+                ->assertUnauthorized();
+        }
+        $this->submitCode([$field => $recipient, 'code' => $code], address: '203.0.113.7')
+            ->assertTooManyRequests()
+            ->assertHeader('Retry-After', 300);
+
+        $this->travel(31)->seconds();
+        $this->requestCode([$field => $recipient], '203.0.113.7')->assertOk();
+        $this->submitCode(
+            [$field => $recipient, 'code' => $this->outbox->codes[$recipient]],
+            address: '203.0.113.7',
+        )->assertOk();
+    }
+
+    /**
+     * The count follows the stored code, so it must run the same for a recipient
+     * nobody holds, or the refusals would tell which addresses have an account.
+     */
+    public function test_the_guess_count_does_not_tell_whether_an_account_exists(): void
+    {
+        $this->makeUser([
+            'email_verified_at' => now(),
+        ]);
+        $this->freezeSecond();
+
+        $known = $this->guessThroughTwoCodes(self::EMAIL, '203.0.113.7');
+        $this->travel(1)->hours();
+        $unknown = $this->guessThroughTwoCodes('nobody@example.com', '203.0.113.8');
+
+        $this->assertSame($known, $unknown);
+        $this->assertSame(
+            [401, 200, 401, 401, 401, 401, 401, 429, 200, 401, 401, 401, 401, 401, 429],
+            array_column($known, 'status'),
+        );
+    }
+
+    public function test_two_addresses_do_not_share_a_guess_count(): void
+    {
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $guess = [
+            'email' => self::EMAIL,
+            'code' => $this->wrong($this->outbox->codes[self::EMAIL]),
+        ];
+
+        foreach (range(1, 5) as $ignored) {
+            $this->submitCode($guess, address: '203.0.113.7')->assertUnauthorized();
+        }
+
+        $this->submitCode($guess, address: '203.0.113.7')->assertTooManyRequests();
+        $this->submitCode($guess, address: '203.0.113.8')->assertUnauthorized();
+    }
+
+    public function test_guesses_for_a_recipient_without_a_code_are_still_limited(): void
+    {
+        $guess = [
+            'email' => self::EMAIL,
+            'code' => '000000',
+        ];
+
+        foreach (range(1, 5) as $ignored) {
+            $this->submitCode($guess, address: '203.0.113.7')->assertUnauthorized();
+        }
+
+        $this->submitCode($guess, address: '203.0.113.7')->assertTooManyRequests();
+    }
+
+    public function test_the_case_of_an_email_opens_no_second_guess_count(): void
+    {
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $wrong = $this->wrong($this->outbox->codes[self::EMAIL]);
+
+        foreach ([self::EMAIL, 'ADA@example.com', 'Ada@Example.com', ' ada@EXAMPLE.com ', self::EMAIL] as $spelling) {
+            $this->submitCode(['email' => $spelling, 'code' => $wrong], address: '203.0.113.7')->assertUnauthorized();
+        }
+
+        $this->submitCode(['email' => 'ADA@EXAMPLE.COM', 'code' => $wrong], address: '203.0.113.7')
+            ->assertTooManyRequests();
+    }
+
     public function test_one_address_sends_to_thirty_recipients_in_a_window(): void
     {
         $this->freezeSecond();
@@ -1035,6 +1127,42 @@ final class OtpSignInTest extends TestCase
     private function submitCode(array $payload, array $headers = [], ?string $address = null): TestResponse
     {
         return $this->fromAddress($address)->postJson('/auth/otp/verify', $payload, $headers);
+    }
+
+    /**
+     * Guess once before any code, then six times at each of two codes, and
+     * return what every answer shows of the count.
+     *
+     * @return list<array{status: int, remaining: string|null, retry: string|null, body: string|false}>
+     */
+    private function guessThroughTwoCodes(string $email, string $address): array
+    {
+        $guess = fn (string $code): TestResponse => $this->submitCode(
+            ['email' => $email, 'code' => $code],
+            address: $address,
+        );
+        $answers = [$guess('000000')];
+
+        foreach (range(1, 2) as $ignored) {
+            $answers[] = $this->requestCode(['email' => $email], $address);
+            $wrong = $this->wrong($this->outbox->codes[$email]);
+
+            foreach (range(1, 6) as $alsoIgnored) {
+                $answers[] = $guess($wrong);
+            }
+
+            $this->travel(31)->seconds();
+        }
+
+        return array_map(
+            static fn (TestResponse $answer): array => [
+                'status' => $answer->status(),
+                'remaining' => $answer->headers->get('X-RateLimit-Remaining'),
+                'retry' => $answer->headers->get('Retry-After'),
+                'body' => $answer->status() === 429 ? '' : $answer->getContent(),
+            ],
+            $answers,
+        );
     }
 
     /**

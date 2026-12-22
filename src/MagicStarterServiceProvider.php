@@ -38,6 +38,7 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Notifications\Events\NotificationSending;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
@@ -1228,6 +1229,34 @@ class MagicStarterServiceProvider extends ServiceProvider
     }
 
     /**
+     * The part of the guess limit's key that names the recipient and its current code.
+     *
+     * With no code cached the recipient alone is counted, so guessing at nothing
+     * stays limited. The difference tells nothing about accounts, and it stays
+     * that way only while `OtpController::send()` caches a code for every
+     * recipient, whether or not an account holds it.
+     */
+    private function otpGuessKey(string $recipientKey): string
+    {
+        // 1. The bare recipient, spelled as `recipient()` on the requests spells
+        //    it, or the code would not be found.
+        $recipient = Str::after($recipientKey, '|');
+
+        // 2. Validation has not run yet, and a phone is a cache key as typed (an
+        //    email is hashed): one no code can be sent to is not looked up.
+        if (! str_contains($recipient, '@') && ! Str::isMatch('/^\+\d{1,15}$/D', $recipient)) {
+            return $recipientKey;
+        }
+
+        // 3. The code itself stays out of the key.
+        $storedCode = Cache::get(Actions\CacheOtpVerifier::key($recipient));
+
+        return is_string($storedCode)
+            ? $recipientKey . '|' . Actions\CacheOtpVerifier::attempt($recipient, $storedCode)
+            : $recipientKey;
+    }
+
+    /**
      * Configure named rate limiters for Magic Starter endpoints.
      */
     private function configureRateLimiting(): void
@@ -1321,12 +1350,13 @@ class MagicStarterServiceProvider extends ServiceProvider
 
             // 1. One address may not spray guesses over many recipients, nor
             //    spend the guesses of one code: `CacheOtpVerifier` allows twice
-            //    as many across addresses.
+            //    as many across addresses. The second limit counts per code, so
+            //    whoever mistyped can ask for a new one and use it.
             if (! $request->is('*otp/send*')) {
                 return [
                     Limit::perMinute(30)->by('otp-verify-ip|' . $address),
                     Limit::perSecond($guesses, Actions\CacheOtpVerifier::TTL_SECONDS)
-                        ->by($address . '|verify|' . $recipient),
+                        ->by($address . '|verify|' . $this->otpGuessKey($recipient)),
                 ];
             }
 
