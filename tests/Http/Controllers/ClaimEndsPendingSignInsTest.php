@@ -11,6 +11,7 @@ use AnilcanCakir\MagicStarter\Contracts\DisconnectsSocialAccounts;
 use AnilcanCakir\MagicStarter\Contracts\EnablesTwoFactorAuthentication;
 use AnilcanCakir\MagicStarter\Contracts\GeneratesNewRecoveryCodes;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesOtpUsers;
+use AnilcanCakir\MagicStarter\Contracts\SchedulesUserDeletion;
 use AnilcanCakir\MagicStarter\Contracts\SendsEmailOtpCodes;
 use AnilcanCakir\MagicStarter\Contracts\SetsUserPasswords;
 use AnilcanCakir\MagicStarter\Contracts\UpdatesUserPasswords;
@@ -412,6 +413,9 @@ final class ClaimEndsPendingSignInsTest extends TestCase
             ],
             'recovery codes' => [
                 fn ($user) => app(GeneratesNewRecoveryCodes::class)->generate($user),
+            ],
+            'account deletion' => [
+                fn ($user) => app(SchedulesUserDeletion::class)->schedule($user, immediately: true),
             ],
         ];
     }

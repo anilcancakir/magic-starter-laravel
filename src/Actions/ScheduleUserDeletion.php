@@ -11,6 +11,8 @@ use AnilcanCakir\MagicStarter\Models\PushDevice;
 use AnilcanCakir\MagicStarter\Support\BillingReleaseFailed;
 use AnilcanCakir\MagicStarter\Support\OwnedTeams;
 use AnilcanCakir\MagicStarter\Support\ReadsBillableAttributes;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
@@ -92,6 +94,7 @@ class ScheduleUserDeletion implements SchedulesUserDeletion
      *                             billing rail could not release the user.
      * @throws RuntimeException When the users table lacks the deletion columns,
      *                          or `account_deletion.billing` is not a mode.
+     * @throws AuthenticationException When the account was claimed or reset while a request of its user ran.
      */
     public function schedule(Authenticatable $user, bool $orphan = false, bool $immediately = false): array
     {
@@ -109,8 +112,10 @@ class ScheduleUserDeletion implements SchedulesUserDeletion
         $released = $this->releaseBilling($user);
 
         // 4. Lock and stamp atomically: a stamp without the lock would leave
-        //    live tokens on an account that is going away.
-        DB::transaction(function () use ($user, $orphan): void {
+        //    live tokens on an account that is going away. A person's own request
+        //    is held to the account it loaded; a provider's notification has no
+        //    session a claim could have ended.
+        $lock = function () use ($user, $orphan): void {
             $user->tokens()->delete();
 
             if (Schema::hasTable((new PushDevice)->getTable())) {
@@ -125,7 +130,9 @@ class ScheduleUserDeletion implements SchedulesUserDeletion
                     ? ($user->getAttribute('orphaned_at') ?? $stamp)
                     : $user->getAttribute('orphaned_at'),
             ])->save();
-        });
+        };
+
+        $orphan ? DB::transaction($lock) : SignInStamp::guard($user, $lock);
 
         // 5. Only once the lock has committed, so a listener pausing the host's
         //    resources and the purge both read the stamped row.
