@@ -462,6 +462,10 @@ Overrides Laravel's default `MustVerifyEmail` contract implementation with guest
 
 **`hasVerifiedEmail(): bool`** - guests are treated as verified (they have no email address, so the `verified` middleware must not block them). Internally calls `method_exists($this, 'isGuest')` before using `isGuest()` to avoid coupling to `HasGuestSupport`.
 
+**`markEmailAsVerified(): bool`** - sets `email_verified_at` with a quiet save and fires `Verified`.
+
+**`markEmailAsUnverified(): bool`** - clears `email_verified_at` with a plain `save()`. Laravel 13 added it to the contract, so a user model that extends `Model` rather than `Foundation\Auth\User` gets it from this trait.
+
 **`sendEmailVerificationNotification(): void`** - dispatches `VerifyEmailNotification` (the package's own notification class, not Laravel's default), **at most once per model instance**.
 
 A registration reaches this method twice: `Actions\CreateUser` sends explicitly, and `AuthController::register()` then fires `Registered`, whose framework listener calls it again on the same object. Neither caller can go (the action has direct invokers, and `CreatePersonalTeamListener` hangs off `Registered`), so the "one verification mail per registration" invariant is enforced here, at the seam both paths funnel through. A deliberate resend through `POST /email/verification-notification` is unaffected, since it arrives in its own request with its own instance.
