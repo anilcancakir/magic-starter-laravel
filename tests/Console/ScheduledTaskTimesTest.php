@@ -9,20 +9,28 @@ use AnilcanCakir\MagicStarter\Console\PruneBillingRecordsCommand;
 use AnilcanCakir\MagicStarter\Console\PruneMailSendsCommand;
 use AnilcanCakir\MagicStarter\Console\PruneSupportArticleImagesCommand;
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Models\PersonalAccessToken;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Application;
+use Illuminate\Support\Collection;
+use Illuminate\Support\ProcessUtils;
 use InvalidArgumentException;
+use Laravel\Sanctum\PersonalAccessToken as SanctumPersonalAccessToken;
+use Laravel\Sanctum\Sanctum;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * The six package-scheduled maintenance tasks take their time of day from `magic-starter.schedule.<key>`, one cron
+ * The seven package-scheduled maintenance tasks take their time of day from `magic-starter.schedule.<key>`, one cron
  * expression each, and fall back to the shipped default when the key is missing: `mergeConfigFrom` is a shallow
  * merge, so a host that published the config before the block existed has no `schedule` key at all.
  */
 final class ScheduledTaskTimesTest extends TestCase
 {
+    /** The entry's name; the command itself is Laravel's `model:prune`. */
+    private const IDLE_TOKENS = 'magic-starter idle tokens prune';
+
     /**
      * @param  Application  $app
      */
@@ -39,6 +47,7 @@ final class ScheduledTaskTimesTest extends TestCase
             ],
             'magic-starter.billing' => BillingManifestCommandTest::billing(),
             'magic-starter.support.articles.enabled' => true,
+            'magic-starter.token_idle_minutes' => 60,
         ]);
     }
 
@@ -66,7 +75,35 @@ final class ScheduledTaskTimesTest extends TestCase
                 '25 * * * *',
                 true,
             ],
+            'idle tokens prune' => [self::IDLE_TOKENS, 'idle_tokens_prune', '0 0 * * *', '20 5 * * *', true],
         ];
+    }
+
+    public function test_the_idle_tokens_prune_runs_for_the_model_sanctum_uses(): void
+    {
+        $this->assertStringEndsWith(
+            'model:prune --model=' . ProcessUtils::escapeArgument(PersonalAccessToken::class),
+            (string) $this->scheduled(self::IDLE_TOKENS)->command,
+        );
+    }
+
+    public function test_the_idle_tokens_prune_is_not_scheduled_while_no_idle_limit_applies(): void
+    {
+        config(['magic-starter.token_idle_minutes' => null]);
+        $this->assertNotScheduled(self::IDLE_TOKENS);
+
+        config([
+            'magic-starter.token_idle_minutes' => 60,
+            'sanctum.last_used_at' => false,
+        ]);
+        $this->assertNotScheduled(self::IDLE_TOKENS);
+    }
+
+    public function test_a_token_model_without_the_idle_rule_is_never_pruned(): void
+    {
+        Sanctum::usePersonalAccessTokenModel(SanctumPersonalAccessToken::class);
+
+        $this->assertNotScheduled(self::IDLE_TOKENS);
     }
 
     #[DataProvider('tasks')]
@@ -147,19 +184,31 @@ final class ScheduledTaskTimesTest extends TestCase
         $this->assertSame($onOneServer, $event->onOneServer);
     }
 
-    /**
-     * The scheduler is rebuilt so the entry is registered against the config this test set.
-     */
     private function scheduled(string $command): ScheduledEvent
     {
-        $this->app->forgetInstance(Schedule::class);
-
-        $events = collect($this->app->make(Schedule::class)->events())
-            ->filter(fn (ScheduledEvent $event): bool => $event->description === $command)
-            ->values();
+        $events = $this->entriesNamed($command);
 
         $this->assertCount(1, $events, "Expected one scheduled entry for [{$command}].");
 
         return $events->first();
+    }
+
+    private function assertNotScheduled(string $command): void
+    {
+        $this->assertCount(0, $this->entriesNamed($command), "Expected no scheduled entry for [{$command}].");
+    }
+
+    /**
+     * The scheduler is rebuilt so an entry is registered against the config this test set.
+     *
+     * @return Collection<int, ScheduledEvent>
+     */
+    private function entriesNamed(string $command): Collection
+    {
+        $this->app->forgetInstance(Schedule::class);
+
+        return collect($this->app->make(Schedule::class)->events())
+            ->filter(fn (ScheduledEvent $event): bool => $event->description === $command)
+            ->values();
     }
 }

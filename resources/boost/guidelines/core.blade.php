@@ -134,6 +134,7 @@ public function register(): void
 | `magic-starter.route_prefix` | `'api/v1'` | Route prefix for every package endpoint |
 | `magic-starter.token_expiration_minutes` | `null` | Lifetime in minutes of every issued token; with both keys null a token has no expiry of its own (`sanctum.expiration` still applies) |
 | `magic-starter.remember_me_expiration_minutes` | `null` | Replaces it for a password sign-in with `remember_me: true` (two-factor included); null falls back |
+| `magic-starter.token_idle_minutes` | `null` | Refuses a token unused for longer than this, beside the lifetimes; null is off, and so is `sanctum.last_used_at` set to false |
 | `magic-starter.two_factor.challenge_token_ttl` | `5` | Two-factor challenge window in minutes |
 | `magic-starter.admin.emails` | `[]` | Emails admitted to the admin panel (`MAGIC_STARTER_ADMIN_EMAILS`); empty admits nobody |
 | `magic-starter.admin.host` | `null` | Host the generated admin panel answers on (`MAGIC_STARTER_ADMIN_HOST`) |
