@@ -6,11 +6,11 @@ use Illuminate\Contracts\Auth\Authenticatable;
 
 /**
  * Single-use proof that a user just re-authenticated, for a sensitive action
- * that cannot ask a social-only account for a password.
+ * that cannot ask an account without a password for one.
  *
  * A confirmation is minted after a `confirm` flow proved the caller still
- * controls an identity linked to the account, and the sensitive endpoint
- * consumes it. It is bound to the user it was minted for, so a token leaked
+ * controls an identity linked to the account, or a one-time code that they read
+ * its own email or phone, and the sensitive endpoint consumes it. It is bound to the user it was minted for, so a token leaked
  * from one account confirms nothing on another, and it lives for
  * `magic-starter.social.confirmation_ttl` seconds.
  */

@@ -18,8 +18,8 @@ use Illuminate\Validation\Validator;
  * exactly as before. A guest without a password has nothing to prove with and
  * passes, as before. Any other account without a password (a social-only one)
  * steps up: a `code` from its authenticator when 2FA is confirmed, or a
- * single-use `confirmation_token` minted by the social confirm flow. Without
- * either it is refused with 422 `step_up_required`, naming the proofs it can
+ * single-use `confirmation_token` minted by the social confirm flow or for a
+ * one-time code sent to its own address. Without either it is refused with 422 `step_up_required`, naming the proofs it can
  * send in `accepts`.
  *
  * A confirmation token is consumed only when nothing else in the request has
