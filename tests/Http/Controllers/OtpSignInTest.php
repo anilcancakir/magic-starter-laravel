@@ -9,6 +9,7 @@ use AnilcanCakir\MagicStarter\Contracts\SendsEmailOtpCodes;
 use AnilcanCakir\MagicStarter\Contracts\SendsOtpCodes;
 use AnilcanCakir\MagicStarter\Contracts\UpdatesUserProfiles;
 use AnilcanCakir\MagicStarter\Contracts\VerifiesOtpCodes;
+use AnilcanCakir\MagicStarter\Events\UnverifiedAccountClaimed;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\SocialAccount;
@@ -26,6 +27,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Foundation\Http\Middleware\TrimStrings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
@@ -36,6 +38,7 @@ use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\HasApiTokens;
 use Laravel\Sanctum\SanctumServiceProvider;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 
 /**
  * One-time codes over both channels, through the package's own throttled routes.
@@ -193,6 +196,22 @@ final class OtpSignInTest extends TestCase
         $this->postJson($endpoint, ['email' => [self::EMAIL], 'code' => '123456'])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['email']);
+    }
+
+    /**
+     * An app may switch Laravel's trimming off. The limiter trims the phone, so
+     * a code cached under the untrimmed one would be counted in another bucket.
+     */
+    #[DataProvider('endpoints')]
+    public function test_a_phone_with_a_trailing_newline_is_refused(string $endpoint): void
+    {
+        $this->withoutMiddleware(TrimStrings::class);
+
+        $this->postJson($endpoint, ['phone' => self::PHONE . "\n", 'code' => '123456'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['phone']);
+
+        $this->assertSame([], $this->outbox->codes);
     }
 
     #[DataProvider('endpoints')]
@@ -400,6 +419,134 @@ final class OtpSignInTest extends TestCase
         $this->assertSame(['auth_token'], DB::table('personal_access_tokens')->pluck('name')->all());
         $this->assertSame(0, SocialAccount::query()->count());
         Event::assertDispatchedTimes(Verified::class, 1);
+    }
+
+    public function test_a_claim_hands_the_account_to_a_listener_once_every_way_in_is_gone(): void
+    {
+        $user = $this->makeUser([
+            'phone' => self::PHONE,
+            'remember_token' => 'pre-registrant',
+        ]);
+        $user->createToken('pre-registrant');
+        $seen = [];
+        $outside = DB::transactionLevel();
+        Event::listen(UnverifiedAccountClaimed::class, function (UnverifiedAccountClaimed $event) use (&$seen): void {
+            $row = DB::table('users')->where('id', $event->user->getAuthIdentifier())->sole();
+            $seen[] = [
+                'via' => $event->via,
+                'email' => $row->email,
+                'password' => $row->password,
+                'phone' => $row->phone,
+                'verified' => $row->email_verified_at,
+                'tokens' => DB::table('personal_access_tokens')->count(),
+                'level' => DB::transactionLevel(),
+            ];
+        });
+        Event::listen(Verified::class, function () use (&$seen): void {
+            $seen[] = 'verified';
+        });
+
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]])
+            ->assertOk()
+            ->assertJsonPath('data.user.id', $user->getKey());
+
+        $this->assertSame(
+            [
+                [
+                    'via' => 'otp',
+                    'email' => self::EMAIL,
+                    'password' => null,
+                    'phone' => null,
+                    'verified' => null,
+                    'tokens' => 0,
+                    'level' => $outside + 1,
+                ],
+                'verified',
+            ],
+            $seen,
+        );
+    }
+
+    public function test_a_listener_that_throws_leaves_the_account_as_it_was(): void
+    {
+        $user = $this->makeUser([
+            'phone' => self::PHONE,
+            'remember_token' => 'pre-registrant',
+        ]);
+        $user->createToken('pre-registrant');
+        $before = DB::table('users')->sole();
+        Event::listen(UnverifiedAccountClaimed::class, function (): void {
+            throw new RuntimeException('The listener failed.');
+        });
+
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]])
+            ->assertInternalServerError();
+
+        $this->assertEquals($before, DB::table('users')->sole());
+        $this->assertNotNull($before->password);
+        $this->assertNull($before->email_verified_at);
+        $this->assertSame(['pre-registrant'], DB::table('personal_access_tokens')->pluck('name')->all());
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $attributes  The account on the address, or null for none.
+     */
+    #[DataProvider('signInsThatClaimNothing')]
+    public function test_a_sign_in_that_claims_nothing_dispatches_no_claim(?array $attributes, int $status): void
+    {
+        config([
+            'magic-starter.features' => [...$this->features(), Features::twoFactorAuthentication()],
+            'magic-starter.otp.registration' => true,
+        ]);
+        Event::fake([
+            UnverifiedAccountClaimed::class,
+        ]);
+
+        if ($attributes !== null) {
+            $this->makeUser($attributes);
+        }
+
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]])
+            ->assertStatus($status);
+
+        Event::assertNotDispatched(UnverifiedAccountClaimed::class);
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>|null, int}>
+     */
+    public static function signInsThatClaimNothing(): array
+    {
+        return [
+            'a settled account' => [['email_verified_at' => '2026-12-01 00:00:00'], 200],
+            'a confirmed second factor' => [
+                ['two_factor_secret' => 'secret', 'two_factor_confirmed_at' => '2026-12-01 00:00:00'],
+                200,
+            ],
+            'a refused guest' => [['is_guest' => true], 409],
+            'a new account' => [null, 200],
+        ];
+    }
+
+    public function test_a_claim_without_a_listener_keeps_the_other_columns(): void
+    {
+        $user = $this->makeUser([
+            'name' => 'Typed by the first registrant',
+            'locale' => 'tr',
+            'timezone' => 'Europe/Istanbul',
+        ]);
+
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]])->assertOk();
+
+        $claimed = $user->fresh();
+        $this->assertNotNull($claimed->email_verified_at);
+        $this->assertSame('Typed by the first registrant', $claimed->name);
+        $this->assertSame('tr', $claimed->locale);
+        $this->assertSame('Europe/Istanbul', $claimed->timezone);
     }
 
     public function test_a_verified_account_keeps_its_password_and_sessions(): void
@@ -678,6 +825,131 @@ final class OtpSignInTest extends TestCase
         }
 
         $this->submitCode(['email' => self::EMAIL, 'code' => $code])->assertOk();
+    }
+
+    #[DataProvider('recipients')]
+    public function test_a_new_code_gives_the_same_address_its_guesses_back(string $field, string $recipient): void
+    {
+        $this->makeUser([
+            'email_verified_at' => now(),
+            'phone' => self::PHONE,
+        ]);
+        $this->freezeSecond();
+        $this->requestCode([$field => $recipient], '203.0.113.7')->assertOk();
+        $code = $this->outbox->codes[$recipient];
+
+        foreach (range(1, 5) as $ignored) {
+            $this->submitCode([$field => $recipient, 'code' => $this->wrong($code)], address: '203.0.113.7')
+                ->assertUnauthorized();
+        }
+        $this->submitCode([$field => $recipient, 'code' => $code], address: '203.0.113.7')
+            ->assertTooManyRequests()
+            ->assertHeader('Retry-After', 300);
+
+        $this->travel(31)->seconds();
+        $this->requestCode([$field => $recipient], '203.0.113.7')->assertOk();
+        $this->submitCode(
+            [$field => $recipient, 'code' => $this->outbox->codes[$recipient]],
+            address: '203.0.113.7',
+        )->assertOk();
+    }
+
+    /**
+     * The count restarts with every send, so it must run the same for a recipient
+     * nobody holds, or the refusals would tell which addresses have an account.
+     */
+    public function test_the_guess_count_does_not_tell_whether_an_account_exists(): void
+    {
+        $this->makeUser([
+            'email_verified_at' => now(),
+        ]);
+        $this->freezeSecond();
+
+        $known = $this->guessThroughTwoCodes(self::EMAIL, '203.0.113.7');
+        $this->travel(1)->hours();
+        $unknown = $this->guessThroughTwoCodes('nobody@example.com', '203.0.113.8');
+
+        $this->assertSame($known, $unknown);
+        $this->assertSame(
+            [401, 200, 401, 401, 401, 401, 401, 429, 200, 401, 401, 401, 401, 401, 429],
+            array_column($known, 'status'),
+        );
+    }
+
+    /**
+     * Only an account, or one the sign-in creates, uses a code, so a count that
+     * restarts with the use would tell a stranger that the address has one.
+     */
+    #[DataProvider('recipients')]
+    public function test_the_guess_count_does_not_tell_that_a_code_was_used(string $field, string $recipient): void
+    {
+        $this->makeUser([
+            'email_verified_at' => now(),
+            'phone' => self::PHONE,
+        ]);
+        $this->freezeSecond();
+        $this->requestCode([$field => $recipient])->assertOk();
+        $code = $this->outbox->codes[$recipient];
+        $stranger = fn (): TestResponse => $this->submitCode(
+            [$field => $recipient, 'code' => $this->wrong($code)],
+            address: '203.0.113.7',
+        );
+
+        $remaining = [
+            $stranger()->headers->get('X-RateLimit-Remaining'),
+            $stranger()->headers->get('X-RateLimit-Remaining'),
+        ];
+        $this->submitCode([$field => $recipient, 'code' => $code], address: '203.0.113.8')->assertOk();
+
+        foreach (range(1, 3) as $ignored) {
+            $remaining[] = $stranger()->assertUnauthorized()->headers->get('X-RateLimit-Remaining');
+        }
+
+        $this->assertSame(['4', '3', '2', '1', '0'], $remaining);
+        $stranger()->assertTooManyRequests();
+    }
+
+    public function test_two_addresses_do_not_share_a_guess_count(): void
+    {
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $guess = [
+            'email' => self::EMAIL,
+            'code' => $this->wrong($this->outbox->codes[self::EMAIL]),
+        ];
+
+        foreach (range(1, 5) as $ignored) {
+            $this->submitCode($guess, address: '203.0.113.7')->assertUnauthorized();
+        }
+
+        $this->submitCode($guess, address: '203.0.113.7')->assertTooManyRequests();
+        $this->submitCode($guess, address: '203.0.113.8')->assertUnauthorized();
+    }
+
+    public function test_guesses_for_a_recipient_without_a_code_are_still_limited(): void
+    {
+        $guess = [
+            'email' => self::EMAIL,
+            'code' => '000000',
+        ];
+
+        foreach (range(1, 5) as $ignored) {
+            $this->submitCode($guess, address: '203.0.113.7')->assertUnauthorized();
+        }
+
+        $this->submitCode($guess, address: '203.0.113.7')->assertTooManyRequests();
+    }
+
+    public function test_the_case_of_an_email_opens_no_second_guess_count(): void
+    {
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $wrong = $this->wrong($this->outbox->codes[self::EMAIL]);
+
+        foreach ([self::EMAIL, 'ADA@example.com', 'Ada@Example.com', ' ada@EXAMPLE.com ', self::EMAIL] as $spelling) {
+            $this->submitCode(['email' => $spelling, 'code' => $wrong], address: '203.0.113.7')->assertUnauthorized();
+        }
+
+        $this->submitCode(['email' => 'ADA@EXAMPLE.COM', 'code' => $wrong], address: '203.0.113.7')
+            ->assertTooManyRequests();
     }
 
     public function test_one_address_sends_to_thirty_recipients_in_a_window(): void
@@ -1035,6 +1307,42 @@ final class OtpSignInTest extends TestCase
     private function submitCode(array $payload, array $headers = [], ?string $address = null): TestResponse
     {
         return $this->fromAddress($address)->postJson('/auth/otp/verify', $payload, $headers);
+    }
+
+    /**
+     * Guess once before any code, then six times at each of two codes, and
+     * return what every answer shows of the count.
+     *
+     * @return list<array{status: int, remaining: string|null, retry: string|null, body: string|false}>
+     */
+    private function guessThroughTwoCodes(string $email, string $address): array
+    {
+        $guess = fn (string $code): TestResponse => $this->submitCode(
+            ['email' => $email, 'code' => $code],
+            address: $address,
+        );
+        $answers = [$guess('000000')];
+
+        foreach (range(1, 2) as $ignored) {
+            $answers[] = $this->requestCode(['email' => $email], $address);
+            $wrong = $this->wrong($this->outbox->codes[$email]);
+
+            foreach (range(1, 6) as $alsoIgnored) {
+                $answers[] = $guess($wrong);
+            }
+
+            $this->travel(31)->seconds();
+        }
+
+        return array_map(
+            static fn (TestResponse $answer): array => [
+                'status' => $answer->status(),
+                'remaining' => $answer->headers->get('X-RateLimit-Remaining'),
+                'retry' => $answer->headers->get('Retry-After'),
+                'body' => $answer->status() === 429 ? '' : $answer->getContent(),
+            ],
+            $answers,
+        );
     }
 
     /**

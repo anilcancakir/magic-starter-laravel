@@ -12,6 +12,7 @@ Sign in with Google, Apple, GitHub and Microsoft through a backend-hosted browse
 - [Accounts and Identity](#accounts-and-identity)
   - [Provisional links](#provisional-links)
   - [Claiming an unverified account](#claiming-an-unverified-account)
+  - [Data the first registrant saved](#claimed-account-data)
 - [Connect a Provider](#connect-a-provider)
 - [Disconnect a Provider](#disconnect-a-provider)
 - [Set a Password](#set-a-password)
@@ -362,6 +363,40 @@ Apple grants of the deleted links are revoked after the commit. The owner keeps 
 
 > [!NOTE]
 > The sign-in is still refused with `social_email_taken` when the account's address is verified, when the user model does not implement `MustVerifyEmail`, when the provider does not vouch for the email (Microsoft), when the stored address is only a lookalike of the vouched one (MySQL's default collation holds `gmàil.com` equal to `gmail.com`), when the account holds a confirmed link (a provider already proved an owner, so the address was verified once and has since changed), and when `Features::twoFactorAuthentication()` is on and the account confirmed a second factor: a sign-in never skips it, and a password reset by the same mailbox owner would still meet the challenge. With the package's trait a guest counts as verified and is never claimed.
+
+<a name="claimed-account-data"></a>
+### Data the first registrant saved
+
+A claim keeps the teams and whatever the first registrant saved in your own tables. Often that is the owner's own data: they signed up with a password, never opened the verification mail, and now sign in with Google or an emailed code. It can also belong to somebody who typed in an address that is not theirs. The package cannot tell the two apart, so do not delete it at the claim. Either keep sensitive data out of an unverified account, with Laravel's `verified` middleware on the routes that save it, or set the rows aside at the claim and ask the person, without showing what the rows hold, whether to bring them back.
+
+`AnilcanCakir\MagicStarter\Events\UnverifiedAccountClaimed` is the point to set them aside. `$event->via` is the provider's name (`google`), or `otp` when an [emailed one-time code](authentication.md#otp-unverified-accounts) claimed the account.
+
+```php
+use AnilcanCakir\MagicStarter\Events\UnverifiedAccountClaimed;
+use Illuminate\Support\Facades\Event;
+
+// `set_aside_at` is a column of your own; the app lists only rows where it is null.
+Event::listen(UnverifiedAccountClaimed::class, function (UnverifiedAccountClaimed $event): void {
+    Bookmark::query()
+        ->where('user_id', $event->user->getAuthIdentifier())
+        ->update(['set_aside_at' => now()]);
+});
+```
+
+It fires once per claim, after the removals above and before the identity is linked and the address marked verified. `$event->user` carries the claimant's own address, and its row is locked. To change the user, change and save `$event->user` itself: an emailed code and the native token endpoint answer from that instance, so a change made through another one is stored but the answer shows the old values. A sign-in that claims nothing dispatches nothing.
+
+> [!WARNING]
+> The event is dispatched synchronously, inside the claim's transaction, and a queued listener is not supported. Only database writes on the claim's connection, the default one, roll back with it. Put file changes and network calls in `DB::afterCommit()`: another listener may throw, and linking the identity comes after the event and can still refuse the sign-in.
+
+A listener that throws rolls the claim back, so the account keeps its password, tokens and unverified address, and the sign-in fails with a 500. Trying again needs a fresh credential:
+
+| Sign-in | What is spent |
+|---------|---------------|
+| Browser flow | The state. The 500 is what the browser shows at the callback; it does not return to the app, which has to start a new flow. |
+| Native token endpoint | The Google ID token or the Apple nonce. The client asks the SDK for a new ID token, with a new nonce for Apple. |
+| Emailed code | The code. The person asks for a new one. |
+
+A **password reset** by the mailbox owner is not a claim and does not dispatch the event. It replaces the password, rotates the remember token and deletes the [provisional links](#provisional-links); the tokens go only when there was such a link. To treat the data the same way there, listen for Laravel's `Illuminate\Auth\Events\PasswordReset` and act only while `$event->user->hasVerifiedEmail()` is false. The reset does not verify the address, so the check holds again on the next reset, and a later provider or emailed-code sign-in still claims the account and removes the password just set. That event runs after the new password is saved and outside a transaction, so a listener that throws does not undo the reset.
 
 ---
 

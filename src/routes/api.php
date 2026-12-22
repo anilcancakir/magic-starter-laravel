@@ -115,6 +115,7 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
         Route::prefix('auth')->middleware(['throttle:magic-starter-auth-password-reset'])->group(function (): void {
             Route::post('forgot-password', [PasswordResetController::class, 'sendResetLinkEmail']);
             Route::post('reset-password', [PasswordResetController::class, 'reset']);
+            Route::post('reset-password/check', [PasswordResetController::class, 'check']);
         });
 
         Route::prefix('auth')->middleware(['throttle:magic-starter-2fa-challenge'])->group(function (): void {

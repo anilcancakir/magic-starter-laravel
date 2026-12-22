@@ -35,10 +35,11 @@ Every path sits under `{prefix}`, the `route_prefix` config value (`api/v1` by d
 | `GET {prefix}/auth/user` | `auth:sanctum` | | none |
 | `POST {prefix}/auth/forgot-password` | none | | 3 a minute per IP and email |
 | `POST {prefix}/auth/reset-password` | none | | 3 a minute per IP and email |
+| `POST {prefix}/auth/reset-password/check` | none | | 3 a minute per IP and email |
 | `POST {prefix}/auth/guest` | none | `guest-auth` | 10 a minute per IP and device ID |
 | `POST {prefix}/auth/guest/claim` | `auth:sanctum` | `guest-auth` | 10 a minute per IP |
 | `POST {prefix}/auth/otp/send` | none | `phone-otp` or `email-otp` | 30 per 15 minutes per IP, 3 of them to one recipient; one per 30 seconds and 5 per 15 minutes per recipient |
-| `POST {prefix}/auth/otp/verify` | none | `phone-otp` or `email-otp` | 30 a minute per IP; 5 guesses in 5 minutes per IP and recipient; 10 wrong guesses per code |
+| `POST {prefix}/auth/otp/verify` | none | `phone-otp` or `email-otp` | 30 a minute per IP; 5 guesses per IP for each code sent; 10 wrong guesses per code |
 | `POST {prefix}/auth/two-factor-challenge` | none | `two-factor-authentication` | 5 a minute per IP and challenge token |
 | `PUT {prefix}/user/current-team` | `auth:sanctum` | `teams` | none |
 
@@ -113,6 +114,8 @@ Provide either `email` or `phone` -- at least one is required.
 | `remember_me` | boolean | Optional. `true`, `false`, `1`, `0`, `"1"` or `"0"`; anything else answers 422. |
 
 `remember_me: true` gives the token the `remember_me_expiration_minutes` lifetime instead of `token_expiration_minutes`; when that is `null` the token falls back to `token_expiration_minutes`. When both are `null` the token does not expire unless `sanctum.expiration` says so. See [Configuration](../getting-started/configuration.md).
+
+With `token_idle_minutes` set, a token of any age that went unused for longer than that answers 401 as well. See [Idle Tokens](../getting-started/configuration.md#idle-tokens).
 
 ### Success Response (200)
 
@@ -340,7 +343,7 @@ Google, Apple, GitHub and Microsoft sign-in, plus connecting and disconnecting p
 <a name="password-reset"></a>
 ## Password Reset
 
-A two-step flow: first request a reset link, then submit the new password with the token received via email.
+A two-step flow: first request a reset link, then submit the new password with the token received via email. In between, the client can check that the token is still good.
 
 ### Send Reset Link
 
@@ -375,6 +378,48 @@ Sends a password reset email. Always returns 200 regardless of whether the email
 
 > [!NOTE]
 > The reset link points to your frontend application: `MagicStarterServiceProvider::boot()` builds `{frontend}/auth/reset-password?token=...&email=...`, where `{frontend}` is `config('magic-starter.frontend_url')`, falling back to `config('app.frontend_url')` and then the application's own root. Set `MAGIC_STARTER_FRONTEND_URL`.
+
+### Check the Reset Token
+
+Tells whether the token from the email is still good, so the client can say that a link has expired before it asks for a new password. The check does not consume the token.
+
+**Endpoint:** `POST {prefix}/auth/reset-password/check`
+
+**Middleware:** `throttle:magic-starter-auth-password-reset`
+
+**Rate Limit:** 3 requests per minute, keyed by IP + email. The request for a link, the check and the reset share these three.
+
+#### Request Body
+
+```json
+{
+  "token": "a1b2c3d4...",
+  "email": "user@example.com"
+}
+```
+
+| Field   | Type   | Rules                                     |
+|---------|--------|-------------------------------------------|
+| `token` | string | Required. The reset token from the email. |
+| `email` | string | Required. Email.                          |
+
+#### Success Response (204)
+
+No body. The token still resets the password afterwards.
+
+#### Error Response (422)
+
+One answer for a wrong, expired, used or replaced token and for an address without an account, so it does not tell whether the account exists. Each of them costs one hash check, which outweighs the few lookups they differ by.
+
+```json
+{
+  "data": null,
+  "message": "This password reset token is invalid."
+}
+```
+
+> [!NOTE]
+> The equal cost holds for the `database` and `cache` drivers of `auth.passwords`, and needs a default cache store that keeps its values between requests. A token repository of your own has to do one hash check for a missing or expired token itself.
 
 ### Reset Password
 
@@ -559,7 +604,7 @@ Event::listen(GuestClaimed::class, function (GuestClaimed $event): void {
 <a name="one-time-codes"></a>
 ## One-Time Codes
 
-A two-step sign-in without a password: send a 6-digit code to a phone number or an email address, then verify the code to receive an auth token. A code lives 5 minutes, works once, and is dead after 5 wrong guesses. A new code replaces the previous one.
+A two-step sign-in without a password: send a 6-digit code to a phone number or an email address, then verify the code to receive an auth token. A code lives 5 minutes, works once, and is dead after 10 wrong guesses, of which one IP gets 5. A new code replaces the previous one and starts with fresh guesses.
 
 > [!NOTE]
 > The endpoints exist when `phone-otp` or `email-otp` is in `config('magic-starter.features')`. `phone` is accepted only with `phone-otp` on, `email` only with `email-otp` on.
@@ -605,7 +650,7 @@ Verifies the code and signs in the user who holds the phone number or the email 
 
 **Middleware:** `throttle:magic-starter-otp`
 
-**Rate Limit:** 30 requests per minute per IP, and `otp.max_guesses` (5) in 5 minutes per IP + recipient.
+**Rate Limit:** 30 requests per minute per IP, and `otp.max_guesses` (5) per IP for each code sent, counted on after the code is used. When no code went to the recipient in the last 5 minutes, that second limit counts per IP + recipient over 5 minutes. A refusal is a `429` with `Retry-After` in seconds.
 
 #### Request Body
 
@@ -629,7 +674,7 @@ Same shape as the [Login](#login) success response, also when the code created t
 
 #### Error Response (401)
 
-Returned for a wrong, expired, spent or dead code alike. After 10 wrong guesses only a new code helps; one IP gets a `429` after 5.
+Returned for a wrong, expired, spent or dead code alike. After 10 wrong guesses only a new code helps; one IP gets a `429` after 5, until a new code is sent or the 5 minutes since its first guess are over (`Retry-After` holds the seconds left).
 
 ```json
 {
@@ -677,6 +722,22 @@ A guest session is not converted by the sign-in: post its token to [`auth/guest/
 ### Unverified Accounts
 
 An email code proves the mailbox, but the account on that address may have been registered by somebody else. When the user model implements `MustVerifyEmail` and the address was never verified, the sign-in claims the account the way a [social sign-in](social-login.md#claiming-an-unverified-account) does: the password is removed, the remember token rotated, the phone removed when `phone-otp` is on, every token, approved device code and provisional provider link deleted, and the address marked verified.
+
+The rest of the row, and whatever was saved in your own tables, stays. Often the first registrant and the person with the code are the same: they signed up with a password and never verified the address. The package cannot tell, so set the rows aside rather than delete them, or require a verified address before sensitive data is saved. `AnilcanCakir\MagicStarter\Events\UnverifiedAccountClaimed` is the point to set them aside: it is dispatched synchronously inside the claim's transaction, before the address is marked verified, with `$event->via` set to `otp`.
+
+```php
+use AnilcanCakir\MagicStarter\Events\UnverifiedAccountClaimed;
+use Illuminate\Support\Facades\Event;
+
+// `set_aside_at` is a column of your own; the app lists only rows where it is null.
+Event::listen(UnverifiedAccountClaimed::class, function (UnverifiedAccountClaimed $event): void {
+    Bookmark::query()
+        ->where('user_id', $event->user->getAuthIdentifier())
+        ->update(['set_aside_at' => now()]);
+});
+```
+
+A listener that throws rolls the claim back and the sign-in answers 500. The code is spent by then, so the person asks for a new one. What rolls back, how to change the user in the listener, and why a password reset does not dispatch the event are described under [Data the first registrant saved](social-login.md#claimed-account-data).
 
 An account with confirmed two-factor is not claimed and meets the challenge. The sign-in is refused with `409 email_unconfirmed` when a provider already proved another owner for the account, when a guest account holds the address, and when the code went to a lookalike of the stored address, which a MySQL collation calls equal (`gmàil.com` and `gmail.com`). A user model that does not implement `MustVerifyEmail` cannot be claimed: its account signs in by an email code only while `email_verified_at` is set. With `email-otp` on, changing the address through `PUT user/profile` clears that column, with or without `email-verification`. A phone has no verified state, so a phone code signs in the account as it is.
 
@@ -845,7 +906,7 @@ Authorization is enforced via the `switchTo` Gate -- the user must be permitted 
 | Treating a `200` from login as signed in | When the answer carries `"two_factor": true` it holds a `two_factor_token`, not a Sanctum token. Post it to the two-factor challenge. |
 | Letting the reset link open the backend host | Set `MAGIC_STARTER_FRONTEND_URL`; the link is built from `frontend_url`. |
 | Sending the guest token as the bearer on `auth/guest/claim` | Authenticate as the target account and put the guest session's token in the body. |
-| Queueing a listener for `GuestClaimed` | The event runs inside the claim's transaction. Keep the listener synchronous and let it throw to undo the claim. |
+| Queueing a listener for `GuestClaimed` or `UnverifiedAccountClaimed` | The event runs inside the claim's transaction. Keep the listener synchronous and let it throw to undo the claim. |
 | Expecting `auth.phone` or `auth.email` to switch on OTP | They only name the identifiers of the password login and registration. One-time codes need the `phone-otp` or `email-otp` feature. |
 | Binding `SendsOtpCodes` to deliver email codes | It only ever receives phone numbers. Bind `SendsEmailOtpCodes` to replace the package's mail. |
 | Retrying login in a loop | The limiter allows 5 attempts a minute per IP and email, then answers `429`. |

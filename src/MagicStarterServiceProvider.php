@@ -38,6 +38,7 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Notifications\Events\NotificationSending;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
@@ -583,6 +584,9 @@ class MagicStarterServiceProvider extends ServiceProvider
             // host whose `magic_starter_mail_sends` table was never published.
             $this->schedulePruneMailSends();
 
+            // Not gated here either: the entry itself asks whether an idle limit applies.
+            $this->schedulePruneIdleTokens();
+
             // Registered with the feature, like the reconciler (3.4d): the table
             // the command prunes exists only once the audit migration does.
             if (Features::hasAuditFeatures()) {
@@ -988,6 +992,34 @@ class MagicStarterServiceProvider extends ServiceProvider
     }
 
     /**
+     * Put the prune of idle access tokens on the schedule, daily, while `token_idle_minutes` applies.
+     *
+     * Laravel's own `model:prune` for the token model Sanctum uses, read when
+     * the scheduler resolves so a host's subclass is the one pruned. A host
+     * model that does not extend the package's knows no idle limit and gets no
+     * entry. `withoutOverlapping()` and `onOneServer()` as in
+     * {@see self::schedulePruneBillingRecords()}. The time of day is
+     * `magic-starter.schedule.idle_tokens_prune`; daily is enough because an
+     * idle token is refused whether or not its row is still there.
+     */
+    private function schedulePruneIdleTokens(): void
+    {
+        $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
+            $model = Sanctum::personalAccessTokenModel();
+
+            if (! is_a($model, Models\PersonalAccessToken::class, true) || $model::idleMinutes() === null) {
+                return;
+            }
+
+            $schedule->command('model:prune', ['--model' => $model])
+                ->name('magic-starter idle tokens prune')
+                ->cron($this->scheduledTime('idle_tokens_prune', '0 0 * * *'))
+                ->withoutOverlapping()
+                ->onOneServer();
+        });
+    }
+
+    /**
      * Put `magic-starter:billing:prune` on the schedule, daily.
      *
      * Attached through `callAfterResolving()` for the reason
@@ -1228,6 +1260,33 @@ class MagicStarterServiceProvider extends ServiceProvider
     }
 
     /**
+     * The part of the guess limit's key that names the recipient and the latest send to it.
+     *
+     * With no send in the life of a code the recipient alone is counted, so
+     * guessing at nothing stays limited. The count shows that a code was sent,
+     * as the send limit does, but not whether it was used or an account holds
+     * the recipient: `OtpController::send()` caches an id for every recipient,
+     * and nothing deletes it when the code is used.
+     */
+    private function otpGuessKey(string $recipientKey): string
+    {
+        // 1. The bare recipient, spelled as `recipient()` on the requests spells
+        //    it, or the id of the send would not be found.
+        $recipient = Str::after($recipientKey, '|');
+
+        // 2. Validation has not run yet, and a phone is a cache key as typed (an
+        //    email is hashed): one no code can be sent to is not looked up.
+        if (! str_contains($recipient, '@') && ! Str::isMatch('/^\+\d{1,15}$/D', $recipient)) {
+            return $recipientKey;
+        }
+
+        // 3. A random id rather than the code, which is gone once it is used.
+        $sendId = Cache::get(Actions\CacheOtpVerifier::sendKey($recipient));
+
+        return is_string($sendId) ? $recipientKey . '|' . $sendId : $recipientKey;
+    }
+
+    /**
      * Configure named rate limiters for Magic Starter endpoints.
      */
     private function configureRateLimiting(): void
@@ -1321,12 +1380,13 @@ class MagicStarterServiceProvider extends ServiceProvider
 
             // 1. One address may not spray guesses over many recipients, nor
             //    spend the guesses of one code: `CacheOtpVerifier` allows twice
-            //    as many across addresses.
+            //    as many across addresses. The second limit restarts with every
+            //    send, so whoever mistyped can ask for a new code and use it.
             if (! $request->is('*otp/send*')) {
                 return [
                     Limit::perMinute(30)->by('otp-verify-ip|' . $address),
                     Limit::perSecond($guesses, Actions\CacheOtpVerifier::TTL_SECONDS)
-                        ->by($address . '|verify|' . $recipient),
+                        ->by($address . '|verify|' . $this->otpGuessKey($recipient)),
                 ];
             }
 

@@ -10,6 +10,7 @@ Every setting in `config/magic-starter.php`: the feature toggles, authentication
 - [All Config Keys](#all-config-keys)
 - [Authentication Identity](#authentication-identity)
 - [Route Prefix](#route-prefix)
+- [Idle Tokens](#idle-tokens)
 - [Storage Disks](#storage-disks)
 - [UUID Configuration](#uuid-configuration)
 - [Model Resolution](#model-resolution)
@@ -174,6 +175,7 @@ Every key available in `config/magic-starter.php`:
 | `invitation_confirm_email_mismatch` | `false` | When `true`, any signed-in, non-guest user who holds an email address and accepts an invitation sent to another email is answered `409 email_mismatch` and joins on a repeat request carrying `confirm_email_mismatch: true`; a user without an address, and a guest-auth account even with one, keeps the `403 wrong_email`. See [Accept Invitation](../basics/teams.md#accept-invitation) |
 | `token_expiration_minutes` | `null` | Lifetime in minutes of every authentication token the package issues (login, registration, the token handed out once a 2FA challenge is completed, OTP, guest, social). The 2FA challenge token itself lives for `two_factor.challenge_token_ttl` only. When both this and `remember_me_expiration_minutes` are `null`, tokens do not expire unless `sanctum.expiration` says so |
 | `remember_me_expiration_minutes` | `null` | Lifetime in minutes that replaces `token_expiration_minutes` for a password sign-in that sent `remember_me: true` (including the 2FA challenge that finishes it); `null`, `0` or an empty value falls back to `token_expiration_minutes`. Set both keys, with this one at least as long as the other, and keep `sanctum.expiration` `null` or at least as long as this one (Sanctum's guard also ages a token by its creation time). With only this key set, a sign-in without `remember_me` gets a token that never expires |
+| `token_idle_minutes` | `env('MAGIC_STARTER_TOKEN_IDLE')`, `null` | Minutes a token may go unused before it is refused with 401, counted from its last use; `null`, `0` or an empty value is off. See [Idle Tokens](#idle-tokens) |
 | `auth.email` | `true` | Whether email-based authentication is accepted for login and registration |
 | `auth.phone` | `false` | Whether phone-based authentication is accepted for login and registration |
 | `registration.requires_name` | `env('MAGIC_STARTER_REGISTRATION_REQUIRES_NAME', true)` | Whether `POST auth/register` refuses a request without a `name`, see [Registering Without a Name](../basics/authentication.md#registering-without-a-name) |
@@ -182,7 +184,7 @@ Every key available in `config/magic-starter.php`:
 | `otp.max_sends_per_ip` | `30` | Codes one IP sends to all recipients together per `otp.send_window_minutes`. Raise it when many of your users share an IP |
 | `otp.send_window_minutes` | `15` | Minutes the send limit counts over |
 | `otp.resend_seconds` | `30` | Seconds one recipient waits between two codes |
-| `otp.max_guesses` | `5` | Guesses one IP has for a recipient in 5 minutes, the life of a code. Twice as many wrong ones from all IPs together kill the code |
+| `otp.max_guesses` | `5` | Guesses one IP has at one code; a newly sent code starts from zero. Twice as many wrong ones from all IPs together kill the code |
 | `two_factor.company_name` | `env('APP_NAME', 'Laravel')` | Company name displayed in authenticator apps (Google Authenticator, Authy, etc.) |
 | `two_factor.recovery_codes_count` | `8` | Number of recovery codes generated when a user enables 2FA |
 | `two_factor.geoip_db_path` | `null` | Absolute path to MaxMind GeoIP2 `.mmdb` database file; read only for the location shown in the sessions list, and `null` disables it |
@@ -222,6 +224,7 @@ Every key available in `config/magic-starter.php`:
 | `schedule.support_article_images_prune` | `env('MAGIC_STARTER_SCHEDULE_SUPPORT_ARTICLE_IMAGES_PRUNE', '0 0 * * *')` | Cron expression for `magic-starter:support-articles:prune-images` (daily) |
 | `schedule.ai_runs_prune` | `env('MAGIC_STARTER_SCHEDULE_AI_RUNS_PRUNE', '0 * * * *')` | Cron expression for `magic-starter:ai-runs:prune` (hourly) |
 | `schedule.billing_expire_grants` | `env('MAGIC_STARTER_SCHEDULE_BILLING_EXPIRE_GRANTS', '0 * * * *')` | Cron expression for `magic-starter:billing:expire-grants` (hourly) |
+| `schedule.idle_tokens_prune` | `env('MAGIC_STARTER_SCHEDULE_IDLE_TOKENS_PRUNE', '0 0 * * *')` | Cron expression for the `model:prune` of idle tokens (daily, only while `token_idle_minutes` is set) |
 
 <a name="authentication-identity"></a>
 ## Authentication Identity
@@ -321,6 +324,25 @@ The mail strings sit under the same namespace: `magic-starter::mail.invitation.*
 Note that a published file WINS over the package's own, and Laravel reads it before the shipped catalogue. A published copy left behind after an upgrade keeps serving the old wording, and a locale test can end up measuring the copy rather than the catalogue.
 
 Selecting the locale is your application's job. This package resolves nothing on its own: put your locale middleware in `route_middleware` above, or these routes answer in `config('app.locale')` whatever the caller asked for.
+
+<a name="idle-tokens"></a>
+## Idle Tokens
+
+`token_expiration_minutes` counts from the sign-in, so a 90 day lifetime signs out a person who opens the app every day. `token_idle_minutes` counts from the last use instead: it signs out a device nobody used for that long and never one in regular use.
+
+```dotenv
+# 90 days
+MAGIC_STARTER_TOKEN_IDLE=129600
+```
+
+- A token unused for longer than the limit answers 401 like an unknown one; exactly the limit still works. A token that was never used counts from its creation.
+- It applies to every token, those issued before the setting included, so turning it on signs out each device already idle for that long.
+- It works beside `token_expiration_minutes`, `remember_me_expiration_minutes` and `sanctum.expiration`, whichever ends first. For a limit on idle time alone, leave those three `null`.
+- The last use is Sanctum's `last_used_at`. With `sanctum.last_used_at` set to `false` Sanctum does not write it, and the idle limit is off. After turning the tracking back on, wait as long as the limit before you set one: until then a token in daily use still carries its old last use, or none, and would be refused.
+- A request counts as a use when the bearer token authenticates it. A first-party request that Sanctum authenticates by the session cookie does not move `last_used_at`, nor does an open socket.
+- A token model of your own that extends the package's can override `idleMinutes()` to set its own limit. If it overrides `prunable()`, include the `idle()` scope, or the idle rows stay.
+- While the limit is on, the package schedules a daily `model:prune` of the idle tokens (`schedule.idle_tokens_prune`), so the application's scheduler has to run. `sanctum:prune-expired` does not delete them: it reads `expires_at` and `sanctum.expiration`.
+- An application that registers its own token model keeps the limit by extending `AnilcanCakir\MagicStarter\Models\PersonalAccessToken`.
 
 <a name="storage-disks"></a>
 ## Storage Disks
@@ -491,7 +513,7 @@ The full reference, including the refusals and the webhook, is in [Billing](../b
 <a name="scheduled-task-times"></a>
 ## Scheduled Task Times
 
-The package puts these maintenance tasks on the scheduler: the daily `magic-starter:audit:prune`, `mail:prune-sends`, `billing:prune` and `support-articles:prune-images`, and the hourly `magic-starter:ai-runs:prune` and `billing:expire-grants`. They all start at 00:00 or at minute 0, which collides with a shared box that runs its database dumps at midnight or its own spike on the hour. `config('magic-starter.schedule')` takes one cron expression per task, so a host moves each of them:
+The package puts these maintenance tasks on the scheduler: the daily `magic-starter:audit:prune`, `mail:prune-sends`, `billing:prune`, `support-articles:prune-images` and, with `token_idle_minutes` set, the `model:prune` of idle tokens, and the hourly `magic-starter:ai-runs:prune` and `billing:expire-grants`. They all start at 00:00 or at minute 0, which collides with a shared box that runs its database dumps at midnight or its own spike on the hour. `config('magic-starter.schedule')` takes one cron expression per task, so a host moves each of them:
 
 ```php
 'schedule' => [
@@ -525,6 +547,7 @@ All environment variables recognized by the package:
 | `MAGIC_STARTER_INVITATION_CONFIRM_EMAIL_MISMATCH` | `invitation_confirm_email_mismatch` | `false` | Let any signed-in, non-guest user with an email address confirm joining an invitation sent to a different email |
 | `MAGIC_STARTER_TOKEN_EXPIRATION` | `token_expiration_minutes` | `null` | Lifetime in minutes of every issued token |
 | `MAGIC_STARTER_REMEMBER_ME_EXPIRATION` | `remember_me_expiration_minutes` | `null` | Lifetime in minutes of a token from a password sign-in with `remember_me: true` |
+| `MAGIC_STARTER_TOKEN_IDLE` | `token_idle_minutes` | `null` | Minutes a token may go unused before it is refused |
 | `MAGIC_STARTER_AUTH_EMAIL` | `auth.email` | `true` | Enable email-based authentication |
 | `MAGIC_STARTER_AUTH_PHONE` | `auth.phone` | `false` | Enable phone-based authentication |
 | `MAGIC_STARTER_REGISTRATION_REQUIRES_NAME` | `registration.requires_name` | `true` | Refuse a registration without a name |
@@ -550,6 +573,7 @@ All environment variables recognized by the package:
 | `MAGIC_STARTER_SCHEDULE_SUPPORT_ARTICLE_IMAGES_PRUNE` | `schedule.support_article_images_prune` | `'0 0 * * *'` | Cron expression for `magic-starter:support-articles:prune-images` |
 | `MAGIC_STARTER_SCHEDULE_AI_RUNS_PRUNE` | `schedule.ai_runs_prune` | `'0 * * * *'` | Cron expression for `magic-starter:ai-runs:prune` |
 | `MAGIC_STARTER_SCHEDULE_BILLING_EXPIRE_GRANTS` | `schedule.billing_expire_grants` | `'0 * * * *'` | Cron expression for `magic-starter:billing:expire-grants` |
+| `MAGIC_STARTER_SCHEDULE_IDLE_TOKENS_PRUNE` | `schedule.idle_tokens_prune` | `'0 0 * * *'` | Cron expression for the `model:prune` of idle tokens |
 
 <a name="related-documentation"></a>
 ## Related Documentation

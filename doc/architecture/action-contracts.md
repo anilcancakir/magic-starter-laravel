@@ -586,7 +586,7 @@ Returns `true` when `$code` is the valid, unexpired code for `$recipient`, a pho
 lower-cased email address. The default reads the code from the Laravel cache (several servers need a
 shared store with atomic increments, such as Redis, Memcached or the database; the file store has
 none), passes it once, and refuses it after twice `otp.max_guesses` wrong guesses. The routes give one
-IP `otp.max_guesses` of them. A replacement, such as a third-party verification service, has to bound
+IP `otp.max_guesses` per code. A replacement, such as a third-party verification service, has to bound
 the guesses across IPs itself.
 
 > [!NOTE]

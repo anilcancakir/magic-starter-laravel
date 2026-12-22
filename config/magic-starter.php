@@ -530,11 +530,24 @@ return [
     | `remember_me: true` (and the 2FA challenge that finishes one). Null
     | falls back to the lifetime above.
     |
+    | Both count from the sign-in. The idle limit counts from the last use: a
+    | token of any age that went unused for more than this many minutes (since
+    | its creation when it was never used) is refused with 401, and one in
+    | regular use never is. It works beside the lifetimes, whichever ends
+    | first. Null turns it off, and so does `sanctum.last_used_at` set to
+    | false, since the last use is then unknown. After turning that tracking
+    | back on, wait as long as the limit before setting one: until then a token
+    | in daily use still carries its old last use. While the limit is on, the
+    | package schedules a daily prune of the idle tokens, which
+    | sanctum:prune-expired does not delete.
+    |
     */
 
     'token_expiration_minutes' => env('MAGIC_STARTER_TOKEN_EXPIRATION', null),
 
     'remember_me_expiration_minutes' => env('MAGIC_STARTER_REMEMBER_ME_EXPIRATION', null),
+
+    'token_idle_minutes' => env('MAGIC_STARTER_TOKEN_IDLE', null),
 
     /*
     |--------------------------------------------------------------------------
@@ -591,8 +604,9 @@ return [
     | `resend_seconds` apart, whatever address the requests come from; one
     | address gets half of them, rounded up. `max_sends_per_ip` caps what one
     | address sends to all recipients together: raise it when many of your users
-    | share one. One address may guess `max_guesses` times per code, and twice
-    | that from all addresses kills the code. All are positive whole numbers.
+    | share one. One address may guess `max_guesses` times per code, so a newly
+    | sent code starts from zero, and twice that from all addresses kills the
+    | code. All are positive whole numbers.
     |
     */
 
@@ -1787,5 +1801,6 @@ return [
         'support_article_images_prune' => env('MAGIC_STARTER_SCHEDULE_SUPPORT_ARTICLE_IMAGES_PRUNE', '0 0 * * *'),
         'ai_runs_prune' => env('MAGIC_STARTER_SCHEDULE_AI_RUNS_PRUNE', '0 * * * *'),
         'billing_expire_grants' => env('MAGIC_STARTER_SCHEDULE_BILLING_EXPIRE_GRANTS', '0 * * * *'),
+        'idle_tokens_prune' => env('MAGIC_STARTER_SCHEDULE_IDLE_TOKENS_PRUNE', '0 0 * * *'),
     ],
 ];
