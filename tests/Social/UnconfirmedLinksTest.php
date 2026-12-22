@@ -313,6 +313,35 @@ class UnconfirmedLinksTest extends TestCase
         $this->assertSame('apple', SocialAccount::query()->sole()->provider);
     }
 
+    /**
+     * MySQL's default collation holds `à` equal to `a`, so the lookup can return
+     * an account on an address the provider never vouched for. SQLite compares as
+     * the column says, which stands in for it here.
+     */
+    public function test_an_account_on_a_lookalike_address_is_refused_rather_than_claimed(): void
+    {
+        DB::connection()->getPdo()->sqliteCreateCollation(
+            'accent_blind',
+            fn (string $a, string $b): int => strcmp(str_replace('à', 'a', $a), str_replace('à', 'a', $b)),
+        );
+        Schema::table('users', function (Blueprint $table): void {
+            $table->string('email')->nullable()->collation('accent_blind')->change();
+        });
+        $user = $this->makeUser();
+        $user->forceFill([
+            'email' => str_replace('a', 'à', (string) $user->email),
+        ])->save();
+        $user->createToken('owner-phone');
+
+        $refusal = $this->refusalOf(fn () => $this->resolve($this->google()));
+
+        $this->assertSame('social_email_taken', $refusal->code());
+        $this->assertNotNull($user->fresh()?->password);
+        $this->assertNull($user->fresh()?->email_verified_at);
+        $this->assertSame(1, DB::table('personal_access_tokens')->count());
+        $this->assertSame(0, SocialAccount::query()->count());
+    }
+
     public function test_an_address_changed_while_the_claim_waited_on_the_lock_is_refused(): void
     {
         $user = $this->makeUser();

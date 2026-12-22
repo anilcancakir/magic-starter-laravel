@@ -351,7 +351,7 @@ When the mailbox owner completes a password reset or an email verification, the 
 
 A password registration proves nothing about the address either, so someone can register the owner's address with a password of their own. The owner then meets `social_email_taken` on every provider, and often has no idea the account exists.
 
-When the user model implements `MustVerifyEmail`, the account's address is still unverified, and the provider vouches for the identity's email, the sign-in claims the account instead of refusing it. A provider-verified email proves control of the mailbox the same way a password reset does. In one transaction, under a lock on the user row, the claim:
+When the user model implements `MustVerifyEmail`, the account's address is still unverified, and the provider vouches for exactly that address, the sign-in claims the account instead of refusing it. A provider-verified email proves control of the mailbox the same way a password reset does. In one transaction, under a lock on the user row, the claim:
 
 - removes the password and rotates the remember token;
 - revokes every token issued so far, deletes the account's approved device codes when `Features::deviceCode()` is on, and removes the phone when `Features::phoneOtp()` is on, since an OTP sign-in finds the account by it;
@@ -361,7 +361,7 @@ When the user model implements `MustVerifyEmail`, the account's address is still
 Apple grants of the deleted links are revoked after the commit. The owner keeps the account's teams and data, and can set a password from the profile.
 
 > [!NOTE]
-> The sign-in is still refused with `social_email_taken` when the account's address is verified, when the user model does not implement `MustVerifyEmail`, when the provider does not vouch for the email (Microsoft), when the account holds a confirmed link (a provider already proved an owner, so the address was verified once and has since changed), and when `Features::twoFactorAuthentication()` is on and the account confirmed a second factor: a sign-in never skips it, and a password reset by the same mailbox owner would still meet the challenge. With the package's trait a guest counts as verified and is never claimed.
+> The sign-in is still refused with `social_email_taken` when the account's address is verified, when the user model does not implement `MustVerifyEmail`, when the provider does not vouch for the email (Microsoft), when the stored address is only a lookalike of the vouched one (MySQL's default collation holds `gmàil.com` equal to `gmail.com`), when the account holds a confirmed link (a provider already proved an owner, so the address was verified once and has since changed), and when `Features::twoFactorAuthentication()` is on and the account confirmed a second factor: a sign-in never skips it, and a password reset by the same mailbox owner would still meet the challenge. With the package's trait a guest counts as verified and is never claimed.
 
 ---
 

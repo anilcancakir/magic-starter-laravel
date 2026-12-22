@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Default action deciding which user a verified provider identity signs in as.
@@ -126,8 +127,9 @@ class ResolveSocialUser implements ResolvesSocialUsers
     /**
      * The account already holding the identity's address, or null.
      *
-     * Exact comparison is enough: the identity lower-cases its address and
-     * every package write path stores addresses lower-cased.
+     * The identity lower-cases its address and every package write path stores
+     * addresses lower-cased. The database decides what else it calls equal, so
+     * the answer can be a lookalike, which {@see self::claimable()} refuses.
      */
     private function addressHolder(VerifiedIdentity $identity): ?Model
     {
@@ -197,6 +199,8 @@ class ResolveSocialUser implements ResolvesSocialUsers
     /**
      * Whether the identity may claim the holder's account.
      *
+     * The provider vouched for one address, and MySQL's default collation calls
+     * `gmàil.com` equal to `gmail.com`, so the stored one has to match exactly.
      * Only a holder that verifies addresses and has not verified this one is
      * claimable, the same test that keeps a new link on it provisional; the
      * package's trait answers verified for a guest, which is never claimed. A
@@ -211,6 +215,7 @@ class ResolveSocialUser implements ResolvesSocialUsers
     private function claimable(Model $holder, VerifiedIdentity $identity): bool
     {
         return $identity->emailVerified
+            && Str::lower((string) $holder->getAttribute('email')) === $identity->email
             && $holder instanceof Authenticatable
             && $holder instanceof MustVerifyEmail
             && ! $holder->hasVerifiedEmail()
