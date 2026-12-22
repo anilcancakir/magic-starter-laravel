@@ -1182,13 +1182,35 @@ class MagicStarterServiceProvider extends ServiceProvider
     }
 
     /**
+     * A request field as part of a limiter key, empty for anything but a string.
+     *
+     * A limiter runs before validation, so the field can still be an array,
+     * and joining one into the key would answer 500 instead of the 422.
+     */
+    private function inputKey(Request $request, string $field): string
+    {
+        $value = $request->input($field);
+
+        return is_string($value) ? $value : '';
+    }
+
+    /**
+     * The `email` field as part of a limiter key, folded the way the endpoints
+     * fold it, so each spelling of one address does not get attempts of its own.
+     */
+    private function emailKey(Request $request): string
+    {
+        return mb_strtolower(trim($this->inputKey($request, 'email')));
+    }
+
+    /**
      * Configure named rate limiters for Magic Starter endpoints.
      */
     private function configureRateLimiting(): void
     {
         // Authentication endpoints
         RateLimiter::for('magic-starter-auth-login', function ($request) {
-            return Limit::perMinute(5)->by($this->addressKey($request) . '|' . $request->input('email', ''));
+            return Limit::perMinute(5)->by($this->addressKey($request) . '|' . $this->emailKey($request));
         });
 
         RateLimiter::for('magic-starter-auth-register', function ($request) {
@@ -1253,27 +1275,27 @@ class MagicStarterServiceProvider extends ServiceProvider
         });
 
         RateLimiter::for('magic-starter-auth-password-reset', function ($request) {
-            return Limit::perMinute(3)->by($this->addressKey($request) . '|' . $request->input('email', ''));
+            return Limit::perMinute(3)->by($this->addressKey($request) . '|' . $this->emailKey($request));
         });
 
         // 2FA challenge
         RateLimiter::for('magic-starter-2fa-challenge', function ($request) {
-            return Limit::perMinute(5)->by($this->addressKey($request) . '|' . $request->input('two_factor_token', ''));
+            return Limit::perMinute(5)->by($this->addressKey($request) . '|' . $this->inputKey($request, 'two_factor_token'));
         });
 
         // Guest auth
         RateLimiter::for('magic-starter-guest-auth', function ($request) {
-            return Limit::perMinute(10)->by($this->addressKey($request) . '|' . $request->input('device_id', ''));
+            return Limit::perMinute(10)->by($this->addressKey($request) . '|' . $this->inputKey($request, 'device_id'));
         });
 
         // OTP endpoints - combined limiter for both send and verify
         RateLimiter::for('magic-starter-otp', function ($request) {
             $key = $this->addressKey($request);
             if ($request->is('*otp/send*')) {
-                return Limit::perMinute(2)->by($key . '|send|' . $request->input('phone', ''));
+                return Limit::perMinute(2)->by($key . '|send|' . $this->inputKey($request, 'phone'));
             }
 
-            return Limit::perMinute(5)->by($key . '|verify|' . $request->input('phone', ''));
+            return Limit::perMinute(5)->by($key . '|verify|' . $this->inputKey($request, 'phone'));
         });
 
         // Public settings
@@ -1344,7 +1366,7 @@ class MagicStarterServiceProvider extends ServiceProvider
             if (! is_string($token)) {
                 return [
                     Limit::perHour(3)->by('ip|' . $this->addressKey($request)),
-                    Limit::perDay(3)->by('email|' . mb_strtolower(trim((string) $request->input('email', '')))),
+                    Limit::perDay(3)->by('email|' . $this->emailKey($request)),
                 ];
             }
 

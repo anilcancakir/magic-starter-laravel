@@ -94,10 +94,45 @@ final class RateLimiterAddressKeyTest extends TestCase
     }
 
     /**
+     * A limiter runs before validation, so a field can still be of any JSON type.
+     */
+    #[DataProvider('addressKeyedLimiters')]
+    public function test_a_field_sent_as_an_array_is_counted_as_a_missing_one(string $name, string $method, string $path): void
+    {
+        $fields = ['email', 'phone', 'device_id', 'two_factor_token'];
+
+        $this->assertSame(
+            $this->keysFor($name, $method, $path, '203.0.113.7', input: array_fill_keys($fields, '')),
+            $this->keysFor($name, $method, $path, '203.0.113.7', input: array_fill_keys($fields, ['a'])),
+        );
+    }
+
+    /**
+     * The endpoints fold the address, so a key on the typed letters gives every spelling of one account its own bucket.
+     */
+    public function test_every_spelling_of_one_email_shares_a_bucket(): void
+    {
+        foreach (['magic-starter-auth-login' => '/auth/login', 'magic-starter-auth-password-reset' => '/auth/forgot-password'] as $name => $path) {
+            $this->assertSame(
+                $this->keysFor($name, 'POST', $path, '203.0.113.7'),
+                $this->keysFor($name, 'POST', $path, '203.0.113.7', input: ['email' => ' A@Example.TEST ']),
+                "{$name} must not hand a fresh bucket to each spelling of one address.",
+            );
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $input  replaces the default fields it names
      * @return list<string>
      */
-    private function keysFor(string $name, string $method, string $path, string $address, ?string $thread = null): array
-    {
+    private function keysFor(
+        string $name,
+        string $method,
+        string $path,
+        string $address,
+        ?string $thread = null,
+        array $input = [],
+    ): array {
         $limiter = RateLimiter::limiter($name);
 
         $this->assertNotNull($limiter, "The `{$name}` limiter is not registered.");
@@ -107,6 +142,7 @@ final class RateLimiterAddressKeyTest extends TestCase
             'phone' => '+905550000000',
             'device_id' => 'device-1',
             'two_factor_token' => 'token-1',
+            ...$input,
         ], [], [], ['REMOTE_ADDR' => $address]);
 
         if ($thread !== null) {

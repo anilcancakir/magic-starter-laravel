@@ -82,8 +82,10 @@ trait ConfirmsIdentity
         // 1. A password account confirms exactly as it always has.
         if ($this->userHasPassword()) {
             $hash = (string) $this->confirmingUser()?->getAuthPassword();
+            $password = $this->input($passwordField);
 
-            if (! Hash::check((string) $this->input($passwordField), $hash)) {
+            // The after hook also runs once the `string` rule has failed.
+            if (! is_string($password) || ! Hash::check($password, $hash)) {
                 $validator->errors()->add($passwordField, $mismatchMessage);
             }
 

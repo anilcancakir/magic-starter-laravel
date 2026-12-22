@@ -11,6 +11,8 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - **A user model extending `Model` with the `MustVerifyEmail` trait loads on Laravel 13.** Laravel 13 added `markEmailAsUnverified()` to the `MustVerifyEmail` contract. The trait now provides it, clearing `email_verified_at` with a plain `save()` as Illuminate's own trait does. Before this, a model implementing the contract on top of `Model` with only this trait failed with a fatal "contains 1 abstract method" error. The published User stub extends `Foundation\Auth\User`, which already inherits the method, so it was not affected. CI found this on the Testbench 11 upgrade (#208), and the test matrix now includes Laravel 13 on PHP 8.3 and 8.4. (`src/Traits/MustVerifyEmail.php`, `.github/workflows/ci.yml`)
+- **A field sent as an array no longer answers 500 before validation.** The limiters on login, password reset, the two-factor challenge, guest sign-in, OTP and the public support form joined the raw field into their key, so `{"email": ["a"]}` failed with "Array to string conversion"; it now counts as an empty field and the request gets its 422. A password sent as an array to an endpoint that confirms the identity gets a 422 too. `src/MagicStarterServiceProvider.php`, `src/Http/Requests/Concerns/ConfirmsIdentity.php`
+- **Every spelling of one email shares the login and password reset limits.** The key held the address as typed while the endpoints lowercase it, so changing the case of a letter bought another five sign-in attempts a minute against the same account. `src/MagicStarterServiceProvider.php`, `doc/architecture/service-provider.md`
 
 ## [1.1.3] - 2026-12-18
 
