@@ -48,10 +48,14 @@ class UpdateUserPassword implements UpdatesUserPasswords
 
         $password = Hash::make($input['password']);
 
-        SignInStamp::guard($user, fn () => $user->update([
-            'password' => $password,
-        ]));
+        // In one transaction: a guest with a password and an address would
+        // still open to its device id.
+        SignInStamp::guard($user, function () use ($user, $password): void {
+            $user->update([
+                'password' => $password,
+            ]);
 
-        $this->promoteQualifyingGuest($user->fresh());
+            $this->promoteQualifyingGuest($user->fresh());
+        });
     }
 }

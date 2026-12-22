@@ -28,10 +28,10 @@ class PushDeviceController
      *
      * Upserted per (user, subscription id), because one person may carry
      * several devices and a laptop that cannot be paged must not overwrite the
-     * phone that can. A subscription id already held by another user is
-     * released from them first: a device subscription belongs to one person
-     * at a time, and a shared or reissued id must not go on vouching for
-     * whoever held it before. Answers 204: the client posts this as a side
+     * phone that can. A subscription id held by another user is released from
+     * them once this row is committed, outside that transaction: a device
+     * subscription belongs to one person at a time, and a shared or reissued id
+     * must not go on vouching for whoever held it before. Answers 204: the client posts this as a side
      * effect of a lifecycle event and reads nothing back.
      */
     public function store(StorePushDeviceStateRequest $request): Response

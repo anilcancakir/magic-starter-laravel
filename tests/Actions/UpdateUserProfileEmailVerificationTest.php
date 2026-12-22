@@ -13,9 +13,12 @@ use Illuminate\Contracts\Auth\MustVerifyEmail as MustVerifyEmailContract;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Notifications\Events\NotificationSending;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Integration tests for email verification triggered by UpdateUserProfile action.
@@ -243,6 +246,64 @@ final class UpdateUserProfileEmailVerificationTest extends TestCase
         $stored = $user->fresh();
         $this->assertSame('Kim', $stored?->name);
         $this->assertSame('set-by-the-override', $stored->password);
+    }
+
+    /**
+     * A sign-in with the guest's device id during the mail would open the account.
+     */
+    public function test_a_guest_is_an_account_before_the_confirmation_mail_goes_out(): void
+    {
+        config(['magic-starter.features' => [Features::emailVerification()]]);
+        Schema::table('users', function (Blueprint $table): void {
+            $table->boolean('is_guest')->default(false);
+            $table->string('device_id')->nullable();
+        });
+        $user = $this->createUser('old@example.com');
+        $user->forceFill(['is_guest' => true, 'device_id' => 'device-1'])->save();
+        $seen = null;
+        Event::listen(NotificationSending::class, function () use ($user, &$seen): bool {
+            $seen = DB::table('users')->where('id', $user->getKey())->first(['is_guest', 'device_id']);
+
+            return false;
+        });
+
+        (new UpdateUserProfile)->update($user, [
+            'name' => 'User',
+            'email' => 'new@example.com',
+            'password' => 'Password-123',
+            'password_confirmation' => 'Password-123',
+        ]);
+
+        $this->assertNotNull($seen);
+        $this->assertSame([0, null], [(int) $seen->is_guest, $seen->device_id]);
+    }
+
+    public function test_the_caller_keeps_what_it_loaded_beside_the_columns(): void
+    {
+        $user = $this->createUser('old@example.com');
+        $user->setAttribute('posts_count', 3)->syncOriginal();
+
+        (new UpdateUserProfile)->update($user, ['name' => 'Renamed', 'email' => 'old@example.com']);
+
+        $this->assertSame([3, 'Renamed'], [$user->getAttribute('posts_count'), $user->name]);
+    }
+
+    public function test_a_save_the_app_stops_is_not_reported_as_a_change(): void
+    {
+        Notification::fake();
+        config(['magic-starter.features' => [Features::emailVerification()]]);
+        $user = $this->createUser('old@example.com');
+        UpdateUserProfileVerificationTestUser::updating(fn (): bool => false);
+
+        try {
+            (new UpdateUserProfile)->update($user, ['name' => 'User', 'email' => 'new@example.com']);
+        } finally {
+            UpdateUserProfileVerificationTestUser::flushEventListeners();
+        }
+
+        $this->assertFalse($user->wasChanged('email'));
+        $this->assertSame('old@example.com', $user->fresh()->email);
+        Notification::assertNothingSent();
     }
 
     private function createUser(string $email): UpdateUserProfileVerificationTestUser

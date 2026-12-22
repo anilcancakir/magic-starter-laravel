@@ -130,16 +130,13 @@ class UpdateUserProfile implements UpdatesUserProfiles
         if ($emailChanged && Features::hasEmailVerificationFeatures() && $user instanceof MustVerifyEmail) {
             $user->sendEmailVerificationNotification();
         }
-
-        // 4. Check if guest user now qualifies for conversion.
-        $this->promoteQualifyingGuest($user->fresh());
     }
 
     /**
      * Save the input on the locked row, and leave `$user` as if it had been saved itself.
      *
      * @param  array<string, mixed>  $validated
-     * @return bool Whether the account has a new address.
+     * @return bool Whether the account has a new address; false when a model event stopped the save.
      */
     private function write(Model&Authenticatable $locked, Authenticatable $user, array $validated): bool
     {
@@ -165,10 +162,20 @@ class UpdateUserProfile implements UpdatesUserProfiles
             $locked->forceFill(['email_verified_at' => null]);
         }
 
-        $locked->save();
+        if (! $locked->save()) {
+            return false;
+        }
 
-        // 3. The caller goes on with `$user`, and may ask it what changed.
-        $user->setRawAttributes($locked->getAttributes());
+        // 3. A guest that now has an address and a password is an account from
+        //    here, before the mail: until then its device id still opens the row.
+        $this->promoteQualifyingGuest($locked);
+
+        // 4. The caller goes on with `$user`, and may ask it what changed. It can
+        //    hold more than the columns, a count it loaded for example.
+        $user->setRawAttributes([
+            ...$user->getAttributes(),
+            ...$locked->getAttributes(),
+        ]);
         $user->syncChanges();
         $user->syncOriginal();
 
