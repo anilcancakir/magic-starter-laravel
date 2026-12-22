@@ -8,7 +8,6 @@ use AnilcanCakir\MagicStarter\Features;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 
 /**
@@ -70,8 +69,14 @@ final class OwnedTeams
             return false;
         }
 
-        return Features::hasTeamFeatures()
-            || (Schema::hasTable($user->ownedTeams()->getRelated()->getTable()) && Schema::hasTable('team_user'));
+        if (Features::hasTeamFeatures()) {
+            return true;
+        }
+
+        $team = $user->ownedTeams()->getRelated();
+        $schema = $team->getConnection()->getSchemaBuilder();
+
+        return $schema->hasTable($team->getTable()) && $schema->hasTable('team_user');
     }
 
     /**

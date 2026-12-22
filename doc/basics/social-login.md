@@ -24,7 +24,7 @@ Sign in with Google, Apple, GitHub and Microsoft through a backend-hosted browse
 <a name="quick-reference"></a>
 ## Quick Reference
 
-Enable `Features::socialLogin()`; no route below exists while it is off. `{prefix}` is the `route_prefix` config value.
+Enable `Features::socialLogin()`; while it is off, no route below exists but `POST {prefix}/user/password/set`. `{prefix}` is the `route_prefix` config value.
 
 | Endpoint | Auth | Does |
 |:---------|:-----|:-----|
@@ -46,7 +46,7 @@ Social login signs users in with Google, Apple, GitHub and Microsoft. There are 
 
 Every flow ends the way a password sign-in does: a Sanctum token response, or a [two-factor challenge](authentication.md#two-factor-challenge) when the account confirmed 2FA. Throughout this document `{prefix}` is `config('magic-starter.route_prefix')`.
 
-**Feature:** `Features::socialLogin()`. No route in this document is registered while the feature is off.
+**Feature:** `Features::socialLogin()`. While it is off, no route in this document is registered except [Set a Password](#set-a-password).
 
 > [!WARNING]
 > A provider access token is never accepted. Asking a provider who owns an access token says nothing about which client it was issued to, so any app the user had signed in to could replay it here. The package accepts an ID token checked against your configured audiences, or an authorization code redeemed with your own client secret.

@@ -48,7 +48,7 @@ php artisan migrate
 | Option | Effect |
 |---|---|
 | `--all` | Enable every feature the installer offers, without prompting |
-| `--features=<key>` | Enable one feature; repeat it for more (`--features=teams --features=sessions`). A key the installer does not offer is dropped silently |
+| `--features=<key>` | Enable features, comma-separated or repeated (`--features=teams,sessions`). A key the installer does not offer is dropped silently |
 | `--uuid`, `--no-uuid` | Force UUID or auto-incrementing integer keys instead of detecting them |
 | `--route-prefix=<prefix>` | Write the route prefix into the config |
 | `--frontend-url=<url>` | Write the base URL email links open into the config |
