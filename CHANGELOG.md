@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-- **The admin panel page no longer says that a panel discovers a resource built on `MagicStarterResource`.** The base class turns Filament's discovery off, so such a resource stayed out of the panel without an error. The page and the skill now say to register it on the plugin or to set `$isDiscovered = true`. (`doc/basics/admin-panel.md`, `resources/boost/skills/magic-starter-development/references/admin-panel.md`)
+- **The admin panel page no longer says that a panel discovers a resource built on `MagicStarterResource`.** The base class turns Filament's discovery off, so such a resource stayed out of the panel without an error. The page and the skill now say to register it on the plugin or, in a panel that calls `discoverResources()`, to set `$isDiscovered = true` on it. (`doc/basics/admin-panel.md`, `resources/boost/skills/magic-starter-development/references/admin-panel.md`)
 
 ## [1.2.0] - 2026-12-22
 
