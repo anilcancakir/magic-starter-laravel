@@ -683,6 +683,9 @@ An account a code created has no password, so it confirms a [sensitive action](s
 
 The code is checked against the account's own address, never one from the request. A wrong code answers `422` on `code`, not `401`, because the caller stays signed in. The channel is `null`, and every code is refused, for an account with a password, a guest, an account with confirmed two-factor (it sends a TOTP code) and an account whose only address is an unverified email. The email comes before the phone when both would do. The route exists while `email-otp` or `phone-otp` is on.
 
+> [!WARNING]
+> `PUT {prefix}/user/profile` changes the email and the phone without a proof. Whoever holds a session can point either at themselves and then confirm with a code, as they can already reset the password through a changed email. If that is too weak for your app, require a proof in your own `UpdatesUserProfiles` action.
+
 ---
 
 <a name="two-factor-challenge"></a>

@@ -11,9 +11,10 @@ use Illuminate\Support\Str;
  * to confirm its identity.
  *
  * The code proves what signed the account in, so it stands in for the password
- * the account does not have. An email counts only once it is verified: a
- * signed-in caller can change the address, and a code mailed to the new one
- * would prove nothing about the owner.
+ * the account does not have. An email counts only once it is verified, as for
+ * signing in. `PUT user/profile` changes either address without a proof, so
+ * this is as strong as that endpoint: whoever holds a session can move the
+ * address first, as they can before a password reset.
  */
 final readonly class IdentityCodeRecipient
 {
