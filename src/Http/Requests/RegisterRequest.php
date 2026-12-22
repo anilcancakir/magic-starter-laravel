@@ -39,6 +39,7 @@ class RegisterRequest extends FormRequest
     {
         $rules = [
             'name' => [
+                ...Features::registrationRequiresName() ? [] : ['sometimes'],
                 'required',
                 'string',
                 'max:255',

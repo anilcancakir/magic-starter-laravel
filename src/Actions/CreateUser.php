@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Actions;
 
+use AnilcanCakir\MagicStarter\Actions\Concerns\NamesAccounts;
 use AnilcanCakir\MagicStarter\Contracts\CreatesUsers;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
@@ -22,6 +23,7 @@ use Illuminate\Validation\ValidationException;
  * When Features::extendedProfile() is enabled, stores locale and timezone.
  * When Features::newsletterSubscription() is enabled, records the newsletter consent of a ticked box.
  * Supports phone-based registration: when `phone` is provided without `email`, email stays null.
+ * With `registration.requires_name` off, a missing `name` is stored as a one-time code sign-up stores it.
  *
  * `email_verified_at` in the input is trusted: it marks an address the caller has already proved
  * (the registration endpoint sets it when an invitation link reached the mailbox), and a set one
@@ -29,6 +31,8 @@ use Illuminate\Validation\ValidationException;
  */
 class CreateUser implements CreatesUsers
 {
+    use NamesAccounts;
+
     /**
      * Validate and create a newly registered user.
      *
@@ -44,7 +48,12 @@ class CreateUser implements CreatesUsers
         $isPhoneBased = isset($input['phone']) && ! isset($input['email']);
 
         $rules = [
-            'name' => ['required', 'string', 'max:255'],
+            'name' => [
+                ...Features::registrationRequiresName() ? [] : ['sometimes'],
+                'required',
+                'string',
+                'max:255',
+            ],
             'email' => $isPhoneBased
                 ? ['nullable', 'string', 'email', 'max:255']
                 : [
@@ -80,7 +89,7 @@ class CreateUser implements CreatesUsers
 
         // 2. Build user attributes.
         $attributes = [
-            'name' => $validated['name'],
+            'name' => $validated['name'] ?? $this->accountName(null, $validated['email'] ?? null),
             'password' => Hash::make($validated['password']),
         ];
 
