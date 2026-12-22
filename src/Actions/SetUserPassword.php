@@ -52,9 +52,10 @@ class SetUserPassword implements SetsUserPasswords
             $locked->update([
                 'password' => Hash::make((string) $input['password']),
             ]);
-        });
 
-        // 4. A guest with an address is an account from here.
-        $this->promoteQualifyingGuest($user->fresh());
+            // 4. A guest with an address is an account from here. In the same
+            //    transaction: with a password set, no retry would reach this.
+            $this->promoteQualifyingGuest($locked);
+        });
     }
 }
