@@ -29,7 +29,7 @@
 
 ### The challenge uses a short-lived encrypted token
 
-When the user has confirmed two-factor, a password login, a one-time code, a social sign-in or a sign-in handoff returns `{two_factor: true, two_factor_token}` instead of a token. The `two_factor_token` encrypts `user_id`, `expires_at` (now plus `two_factor.challenge_token_ttl` minutes, default `5`) and `remember` (the sign-in's `remember_me`). `POST auth/two-factor-challenge` decrypts it, checks the expiry, resolves the user and accepts either a TOTP `code` (through `verifyOnce()`, so an observed code cannot sign in twice) or a `recovery_code`. On success it calls `createAuthToken()` with `remember` (a token without the key reads as false) and returns the usual authenticated response.
+When the user has confirmed two-factor, a password login, a one-time code, a social sign-in or a sign-in handoff returns `{two_factor: true, two_factor_token}` instead of a token. The `two_factor_token` encrypts `user_id`, `expires_at` (now plus `two_factor.challenge_token_ttl` minutes, default `5`), `remember` (the sign-in's `remember_me`), `handoff` (a sign-in handoff issued it, so its guesses count apart) and `stamp` (`Support\SignInStamp`: a password reset or a claim of the account makes the challenge answer as expired). `POST auth/two-factor-challenge` decrypts it, checks the expiry and the stamp, resolves the user and accepts either a TOTP `code` (through `verifyOnce()`, so an observed code cannot sign in twice) or a `recovery_code`. On success it calls `createAuthToken()` with `remember` and returns the usual authenticated response.
 
 ### Config and storage
 
@@ -39,4 +39,4 @@ When the user has confirmed two-factor, a password login, a one-time code, a soc
 - `two_factor.geoip_db_path` (default `null`) points at a MaxMind database that `SessionLocation` reads to show a location on the sessions list; null turns that off and nothing else breaks.
 - Keep `challenge_token_ttl` long enough for the user to switch to the authenticator app and short enough to limit exposure.
 - Make and read a `two_factor_token` with `Support\TwoFactorChallengeToken`; the endpoint and its limiter both use it.
-- A route of your own that asks for the password or a code takes `throttle:magic-starter-identity-check`, one budget over all of them (10 a minute and 30 an hour per session, 100 an hour per account).
+- A route of your own that asks for the password or a code takes `throttle:magic-starter-identity-check`, one budget over all of them (10 a minute and 30 an hour per session, 100 an hour per account; the sessions a handoff opened count as one).

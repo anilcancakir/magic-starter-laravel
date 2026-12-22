@@ -6,6 +6,7 @@ The Sanctum token endpoints for signing in, registering, signing out, resetting 
 - [Introduction](#introduction)
 - [Login](#login)
 - [Registration](#registration)
+  - [Registering Without a Name](#registering-without-a-name)
   - [Registering With an Invitation](#registering-with-an-invitation)
 - [Logout](#logout)
 - [Current User](#current-user)
@@ -199,7 +200,7 @@ Creates a new user account and returns an authenticated response with a Sanctum 
 
 | Field                   | Type    | Rules                                                                                     |
 |-------------------------|---------|-------------------------------------------------------------------------------------------|
-| `name`                  | string  | Required. Max 255 characters.                                                             |
+| `name`                  | string  | Required, or optional with `registration.requires_name` off (see [Registering Without a Name](#registering-without-a-name)). Max 255 characters. |
 | `email`                 | string  | Required (or `required_without:phone` in dual mode). Valid email. Unique in users table.   |
 | `phone`                 | string  | Required (or `required_without:email` in dual mode). E.164 format. Unique in users table.  |
 | `password`              | string  | Required. Min 8 chars, must contain letters, numbers, and mixed case. Must be confirmed.   |
@@ -228,6 +229,16 @@ The user resource shape is the same as described in [Login](#login).
 
 > [!NOTE]
 > When the `email-verification` feature is enabled and the user has an email address, a verification notification is automatically sent upon registration, except for an address proved by an invitation (below).
+
+<a name="registering-without-a-name"></a>
+### Registering Without a Name
+
+Set `registration.requires_name` to `false` (`MAGIC_STARTER_REGISTRATION_REQUIRES_NAME=false`) and a request that leaves `name` out registers the account. It is named as a [one-time code sign-up](#otp-account-creation) names one: the part of the email before the `@`, or `User` for an account with only a phone. A `name` that is sent is still validated and may not be empty.
+
+`GET {prefix}/settings` reports the setting as `features.registration_requires_name`, so the client knows whether to ask for a name.
+
+> [!NOTE]
+> The naming happens in the default `CreateUser` action. A `CreatesUsers` implementation of your own receives an input without the `name` key.
 
 ### Registering With an Invitation
 
@@ -414,6 +425,8 @@ One answer for a wrong, expired, used or replaced token and for an address witho
 
 Resets the user's password using the token from the email.
 
+A reset signs the account out everywhere: every API token is revoked, an approved [device code](device-code-sign-in.md) that was not exchanged yet is deleted, and every sign-in still under way ends. The person signs in again on each device with the new password. A password change by a signed-in user leaves the other sessions alone.
+
 **Endpoint:** `POST {prefix}/auth/reset-password`
 
 **Middleware:** `throttle:magic-starter-auth-password-reset`
@@ -506,6 +519,8 @@ Creates or retrieves a guest user identified by a device ID, and issues a Sanctu
 ```
 
 When a returning guest authenticates (same `device_id`), all previous tokens are revoked before issuing a new one to prevent session buildup.
+
+When the guest registers or is deleted while the request runs, the answer is `422` on `device_id` and no session changes. Send the request again: the `device_id` is free by then and opens a new guest.
 
 A `device_id` only ever matches a row that is still a guest. An account that was promoted out of a guest session, a guest that was claimed by the endpoint below, or a guest that [signed out](#logout), releases the identifier, so a later call with that same `device_id` opens a NEW guest row (201) rather than returning the old one. Nothing reads `device_id` on a registered account, so releasing it costs that account nothing, and it is what stops an identifier that travels in a request body with no credential beside it from reopening somebody's promoted account.
 
@@ -710,7 +725,7 @@ A guest session is not converted by the sign-in: post its token to [`auth/guest/
 <a name="otp-unverified-accounts"></a>
 ### Unverified Accounts
 
-An email code proves the mailbox, but the account on that address may have been registered by somebody else. When the user model implements `MustVerifyEmail` and the address was never verified, the sign-in claims the account the way a [social sign-in](social-login.md#claiming-an-unverified-account) does: the password is removed, the remember token rotated, the phone removed when `phone-otp` is on, every token, approved device code and provisional provider link deleted, and the address marked verified.
+An email code proves the mailbox, but the account on that address may have been registered by somebody else. When the user model implements `MustVerifyEmail` and the address was never verified, the sign-in claims the account the way a [social sign-in](social-login.md#claiming-an-unverified-account) does: the password is removed, the remember token rotated, the phone removed when `phone-otp` is on, every token, approved device code, provisional provider link and push device deleted, every sign-in still under way ended, and the address marked verified.
 
 The rest of the row, and whatever was saved in your own tables, stays. Often the first registrant and the person with the code are the same: they signed up with a password and never verified the address. The package cannot tell, so set the rows aside rather than delete them, or require a verified address before sensitive data is saved. `AnilcanCakir\MagicStarter\Events\UnverifiedAccountClaimed` is the point to set them aside: it is dispatched synchronously inside the claim's transaction, before the address is marked verified, with `$event->via` set to `otp`.
 

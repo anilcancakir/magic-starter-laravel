@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Social;
 
+use AnilcanCakir\MagicStarter\Contracts\RevokesApiTokens;
 use AnilcanCakir\MagicStarter\Models\SocialAccount;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Collection;
@@ -75,7 +76,7 @@ class UnconfirmedLinks
         $user->socialAccounts()->whereKey($links->modelKeys())->delete();
 
         if (method_exists($user, 'tokens')) {
-            $user->tokens()->delete();
+            app(RevokesApiTokens::class)->revoke($user);
         }
 
         return $links;

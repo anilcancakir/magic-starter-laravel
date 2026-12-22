@@ -178,6 +178,7 @@ Every key available in `config/magic-starter.php`:
 | `token_idle_minutes` | `env('MAGIC_STARTER_TOKEN_IDLE')`, `null` | Minutes a token may go unused before it is refused with 401, counted from its last use; `null`, `0` or an empty value is off. See [Idle Tokens](#idle-tokens) |
 | `auth.email` | `true` | Whether email-based authentication is accepted for login and registration |
 | `auth.phone` | `false` | Whether phone-based authentication is accepted for login and registration |
+| `registration.requires_name` | `env('MAGIC_STARTER_REGISTRATION_REQUIRES_NAME', true)` | Whether `POST auth/register` refuses a request without a `name`, see [Registering Without a Name](../basics/authentication.md#registering-without-a-name) |
 | `otp.registration` | `env('MAGIC_STARTER_OTP_REGISTRATION', false)` | Whether a right one-time code for an unknown phone or email creates the account, see [Account Creation](../basics/authentication.md#otp-account-creation) |
 | `otp.max_sends` | `5` | Codes one recipient is sent per `otp.send_window_minutes`, whatever the IP; one IP gets half of them, rounded up |
 | `otp.max_sends_per_ip` | `30` | Codes one IP sends to all recipients together per `otp.send_window_minutes`. Raise it when many of your users share an IP |
@@ -549,6 +550,7 @@ All environment variables recognized by the package:
 | `MAGIC_STARTER_TOKEN_IDLE` | `token_idle_minutes` | `null` | Minutes a token may go unused before it is refused |
 | `MAGIC_STARTER_AUTH_EMAIL` | `auth.email` | `true` | Enable email-based authentication |
 | `MAGIC_STARTER_AUTH_PHONE` | `auth.phone` | `false` | Enable phone-based authentication |
+| `MAGIC_STARTER_REGISTRATION_REQUIRES_NAME` | `registration.requires_name` | `true` | Refuse a registration without a name |
 | `MAGIC_STARTER_OTP_REGISTRATION` | `otp.registration` | `false` | Create an account from a right one-time code |
 | `APP_NAME` | `two_factor.company_name` | `'Laravel'` | Company name in authenticator apps |
 | `CASHIER_PRICE_<KEY>` | `billing.products.<key>.refs.stripe_price` | `null` | Stripe price id of a product; `<KEY>` is the product key uppercased (`CASHIER_PRICE_PRO_MONTHLY`) |

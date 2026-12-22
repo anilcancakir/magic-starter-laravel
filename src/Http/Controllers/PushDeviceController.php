@@ -5,6 +5,8 @@ namespace AnilcanCakir\MagicStarter\Http\Controllers;
 use AnilcanCakir\MagicStarter\Http\Requests\ReleasePushDeviceRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\StorePushDeviceStateRequest;
 use AnilcanCakir\MagicStarter\Models\PushDevice;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Response;
 
 /**
@@ -26,10 +28,10 @@ class PushDeviceController
      *
      * Upserted per (user, subscription id), because one person may carry
      * several devices and a laptop that cannot be paged must not overwrite the
-     * phone that can. A subscription id already held by another user is
-     * released from them first: a device subscription belongs to one person
-     * at a time, and a shared or reissued id must not go on vouching for
-     * whoever held it before. Answers 204: the client posts this as a side
+     * phone that can. A subscription id held by another user is released from
+     * them once this row is committed, outside that transaction: a device
+     * subscription belongs to one person at a time, and a shared or reissued id
+     * must not go on vouching for whoever held it before. Answers 204: the client posts this as a side
      * effect of a lifecycle event and reads nothing back.
      */
     public function store(StorePushDeviceStateRequest $request): Response
@@ -46,36 +48,31 @@ class PushDeviceController
         $attributes = $request->validated();
         $subscriptionId = self::blankToNull($attributes['subscription_id']);
 
-        // A subscription id names one physical device, and OneSignal delivers
-        // to whoever currently holds it. A row of another user's under the
-        // same id is a stale claim left by that device moving to this
-        // caller, so it can no longer vouch for anybody: removing it can
-        // only take away a claim a crafted id has no right to, which fails
-        // safe.
-        if ($subscriptionId !== null) {
-            PushDevice::query()
-                ->where('subscription_id', $subscriptionId)
-                ->where('user_id', '!=', $request->user()->getKey())
-                ->delete();
-        }
+        // A claim that lands while this runs deletes the account's devices, and
+        // this one must not come back after it.
+        SignInStamp::guard($request->user(), function (Model $user) use ($attributes, $subscriptionId): void {
+            PushDevice::query()->updateOrCreate(
+                [
+                    'user_id' => $user->getKey(),
+                    // A blank string and a null are the same fact (no address), and
+                    // keying on both would give one device two rows.
+                    'subscription_id' => $subscriptionId,
+                ],
+                [
+                    'external_id' => self::blankToNull($attributes['external_id']),
+                    'reachability' => $attributes['reachability'],
+                    'captured_at' => $attributes['captured_at'],
+                    // Freshness is measured on the server's clock; `captured_at` is
+                    // the device's claim and a wrong device clock must not decide
+                    // how long the row stays trusted.
+                    'reported_at' => now(),
+                ],
+            );
+        });
 
-        PushDevice::query()->updateOrCreate(
-            [
-                'user_id' => $request->user()->getKey(),
-                // A blank string and a null are the same fact (no address), and
-                // keying on both would give one device two rows.
-                'subscription_id' => $subscriptionId,
-            ],
-            [
-                'external_id' => self::blankToNull($attributes['external_id']),
-                'reachability' => $attributes['reachability'],
-                'captured_at' => $attributes['captured_at'],
-                // Freshness is measured on the server's clock; `captured_at` is
-                // the device's claim and a wrong device clock must not decide
-                // how long the row stays trusted.
-                'reported_at' => now(),
-            ],
-        );
+        if ($subscriptionId !== null) {
+            $this->releaseFromOthers($request->user(), $subscriptionId);
+        }
 
         return response()->noContent();
     }
@@ -104,6 +101,30 @@ class PushDeviceController
         PushDevice::release($request->user(), $validated['subscription_id']);
 
         return response()->noContent();
+    }
+
+    /**
+     * Remove the rows other users hold for the subscription the caller reported.
+     *
+     * A subscription id names one physical device, and OneSignal delivers to
+     * whoever currently holds it. A row of another user's under the same id is
+     * a stale claim left by that device moving to this caller, so it can no
+     * longer vouch for anybody: removing it can only take away a claim a
+     * crafted id has no right to, which fails safe.
+     *
+     * Call it with no transaction open. Those rows belong to accounts the
+     * caller holds no lock on, so each is deleted by its key in a statement of
+     * its own, which never holds one row while it waits for another. Two users
+     * reporting one device at the same moment may remove each other's row, and
+     * the next report writes it again.
+     */
+    private function releaseFromOthers(Model $user, string $subscriptionId): void
+    {
+        PushDevice::query()
+            ->where('subscription_id', $subscriptionId)
+            ->where('user_id', '!=', $user->getKey())
+            ->pluck('id')
+            ->each(static fn (string|int $id) => PushDevice::query()->whereKey($id)->delete());
     }
 
     /**

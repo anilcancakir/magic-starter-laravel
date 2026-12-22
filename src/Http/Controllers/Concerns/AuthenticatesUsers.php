@@ -4,12 +4,15 @@ namespace AnilcanCakir\MagicStarter\Http\Controllers\Concerns;
 
 use AnilcanCakir\MagicStarter\Contracts\CancelsUserDeletion;
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Http\Controllers\HandoffController;
 use AnilcanCakir\MagicStarter\Http\Resources\UserResource;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Social\StepUpConfirmations;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
 use AnilcanCakir\MagicStarter\Support\ConfiguredMinutes;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use AnilcanCakir\MagicStarter\Support\TwoFactorChallengeToken;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
@@ -106,6 +109,9 @@ trait AuthenticatesUsers
      * @param  string|null  $message  Response message, or null for the sign-in default.
      * @param  bool  $remember  Whether the sign-in asked for the `remember_me` lifetime.
      * @param  bool  $handoff  Whether a signed-in session vouches for the person, and no first factor.
+     *
+     * @throws AuthenticationException When the account was claimed or reset since the user was loaded; a caller
+     *                                 answers it as it answers a wrong or expired credential.
      */
     protected function signInResponse(
         Model $user,
@@ -126,6 +132,7 @@ trait AuthenticatesUsers
                 )->timestamp,
                 'remember' => $remember,
                 'handoff' => $handoff,
+                'stamp' => SignInStamp::of($user),
             ]);
 
             return response()->json([
@@ -134,12 +141,19 @@ trait AuthenticatesUsers
             ]);
         }
 
-        return $this->authenticatedResponse(
+        // Guarded here and not in createAuthToken(): the device-code exchange mints
+        // through that one while it holds the code's row, and takes the user's first itself.
+        $token = SignInStamp::guard(
             $user,
-            $request,
-            $this->createAuthToken($user, $request, true, $remember),
-            $message,
+            fn (): string => $this->createAuthToken(
+                $user,
+                $request,
+                remember: $remember,
+                abilities: $this->signInAbilities($handoff),
+            ),
         );
+
+        return $this->authenticatedResponse($user, $request, $token, $message);
     }
 
     /**
@@ -250,6 +264,16 @@ trait AuthenticatesUsers
         }
 
         return (string) $plainTextToken;
+    }
+
+    /**
+     * The abilities of a sign-in's token: all of them, and for a handoff the mark of where it came from.
+     *
+     * @return list<string>
+     */
+    protected function signInAbilities(bool $handoff): array
+    {
+        return $handoff ? ['*', HandoffController::TOKEN_ABILITY] : ['*'];
     }
 
     /**

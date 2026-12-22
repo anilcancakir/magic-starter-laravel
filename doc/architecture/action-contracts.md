@@ -162,6 +162,9 @@ its validation rules never let a client send one. A host `CreatesUsers` binding 
 handles `email_verified_at` itself should honour the same contract, or delegate to
 `Actions\CreateUser`.
 
+With `registration.requires_name` off, `$input` may have no `name` key. The default action then
+stores the part of the email before the `@`, or `User` without an email.
+
 ---
 
 #### `CreatesGuestUsers`
@@ -273,7 +276,8 @@ hold an account while a card subscription is valid and neither releases anything
 'app_store', 'manage_url' => null]]]`, both lists empty for a user nothing bills. Throws
 `Support\BillingReleaseFailed` when a rail refuses or cannot be reached; the scheduler answers that
 with 422 `billing_release_failed` and locks nothing. It runs before the scheduler's own lock
-transaction, so it may make remote calls; a caller that schedules inside a transaction of its own
+transaction, so it may make remote calls, and a request the lock then refuses (the account was
+claimed or reset during the call) does not bring back what it cancelled; a caller that schedules inside a transaction of its own
 (the Apple `account-deleted` handler) holds it open across them. See
 [Releasing Billing](../basics/account-deletion.md#releasing-billing).
 

@@ -8,6 +8,7 @@ use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
 use AnilcanCakir\MagicStarter\Models\SocialAccount;
 use AnilcanCakir\MagicStarter\Support\BillingReleaseFailed;
+use AnilcanCakir\MagicStarter\Tests\Support\ReportsPush;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
 use Firebase\JWT\JWT;
@@ -25,6 +26,7 @@ use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\HasApiTokens;
 use Laravel\Sanctum\SanctumServiceProvider;
 use OpenSSLAsymmetricKey;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 /**
@@ -38,6 +40,8 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
  */
 class AppleNotificationTest extends TestCase
 {
+    use ReportsPush;
+
     private const APPLE_KEYS = 'https://appleid.apple.com/auth/keys';
 
     private const ENDPOINT = '/magic-starter/social/apple/notifications';
@@ -222,6 +226,7 @@ class AppleNotificationTest extends TestCase
     {
         $this->fakeAppleKeys();
         [$user, $account] = $this->appleUser();
+        $this->reportsPush($user);
 
         $this->notify($this->payload('consent-revoked'))->assertOk();
 
@@ -229,6 +234,7 @@ class AppleNotificationTest extends TestCase
         $this->assertNotNull($account?->revoked_at);
         $this->assertNull($account->refresh_token);
         $this->assertSame(0, $user->tokens()->count());
+        $this->assertSame(0, DB::table('push_devices')->count());
         // A revoked consent is not a deleted account: the user stays and nothing is scheduled.
         $this->assertNull($user->fresh()?->getAttribute('deletion_scheduled_at'));
     }
@@ -408,6 +414,62 @@ class AppleNotificationTest extends TestCase
 
         $this->assertNull($account->fresh()?->revoked_at);
         $this->assertSame(1, $user->tokens()->count());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function signingOutEvents(): array
+    {
+        return [
+            'consent-revoked' => ['consent-revoked'],
+            'account-deleted' => ['account-deleted'],
+        ];
+    }
+
+    /**
+     * A mailbox owner who claims the account removes the registrant's link and
+     * signs in without a password, which would read as Apple's last way in.
+     */
+    #[DataProvider('signingOutEvents')]
+    public function test_a_link_removed_while_the_notification_runs_leaves_the_account_alone(string $event): void
+    {
+        $this->fakeAppleKeys();
+        [$user, $account] = $this->appleUser(password: null);
+        SocialAccount::retrieved(function () use ($user, $account): void {
+            if (DB::table('social_accounts')->where('id', $account->getKey())->delete() > 0) {
+                $user->tokens()->delete();
+                $user->createToken('owner');
+            }
+        });
+
+        $this->notify($this->payload($event))->assertOk();
+
+        $user = $user->fresh();
+        $this->assertNull($user?->getAttribute('deletion_scheduled_at'));
+        $this->assertNull($user?->getAttribute('orphaned_at'));
+        $this->assertSame(['owner'], $user?->tokens()->pluck('name')->all());
+    }
+
+    /**
+     * Everything else that locks both takes the user first, so the other order could deadlock with it.
+     */
+    public function test_the_user_is_locked_before_the_link(): void
+    {
+        $this->fakeAppleKeys();
+        $this->appleUser();
+        $tables = [];
+        DB::listen(function (QueryExecuted $query) use (&$tables): void {
+            if (DB::transactionLevel() > 0
+                && preg_match('/^(?:select .* from|update) "(users|social_accounts)"/', $query->sql, $match)
+            ) {
+                $tables[] = $match[1];
+            }
+        });
+
+        $this->notify($this->payload('consent-revoked'))->assertOk();
+
+        $this->assertSame(['users', 'social_accounts'], array_values(array_unique($tables)));
     }
 
     public function test_the_key_set_is_cached_across_notifications(): void

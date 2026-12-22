@@ -3,7 +3,9 @@
 namespace AnilcanCakir\MagicStarter\Actions;
 
 use AnilcanCakir\MagicStarter\Contracts\EnablesTwoFactorAuthentication;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use AnilcanCakir\MagicStarter\Support\TwoFactorAuthenticationProvider;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
@@ -20,6 +22,8 @@ class EnableTwoFactorAuthentication implements EnablesTwoFactorAuthentication
      * Enable two factor authentication for the user.
      *
      * @return array<string, mixed>
+     *
+     * @throws AuthenticationException When the account was claimed or reset while this ran.
      */
     public function enable(mixed $user): array
     {
@@ -33,11 +37,11 @@ class EnableTwoFactorAuthentication implements EnablesTwoFactorAuthentication
         )->toArray();
 
         // 3. Store encrypted secret and codes, clearing any existing confirmation.
-        $user->forceFill([
+        SignInStamp::guard($user, fn () => $user->forceFill([
             'two_factor_secret' => encrypt($secret),
             'two_factor_recovery_codes' => encrypt(json_encode($codes)),
             'two_factor_confirmed_at' => null,
-        ])->save();
+        ])->save());
 
         // 4. Return data needed for enrollment UI.
         return [

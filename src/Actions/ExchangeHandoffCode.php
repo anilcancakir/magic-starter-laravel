@@ -5,6 +5,8 @@ namespace AnilcanCakir\MagicStarter\Actions;
 use AnilcanCakir\MagicStarter\Contracts\ExchangesHandoffCodes;
 use AnilcanCakir\MagicStarter\Handoff\HandoffStore;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -30,10 +32,14 @@ class ExchangeHandoffCode implements ExchangesHandoffCodes
             return null;
         }
 
-        // 2. The minting user may have been deleted since; that refusal reads like every other.
+        // 2. The minting user may have been deleted since, or the account claimed
+        //    by its mailbox owner; both refusals read like every other.
         $user = MagicStarter::userModel()::query()->find($handoff['user_id']);
 
-        if (! $user instanceof Model) {
+        if (! $user instanceof Model
+            || ! $user instanceof Authenticatable
+            || ! SignInStamp::matches($user, $handoff['stamp'])
+        ) {
             return null;
         }
 

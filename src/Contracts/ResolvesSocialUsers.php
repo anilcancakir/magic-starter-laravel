@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Contracts;
 
 use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
 
@@ -28,6 +29,7 @@ interface ResolvesSocialUsers
      *
      * @throws SocialSignInRefused `social_email_taken` when an unlinked account holds the address,
      *                             `provider_email_missing` when a new identity carries no address
+     * @throws AuthenticationException When the account was claimed or reset while this ran.
      */
     public function resolve(VerifiedIdentity $identity, Request $request): Authenticatable;
 }

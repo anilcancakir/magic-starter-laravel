@@ -165,6 +165,15 @@ class SettingsControllerTest extends TestCase
         $this->getJson('/settings')->assertOk()->assertJsonPath('features.otp_registration', false);
     }
 
+    public function test_settings_reports_whether_registration_requires_a_name(): void
+    {
+        $this->getJson('/settings')->assertOk()->assertJsonPath('features.registration_requires_name', true);
+
+        config(['magic-starter.registration.requires_name' => false]);
+
+        $this->getJson('/settings')->assertOk()->assertJsonPath('features.registration_requires_name', false);
+    }
+
     /**
      * The supported_locales list must be a non-empty array from config.
      */

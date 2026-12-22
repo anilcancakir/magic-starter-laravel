@@ -3,8 +3,10 @@
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Http\Controllers\HandoffController;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use AnilcanCakir\MagicStarter\Support\TwoFactorChallengeToken;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\TwoFactorAuthenticatable;
@@ -290,7 +292,7 @@ class SignInHandoffTest extends TestCase
         $this->assertTrue(Cache::has('magic-starter:handoff:' . hash('sha256', $code)));
         $this->assertFalse(Cache::has('magic-starter:handoff:' . $code));
         $this->assertSame(
-            ['user_id', 'next'],
+            ['user_id', 'stamp', 'next'],
             array_keys(Cache::get('magic-starter:handoff:' . hash('sha256', $code))),
         );
     }
@@ -449,7 +451,19 @@ class SignInHandoffTest extends TestCase
         $guess(TwoFactorChallengeToken::issue([
             'user_id' => $user->getKey(),
             'expires_at' => now()->addMinutes(5)->timestamp,
+            'stamp' => SignInStamp::of($user),
         ]))->assertUnprocessable();
+    }
+
+    public function test_a_token_from_a_handoff_says_so_and_can_still_do_everything(): void
+    {
+        $user = $this->makeUser();
+
+        $this->exchange($this->mint($user, '/connect'))->assertOk();
+
+        $token = $user->tokens()->sole();
+        $this->assertSame(['*', HandoffController::TOKEN_ABILITY], $token->abilities);
+        $this->assertTrue($token->can('anything'));
     }
 
     public function test_an_exchange_cancels_a_scheduled_deletion_as_a_login_does(): void

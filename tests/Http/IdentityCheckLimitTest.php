@@ -2,17 +2,18 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Http;
 
+use AnilcanCakir\MagicStarter\Http\Controllers\HandoffController;
 use AnilcanCakir\MagicStarter\Http\Requests\Concerns\ConfirmsIdentity;
 use AnilcanCakir\MagicStarter\Http\Requests\ConfirmTwoFactorRequest;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\TwoFactorAuthenticatable;
-use Illuminate\Cache\RateLimiting\Unlimited;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Routing\Route;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
@@ -23,6 +24,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\HasApiTokens;
 use Laravel\Sanctum\SanctumServiceProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 
 /**
  * A signed-in request that proves who is asking, by a password or a code, is an
@@ -175,9 +177,47 @@ final class IdentityCheckLimitTest extends TestCase
     }
 
     /**
+     * One session can mint any number of others through a handoff, so those share what one session has.
+     */
+    public function test_the_sessions_a_handoff_opened_share_one_budget(): void
+    {
+        $ada = $this->makeUser('ada@example.com');
+        $handedOff = fn (): string => $ada->createToken('device', ['*', HandoffController::TOKEN_ABILITY])->plainTextToken;
+
+        foreach (range(1, 10) as $ignored) {
+            $this->attempt($handedOff(), '/two-factor-recovery-codes/show')->assertUnprocessable();
+        }
+
+        $this->attempt($handedOff(), '/two-factor-recovery-codes/show')->assertTooManyRequests();
+        $this->attempt($this->signIn($ada), '/two-factor-recovery-codes/show')->assertUnprocessable();
+    }
+
+    /**
+     * An app puts the limiter on a route of its own that checks the password.
+     */
+    #[TestWith(['host/{provider}/check', 'sanctum', null])]
+    #[TestWith(['host/check', 'sanctum', 'app'])]
+    #[TestWith(['host/check', 'web', null])]
+    public function test_a_route_of_the_app_is_limited_for_every_caller(string $uri, string $guard, ?string $ability): void
+    {
+        config(['magic-starter.required_ability' => $ability]);
+        Routes::post($uri, fn (): Response => response()->noContent())
+            ->middleware(["auth:{$guard}", 'throttle:magic-starter-identity-check']);
+        $ada = $this->makeUser('ada@example.com');
+        $guard === 'web' ? $this->actingAs($ada, 'web') : $this->withToken($ada->createToken('partner', ['read'])->plainTextToken);
+        $path = str_replace('{provider}', 'google', $uri);
+
+        foreach (range(1, 10) as $ignored) {
+            $this->postJson($path)->assertNoContent();
+        }
+
+        $this->postJson($path)->assertTooManyRequests();
+    }
+
+    /**
      * Such a token is refused before anything is checked, so it must not spend what the account has.
      */
-    public function test_a_token_without_the_required_ability_spends_nothing(): void
+    public function test_a_token_without_the_required_ability_spends_only_its_own_budget(): void
     {
         $ada = $this->makeUser('ada@example.com');
         config(['magic-starter.required_ability' => 'app']);
@@ -190,7 +230,7 @@ final class IdentityCheckLimitTest extends TestCase
             return Arr::wrap(call_user_func(RateLimiter::limiter('magic-starter-identity-check'), $request));
         };
 
-        $this->assertInstanceOf(Unlimited::class, $limits($ada->createToken('partner', ['read'])->plainTextToken)[0]);
+        $this->assertCount(2, $limits($ada->createToken('partner', ['read'])->plainTextToken));
         $this->assertCount(3, $limits($ada->createToken('phone', ['app'])->plainTextToken));
     }
 

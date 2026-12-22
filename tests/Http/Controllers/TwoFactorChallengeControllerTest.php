@@ -4,7 +4,9 @@ namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Http\Controllers\TwoFactorChallengeController;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use AnilcanCakir\MagicStarter\Support\TwoFactorAuthenticationProvider;
+use AnilcanCakir\MagicStarter\Support\TwoFactorChallengeToken;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Auth\Authenticatable as AuthenticatableTrait;
 use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
@@ -43,6 +45,7 @@ final class TwoFactorChallengeControllerTest extends TestCase
             $table->string('name')->nullable();
             $table->string('email')->nullable();
             $table->string('password')->nullable();
+            $table->rememberToken();
             $table->boolean('is_guest')->default(false);
             $table->string('device_id')->unique()->nullable();
             $table->string('phone')->nullable()->unique();
@@ -74,10 +77,7 @@ final class TwoFactorChallengeControllerTest extends TestCase
             'two_factor_confirmed_at' => now(),
         ]);
 
-        $challengeToken = Crypt::encryptString(json_encode([
-            'user_id' => $user->getKey(),
-            'expires_at' => now()->addMinutes(5)->timestamp,
-        ]));
+        $challengeToken = $this->challengeFor($user);
 
         $code = $provider->engine->getCurrentOtp($secret);
 
@@ -110,10 +110,7 @@ final class TwoFactorChallengeControllerTest extends TestCase
         ]);
 
         $payload = [
-            'two_factor_token' => Crypt::encryptString(json_encode([
-                'user_id' => $user->getKey(),
-                'expires_at' => now()->addMinutes(5)->timestamp,
-            ])),
+            'two_factor_token' => $this->challengeFor($user),
             'code' => $provider->engine->getCurrentOtp($secret),
         ];
 
@@ -135,10 +132,7 @@ final class TwoFactorChallengeControllerTest extends TestCase
             'two_factor_confirmed_at' => now(),
         ]);
 
-        $challengeToken = Crypt::encryptString(json_encode([
-            'user_id' => $user->getKey(),
-            'expires_at' => now()->addMinutes(5)->timestamp,
-        ]));
+        $challengeToken = $this->challengeFor($user);
 
         $this->postJson('/auth/two-factor-challenge', [
             'two_factor_token' => $challengeToken,
@@ -165,10 +159,7 @@ final class TwoFactorChallengeControllerTest extends TestCase
             'two_factor_confirmed_at' => now(),
         ]);
 
-        $challengeToken = Crypt::encryptString(json_encode([
-            'user_id' => $user->getKey(),
-            'expires_at' => now()->addMinutes(5)->timestamp,
-        ]));
+        $challengeToken = $this->challengeFor($user);
 
         $this->postJson('/auth/two-factor-challenge', [
             'two_factor_token' => $challengeToken,
@@ -194,10 +185,7 @@ final class TwoFactorChallengeControllerTest extends TestCase
             'two_factor_confirmed_at' => now(),
         ]);
 
-        $challengeToken = Crypt::encryptString(json_encode([
-            'user_id' => $user->getKey(),
-            'expires_at' => now()->addMinutes(5)->timestamp,
-        ]));
+        $challengeToken = $this->challengeFor($user);
 
         $this->postJson('/auth/two-factor-challenge', [
             'two_factor_token' => $challengeToken,
@@ -233,6 +221,29 @@ final class TwoFactorChallengeControllerTest extends TestCase
         $guess($token, '203.0.113.7')->assertTooManyRequests();
         $guess($this->challengeFor($user), '203.0.113.9')->assertTooManyRequests();
         $guess($this->challengeFor($other), '203.0.113.7')->assertUnprocessable();
+    }
+
+    /**
+     * Whoever knew the old password can hold a challenge from before the reset.
+     */
+    public function test_a_challenge_a_password_reset_ended_spends_no_guess_of_the_account(): void
+    {
+        Route::post('/limited/two-factor-challenge', [TwoFactorChallengeController::class, 'store'])
+            ->middleware('throttle:magic-starter-2fa-challenge');
+        $user = $this->userWithTwoFactor('first@example.com');
+        $ended = $this->challengeFor($user);
+        $user->forceFill(['remember_token' => 'rotated'])->save();
+
+        foreach (range(1, 6) as $ignored) {
+            $this->postJson('/limited/two-factor-challenge', ['two_factor_token' => $ended, 'code' => '000000'])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors(['two_factor_token']);
+        }
+
+        $this->postJson('/limited/two-factor-challenge', [
+            'two_factor_token' => $this->challengeFor($user),
+            'code' => app(TwoFactorAuthenticationProvider::class)->engine->getCurrentOtp($user->twoFactorSecret()),
+        ])->assertOk();
     }
 
     /**
@@ -339,10 +350,11 @@ final class TwoFactorChallengeControllerTest extends TestCase
 
     private function challengeFor(TwoFactorChallengeControllerTestUser $user): string
     {
-        return Crypt::encryptString(json_encode([
+        return TwoFactorChallengeToken::issue([
             'user_id' => $user->getKey(),
             'expires_at' => now()->addMinutes(5)->timestamp,
-        ]));
+            'stamp' => SignInStamp::of($user),
+        ]);
     }
 
     public function test_challenge_rejects_expired_token(): void
@@ -443,10 +455,7 @@ final class TwoFactorChallengeControllerTest extends TestCase
             'two_factor_confirmed_at' => now(),
         ]);
 
-        $challengeToken = Crypt::encryptString(json_encode([
-            'user_id' => $user->getKey(),
-            'expires_at' => now()->addMinutes(5)->timestamp,
-        ]));
+        $challengeToken = $this->challengeFor($user);
 
         $this->postJson('/auth/two-factor-challenge', [
             'two_factor_token' => $challengeToken,

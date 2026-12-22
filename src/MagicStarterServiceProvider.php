@@ -35,10 +35,12 @@ use Illuminate\Cache\RateLimiting\Limit;
 // other is a single entry on the schedule.
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Notifications\Events\NotificationSending;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
@@ -1248,9 +1250,10 @@ class MagicStarterServiceProvider extends ServiceProvider
     /**
      * The account a live two-factor challenge names, as a limiter key.
      *
-     * Null for any other token, an expired one included: the endpoint refuses
-     * those before it checks a code, so they are no guess, and counting them
-     * would let the holder of an old challenge lock the account out.
+     * Null for any other token, one that expired or that a reset or a claim
+     * ended included: the endpoint refuses those before it checks a code, so
+     * they are no guess, and counting them would let the holder of an old
+     * challenge lock the account out.
      */
     private function challengedAccount(Request $request): ?string
     {
@@ -1260,7 +1263,40 @@ class MagicStarterServiceProvider extends ServiceProvider
             return null;
         }
 
+        $user = MagicStarter::userModel()::query()->find($challenge['user_id']);
+
+        if ($user === null || ! Support\SignInStamp::matches($user, $challenge['stamp'])) {
+            return null;
+        }
+
         return (($challenge['handoff'] ?? false) === true ? 'handoff|' : '') . $challenge['user_id'];
+    }
+
+    /**
+     * Whether the request is for the package's native social token route and proves no bearer: only a connect does.
+     */
+    private function isSocialSignIn(Request $request): bool
+    {
+        return is_a((string) $request->route()?->getControllerClass(), Http\Controllers\SocialTokenController::class, true)
+            && $request->input('intent') !== Social\SocialFlowStore::INTENT_CONNECT;
+    }
+
+    /**
+     * The session the caller is on, among those of its account.
+     *
+     * A session can open any number of others through a handoff, so all of those count as one.
+     */
+    private function sessionKey(Request $request, Authenticatable $caller): string
+    {
+        $token = method_exists($caller, 'currentAccessToken') ? $caller->currentAccessToken() : null;
+
+        if ($token instanceof Model) {
+            return in_array(Http\Controllers\HandoffController::TOKEN_ABILITY, (array) $token->getAttribute('abilities'), true)
+                ? 'handoff'
+                : 'token|' . $token->getKey();
+        }
+
+        return $request->hasSession() ? 'cookie|' . $request->session()->getId() : '';
     }
 
     /**
@@ -1476,29 +1512,27 @@ class MagicStarterServiceProvider extends ServiceProvider
 
         // A signed-in request that proves who is asking, by a password or a code.
         // Every such route shares the budgets. The one of the session comes first
-        // and is the smaller, so whoever holds one session cannot use up what the
-        // owner needs to end it. A caller that is nobody here (no bearer, or one
-        // without the required ability) is refused before anything is checked.
+        // and is the smaller, and the sessions a handoff opened share one, so
+        // whoever holds a session cannot use up what the owner needs to end it.
         RateLimiter::for('magic-starter-identity-check', function ($request) {
-            $caller = Http\Middleware\RequireTokenAbility::bearer();
+            $caller = Auth::guard('sanctum')->user() ?? $request->user();
 
-            // The native social token route proves its bearer for a connect only.
-            $isSocialSignIn = $request->route()?->hasParameter('provider')
-                && $request->input('intent') !== Social\SocialFlowStore::INTENT_CONNECT;
-
-            if ($caller === null || $isSocialSignIn) {
+            if ($caller === null || $this->isSocialSignIn($request)) {
                 return Limit::none();
             }
 
             $account = (string) $caller->getAuthIdentifier();
-            $token = method_exists($caller, 'currentAccessToken') ? $caller->currentAccessToken() : null;
-            $session = $account . '|' . ($token instanceof Model ? $token->getKey() : '');
-
-            return [
+            $session = $account . '|' . $this->sessionKey($request, $caller);
+            $limits = [
                 Limit::perMinute(10)->by('session-minute|' . $session),
                 Limit::perHour(30)->by('session-hour|' . $session),
-                Limit::perHour(100)->by('account-hour|' . $account),
             ];
+
+            // The package refuses a token without the required ability before it
+            // checks a proof, so such a token must not spend what the account has.
+            return Http\Middleware\RequireTokenAbility::allows($caller)
+                ? [...$limits, Limit::perHour(100)->by('account-hour|' . $account)]
+                : $limits;
         });
 
         // Public settings
