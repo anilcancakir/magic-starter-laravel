@@ -26,7 +26,7 @@ A guest becomes a registered account when it has an email or a phone and a passw
 
 A session is a Sanctum token carrying `ip_address` and `user_agent`. With the `sessions` feature on, `GET sessions` lists them with `SessionAgent::parse()` results (browser, platform, mobile flag), `DELETE sessions/other` revokes every other token and `DELETE sessions/{token}` revokes one.
 
-Both revocations and the account deletion below ask the caller to prove identity (`ConfirmsIdentity`): an account with a password sends `password`; a non-guest without a password sends a `confirmation_token` from a social re-authentication, or a TOTP `code` when it has confirmed two-factor, and is refused with `step_up_required` otherwise; a guest without a password sends nothing.
+Both revocations and the account deletion below ask the caller to prove identity (`ConfirmsIdentity`): an account with a password sends `password`; a non-guest without a password sends a `confirmation_token` from a social re-authentication or a one-time code (`POST user/confirm-identity`), or a TOTP `code` when it has confirmed two-factor, and is refused with `step_up_required` otherwise; a guest without a password sends nothing.
 
 ### Password changes
 

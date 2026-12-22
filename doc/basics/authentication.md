@@ -15,6 +15,7 @@ The Sanctum token endpoints for signing in, registering, signing out, resetting 
 - [One-Time Codes](#one-time-codes)
   - [Account Creation](#otp-account-creation)
   - [Unverified Accounts](#otp-unverified-accounts)
+  - [Confirming Identity with a Code](#otp-confirm-identity)
 - [Two-Factor Challenge](#two-factor-challenge)
 - [Switch Team](#switch-team)
 - [Gotchas](#gotchas)
