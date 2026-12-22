@@ -62,6 +62,8 @@ class PersonalAccessToken extends SanctumPersonalAccessToken
     /**
      * How long a token may go unused, in minutes, or null while no limit applies.
      *
+     * A host's token model overrides this to set its own limit.
+     *
      * No limit applies without `last_used_at`: with `sanctum.last_used_at` off
      * Sanctum's guard never writes it, so every token would read as unused since
      * its creation and people in daily use would be signed out. The default is
@@ -82,7 +84,7 @@ class PersonalAccessToken extends SanctumPersonalAccessToken
      */
     public function isIdle(): bool
     {
-        $cutoff = self::idleCutoff();
+        $cutoff = static::idleCutoff();
 
         return $cutoff !== null && (bool) ($this->last_used_at ?? $this->created_at)?->lt($cutoff);
     }
@@ -95,7 +97,7 @@ class PersonalAccessToken extends SanctumPersonalAccessToken
      */
     public function scopeIdle(Builder $query): Builder
     {
-        $cutoff = self::idleCutoff();
+        $cutoff = static::idleCutoff();
 
         if ($cutoff === null) {
             return $query->whereRaw('1 = 0');
@@ -113,9 +115,12 @@ class PersonalAccessToken extends SanctumPersonalAccessToken
     /**
      * The idle tokens. `sanctum:prune-expired` reads the fixed expiries alone and leaves them.
      *
+     * No native return type, as in Laravel's trait: a host's token model may
+     * already declare `prunable()` without one, and PHP would refuse to load it.
+     *
      * @return Builder<static>
      */
-    public function prunable(): Builder
+    public function prunable()
     {
         return static::query()->idle();
     }
@@ -126,9 +131,9 @@ class PersonalAccessToken extends SanctumPersonalAccessToken
      * In whole seconds, the precision of the columns it is compared with, so
      * the row and the query agree on the boundary.
      */
-    private static function idleCutoff(): ?Carbon
+    protected static function idleCutoff(): ?Carbon
     {
-        $minutes = self::idleMinutes();
+        $minutes = static::idleMinutes();
 
         return $minutes === null ? null : now()->subMinutes($minutes)->startOfSecond();
     }

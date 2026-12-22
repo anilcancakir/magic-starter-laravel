@@ -337,7 +337,9 @@ MAGIC_STARTER_TOKEN_IDLE=129600
 - A token unused for longer than the limit answers 401 like an unknown one; exactly the limit still works. A token that was never used counts from its creation.
 - It applies to every token, those issued before the setting included, so turning it on signs out each device already idle for that long.
 - It works beside `token_expiration_minutes`, `remember_me_expiration_minutes` and `sanctum.expiration`, whichever ends first. For a limit on idle time alone, leave those three `null`.
-- The last use is Sanctum's `last_used_at`. With `sanctum.last_used_at` set to `false` Sanctum does not write it, and the idle limit is off.
+- The last use is Sanctum's `last_used_at`. With `sanctum.last_used_at` set to `false` Sanctum does not write it, and the idle limit is off. After turning the tracking back on, wait as long as the limit before you set one: until then a token in daily use still carries its old last use, or none, and would be refused.
+- A request counts as a use when the bearer token authenticates it. A first-party request that Sanctum authenticates by the session cookie does not move `last_used_at`, nor does an open socket.
+- A token model of your own that extends the package's can override `idleMinutes()` to set its own limit. If it overrides `prunable()`, include the `idle()` scope, or the idle rows stay.
 - While the limit is on, the package schedules a daily `model:prune` of the idle tokens (`schedule.idle_tokens_prune`), so the application's scheduler has to run. `sanctum:prune-expired` does not delete them: it reads `expires_at` and `sanctum.expiration`.
 - An application that registers its own token model keeps the limit by extending `AnilcanCakir\MagicStarter\Models\PersonalAccessToken`.
 

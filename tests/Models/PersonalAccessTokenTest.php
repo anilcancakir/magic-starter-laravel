@@ -171,6 +171,24 @@ final class PersonalAccessTokenTest extends TestCase
         $this->assertModelExists($fresh);
     }
 
+    public function test_a_host_model_that_sets_its_own_limit_applies_it_to_every_path(): void
+    {
+        $id = $this->token(created: now()->subYear(), used: now()->subMinutes(31))->getKey();
+        $hostModel = new class extends PersonalAccessToken
+        {
+            protected $table = 'personal_access_tokens';
+
+            public static function idleMinutes(): ?int
+            {
+                return 30;
+            }
+        };
+
+        $this->assertTrue($hostModel->newQuery()->findOrFail($id)->isIdle());
+        $this->assertSame(1, $hostModel->newQuery()->idle()->count());
+        $this->assertNull($hostModel::findToken("{$id}|plain-secret"));
+    }
+
     /**
      * No path treats a year-old token as idle: the lookup, the row or the prune.
      */

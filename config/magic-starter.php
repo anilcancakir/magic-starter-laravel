@@ -535,8 +535,10 @@ return [
     | its creation when it was never used) is refused with 401, and one in
     | regular use never is. It works beside the lifetimes, whichever ends
     | first. Null turns it off, and so does `sanctum.last_used_at` set to
-    | false, since the last use is then unknown. While it is on, the package
-    | schedules a daily prune of the idle tokens, which
+    | false, since the last use is then unknown. After turning that tracking
+    | back on, wait as long as the limit before setting one: until then a token
+    | in daily use still carries its old last use. While the limit is on, the
+    | package schedules a daily prune of the idle tokens, which
     | sanctum:prune-expired does not delete.
     |
     */
