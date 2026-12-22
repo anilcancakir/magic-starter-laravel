@@ -58,7 +58,7 @@ The package ships feature-gated routes, migrations, and resources: you enable on
 > [!TIP]
 > For IP geolocation in session management, the optional `geoip2/geoip2` package is suggested but not required.
 
-The users table needs the `remember_token` column (`$table->rememberToken()`), which Laravel's own migration and the package's both create, also in an application that never offers "remember me". A password reset and a [claim of an unverified account](../basics/social-login.md#claiming-an-unverified-account) rotate it, and that is what ends the sign-ins and requests still under way. A user model that has no such column returns an empty string from `getRememberTokenName()`. Everything then works, but this protection is off: a sign-in code issued before a claim or a reset stays valid until it expires.
+The users table needs the `remember_token` column (`$table->rememberToken()`), which Laravel's own migration and the package's both create, also in an application that never offers "remember me". A password reset and a [claim of an unverified account](../basics/social-login.md#claiming-an-unverified-account) rotate it, and that is what ends the sign-ins and requests still under way. Without the column a reset or a claim fails when it saves the user. To go without it, override `getRememberTokenName()` on the user model to return an empty string. Everything then works, but this protection is off: a sign-in code issued before a claim or a reset stays valid until it expires.
 
 <a name="installing-the-package"></a>
 ## Installing the Package
