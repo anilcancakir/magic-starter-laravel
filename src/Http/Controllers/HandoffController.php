@@ -7,6 +7,7 @@ use AnilcanCakir\MagicStarter\Contracts\IssuesHandoffCodes;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
 use AnilcanCakir\MagicStarter\Http\Requests\ExchangeHandoffRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\IssueHandoffRequest;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Carbon;
@@ -22,6 +23,13 @@ use Illuminate\Support\Carbon;
 class HandoffController
 {
     use AuthenticatesUsers;
+
+    /**
+     * Stands beside `*` on a token a handoff issued, and grants nothing. The
+     * identity limiter counts such tokens together, because one session can mint
+     * any number of them.
+     */
+    public const TOKEN_ABILITY = 'magic-starter:handoff';
 
     /**
      * Mint a code for the signed-in caller.
@@ -61,13 +69,25 @@ class HandoffController
         $handoff = $code === null ? null : app(ExchangesHandoffCodes::class)->exchange($code);
 
         if ($handoff === null) {
-            return response()->json([
-                'message' => __('magic-starter::auth.handoff.expired'),
-                'code' => 'handoff_expired',
-            ], 422);
+            return $this->expired();
         }
 
-        return $this->withNext($this->signInResponse($handoff['user'], $request), $handoff['next']);
+        try {
+            return $this->withNext(
+                $this->signInResponse($handoff['user'], $request, handoff: true),
+                $handoff['next'],
+            );
+        } catch (AuthenticationException) {
+            return $this->expired();
+        }
+    }
+
+    private function expired(): JsonResponse
+    {
+        return response()->json([
+            'message' => __('magic-starter::auth.handoff.expired'),
+            'code' => 'handoff_expired',
+        ], 422);
     }
 
     /**

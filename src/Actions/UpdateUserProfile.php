@@ -7,9 +7,12 @@ use AnilcanCakir\MagicStarter\Contracts\UpdatesUserProfiles;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Rules\E164Phone;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use DateTimeZone;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -35,6 +38,7 @@ class UpdateUserProfile implements UpdatesUserProfiles
      * @param  array<string, mixed>  $input  The profile data.
      *
      * @throws ValidationException
+     * @throws AuthenticationException When the account was claimed or reset while this ran.
      */
     public function update(Authenticatable $user, array $input): void
     {
@@ -115,32 +119,66 @@ class UpdateUserProfile implements UpdatesUserProfiles
         }
         unset($validated['password_confirmation']);
 
-        // 3. Capture original email before update — needed for change detection.
-        $originalEmail = $user->email;
-
-        // 3a. Update the user with validated attributes.
-        $user->update($validated);
-
-        // 3b. A new address is not proven yet. With `email-otp` this holds without
-        //     `email-verification` too: an emailed code signs in to a verified
-        //     account as it is, so one left verified would let its registrant wait
-        //     in it for the owner of the address.
-        $emailChanged = isset($validated['email']) && $validated['email'] !== $originalEmail;
-
-        if ($emailChanged
-            && (Features::hasEmailOtpFeatures()
-                || (Features::hasEmailVerificationFeatures() && $user instanceof MustVerifyEmail))
-        ) {
-            // forceFill: the stub user does not mass-assign this column, and a
-            // dropped reset would leave a new address marked verified.
-            $user->forceFill(['email_verified_at' => null])->save();
-        }
+        // 3. Write on the locked row, never through `$user`: another request may
+        //    have verified or changed the address since it was loaded, and a reset
+        //    that looks like no change against the old values is not saved.
+        $emailChanged = SignInStamp::guard(
+            $user,
+            fn (Model&Authenticatable $locked): bool => $this->write($locked, $user, $validated),
+        );
 
         if ($emailChanged && Features::hasEmailVerificationFeatures() && $user instanceof MustVerifyEmail) {
             $user->sendEmailVerificationNotification();
         }
+    }
 
-        // 4. Check if guest user now qualifies for conversion.
-        $this->promoteQualifyingGuest($user->fresh());
+    /**
+     * Save the input on the locked row, and leave `$user` as if it had been saved itself.
+     *
+     * @param  array<string, mixed>  $validated
+     * @return bool Whether the account has a new address; false when a model event stopped the save.
+     */
+    private function write(Model&Authenticatable $locked, Authenticatable $user, array $validated): bool
+    {
+        // 1. An override may have set more on the user before it called this action.
+        $locked->setRawAttributes([
+            ...$locked->getAttributes(),
+            ...$user->getDirty(),
+        ]);
+        $locked->fill($validated);
+
+        $emailChanged = isset($validated['email']) && $locked->isDirty('email');
+
+        // 2. A new address is not proven yet. With `email-otp` this holds without
+        //    `email-verification` too: an emailed code signs in to a verified
+        //    account as it is, so one left verified would let its registrant wait
+        //    in it for the owner of the address.
+        if ($emailChanged
+            && (Features::hasEmailOtpFeatures()
+                || (Features::hasEmailVerificationFeatures() && $locked instanceof MustVerifyEmail))
+        ) {
+            // forceFill: the stub user does not mass-assign this column, and a
+            // dropped reset would leave a new address marked verified.
+            $locked->forceFill(['email_verified_at' => null]);
+        }
+
+        if (! $locked->save()) {
+            return false;
+        }
+
+        // 3. A guest that now has an address and a password is an account from
+        //    here, before the mail: until then its device id still opens the row.
+        $this->promoteQualifyingGuest($locked);
+
+        // 4. The caller goes on with `$user`, and may ask it what changed. It can
+        //    hold more than the columns, a count it loaded for example.
+        $user->setRawAttributes([
+            ...$user->getAttributes(),
+            ...$locked->getAttributes(),
+        ]);
+        $user->syncChanges();
+        $user->syncOriginal();
+
+        return $emailChanged;
     }
 }

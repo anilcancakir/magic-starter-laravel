@@ -4,11 +4,12 @@ namespace AnilcanCakir\MagicStarter\Actions;
 
 use AnilcanCakir\MagicStarter\Actions\Concerns\PromotesGuests;
 use AnilcanCakir\MagicStarter\Contracts\SetsUserPasswords;
-use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use AnilcanCakir\MagicStarter\Support\UserPassword;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 
@@ -25,6 +26,7 @@ class SetUserPassword implements SetsUserPasswords
      * @param  array<string, mixed>  $input  `password` and `password_confirmation`
      *
      * @throws SocialSignInRefused
+     * @throws AuthenticationException When the account was claimed or reset while this ran.
      */
     public function set(Authenticatable $user, array $input): void
     {
@@ -34,16 +36,9 @@ class SetUserPassword implements SetsUserPasswords
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ])->validate();
 
-        DB::transaction(function () use ($user, $input): void {
+        SignInStamp::guard($user, function (Model&Authenticatable $locked) use ($input): void {
             // 2. Read the password under a row lock, so of two concurrent first
             //    passwords exactly one lands and the other is refused.
-            $userModel = MagicStarter::userModel();
-
-            $locked = $userModel::query()
-                ->whereKey($user->getAuthIdentifier())
-                ->lockForUpdate()
-                ->firstOrFail();
-
             if (UserPassword::isSet($locked)) {
                 throw new SocialSignInRefused('password_already_set');
             }

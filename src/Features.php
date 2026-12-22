@@ -405,6 +405,14 @@ class Features
     }
 
     /**
+     * Determine whether `POST auth/register` refuses a request without a name.
+     */
+    public static function registrationRequiresName(): bool
+    {
+        return (bool) Config::get('magic-starter.registration.requires_name', true);
+    }
+
+    /**
      * Determine whether the timezones feature is enabled.
      */
     public static function hasTimezoneFeatures(): bool

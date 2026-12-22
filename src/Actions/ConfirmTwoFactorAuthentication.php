@@ -3,7 +3,9 @@
 namespace AnilcanCakir\MagicStarter\Actions;
 
 use AnilcanCakir\MagicStarter\Contracts\ConfirmsTwoFactorAuthentication;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use AnilcanCakir\MagicStarter\Support\TwoFactorAuthenticationProvider;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Validation\ValidationException;
 
 class ConfirmTwoFactorAuthentication implements ConfirmsTwoFactorAuthentication
@@ -18,8 +20,8 @@ class ConfirmTwoFactorAuthentication implements ConfirmsTwoFactorAuthentication
     /**
      * Confirm two factor authentication for the user.
      *
-     *
      * @throws ValidationException
+     * @throws AuthenticationException When the account was claimed or reset while this ran.
      */
     public function confirm(mixed $user, string $code): void
     {
@@ -40,8 +42,8 @@ class ConfirmTwoFactorAuthentication implements ConfirmsTwoFactorAuthentication
         }
 
         // 3. Mark the 2FA as confirmed.
-        $user->forceFill([
+        SignInStamp::guard($user, fn () => $user->forceFill([
             'two_factor_confirmed_at' => now(),
-        ])->save();
+        ])->save());
     }
 }

@@ -7,8 +7,13 @@ use AnilcanCakir\MagicStarter\Contracts\CreatesGuestUsers;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
 use AnilcanCakir\MagicStarter\Http\Requests\GuestLoginRequest;
 use AnilcanCakir\MagicStarter\Http\Resources\UserResource;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use Illuminate\Auth\AuthenticationException;
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Handles guest authentication by device ID.
@@ -27,6 +32,9 @@ class GuestAuthController
      * Subsequent calls with the same device_id return the same user (200 OK).
      *
      * @param  GuestLoginRequest  $request  The validated guest login request.
+     *
+     * @throws ValidationException When the guest registered or was deleted while this ran; the
+     *                             device id is free then, so a repeated call opens a new guest.
      */
     public function login(GuestLoginRequest $request): JsonResponse
     {
@@ -37,16 +45,34 @@ class GuestAuthController
             ? $user->wasRecentlyCreated
             : false;
 
-        // 1. Revoke all existing tokens for returning guests to prevent session buildup.
-        if (! $wasCreated && method_exists($user, 'tokens')) {
-            $user->tokens()->delete();
+        try {
+            $token = SignInStamp::guard(
+                $user,
+                function (Model&Authenticatable $locked) use ($user, $request, $wasCreated): string {
+                    // 1. The device id is no credential, so it opens nothing but a guest.
+                    if (! (bool) ($locked->is_guest ?? false)) {
+                        throw new AuthenticationException;
+                    }
+
+                    // 2. Revoke all existing tokens for returning guests to prevent session buildup.
+                    if (! $wasCreated && method_exists($user, 'tokens')) {
+                        $user->tokens()->delete();
+                    }
+
+                    // 3. Create a fresh token with device info (ip_address, user_agent).
+                    return $this->createAuthToken($user, $request, storeDeviceInfo: true);
+                },
+            );
+        } catch (AuthenticationException) {
+            throw ValidationException::withMessages([
+                'device_id' => [(string) trans('validation.exists', ['attribute' => 'device id'])],
+            ]);
         }
 
-        // 2. Create a fresh token with device info (ip_address, user_agent).
         return $this->authenticatedResponse(
             $user,
             $request,
-            $this->createAuthToken($user, $request, storeDeviceInfo: true),
+            $token,
             (string) __('magic-starter::auth.guest_session_started'),
             $wasCreated ? 201 : 200,
         );

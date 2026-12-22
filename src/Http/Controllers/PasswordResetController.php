@@ -2,11 +2,17 @@
 
 namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Contracts\RevokesApiTokens;
+use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Requests\CheckResetTokenRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\ForgotPasswordRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\ResetPasswordRequest;
+use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Social\UnconfirmedLinks;
 use AnilcanCakir\MagicStarter\Support\ResetTokenCheck;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\JsonResponse;
@@ -53,8 +59,8 @@ class PasswordResetController
     /**
      * Reset the user's password.
      *
-     * A completed reset proves control of the mailbox, so it also severs the
-     * provider links that mailbox's owner never confirmed.
+     * A completed reset proves control of the mailbox, so it signs every device
+     * out and severs the provider links that mailbox's owner never confirmed.
      *
      * Every refusal is the one the check gives, whatever the broker calls it.
      */
@@ -65,22 +71,43 @@ class PasswordResetController
             return $this->refusal();
         }
 
-        $status = Password::reset(
-            $request->validated(),
-            function (mixed $user, string $password) use ($unconfirmedLinks): void {
-                $user->forceFill([
-                    'password' => Hash::make($password),
-                ])->setRememberToken(Str::random(60));
+        try {
+            $status = Password::reset(
+                $request->validated(),
+                function (mixed $user, string $password) use ($unconfirmedLinks): void {
+                    $hash = Hash::make($password);
 
-                $user->save();
+                    SignInStamp::guard($user, function () use ($user, $hash): void {
+                        $user->forceFill([
+                            'password' => $hash,
+                        ])->setRememberToken(Str::random(60));
 
-                event(new PasswordReset($user));
+                        $user->save();
 
-                if ($user instanceof Authenticatable) {
-                    $unconfirmedLinks->sever($user);
-                }
-            },
-        );
+                        // An approval nobody polled yet would still sign its device in.
+                        if (Features::hasDeviceCodeFeatures()) {
+                            DeviceCode::query()
+                                ->where('user_id', $user->getKey())
+                                ->where('status', DeviceCodeStatus::APPROVED)
+                                ->delete();
+                        }
+
+                        if ($user instanceof Authenticatable && method_exists($user, 'tokens')) {
+                            app(RevokesApiTokens::class)->revoke($user);
+                        }
+                    });
+
+                    event(new PasswordReset($user));
+
+                    if ($user instanceof Authenticatable) {
+                        $unconfirmedLinks->sever($user);
+                    }
+                },
+            );
+        } catch (AuthenticationException) {
+            // The account was claimed or reset since the link was checked, so the link is spent.
+            $status = Password::INVALID_TOKEN;
+        }
 
         return $status === Password::PASSWORD_RESET
             ? response()->json(['data' => null, 'message' => __($status)])

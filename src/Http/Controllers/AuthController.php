@@ -13,6 +13,8 @@ use AnilcanCakir\MagicStarter\Http\Requests\SwitchTeamRequest;
 use AnilcanCakir\MagicStarter\Http\Resources\UserResource;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Support\HashCheck;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -69,10 +71,12 @@ class AuthController
             ? $this->joinInvitedTeam($user, $invitation)
             : null;
 
+        // The mailbox owner may claim the new account while its listeners run; the
+        // registration then ends signed out, with a 401.
         $response = $this->authenticatedResponse(
             $user,
             $request,
-            $this->createAuthToken($user, $request, storeDeviceInfo: true),
+            SignInStamp::guard($user, fn (): string => $this->createAuthToken($user, $request)),
             (string) __('magic-starter::auth.registration_successful'),
             201,
         );
@@ -96,9 +100,6 @@ class AuthController
      * Resolves the user by whichever identifier (email or phone) is
      * provided in the request. When 2FA is enabled for the user,
      * returns a challenge token instead of the auth response.
-     *
-     * An unknown identifier, a wrong password and an account without one get
-     * the same answer for the same work.
      */
     public function login(LoginRequest $request): JsonResponse
     {
@@ -114,29 +115,55 @@ class AuthController
             : $userModel::query()->where($field, $identifier)->first();
 
         // 2. Verify the password before looking at the user, so every refusal costs one hash check.
-        $passes = app(HashCheck::class)->passes(
-            (string) $request->validated('password'),
-            (string) $user?->password,
-        );
+        $password = (string) $request->validated('password');
+        $passes = app(HashCheck::class)->passes($password, (string) $user?->password);
 
         if ($user === null || ! $passes) {
-            return response()->json([
-                'message' => __('magic-starter::auth.invalid_credentials'),
-            ], 401);
+            return $this->invalidCredentials();
         }
 
-        // 3. A hash of an older cost is checked faster than the stand-in, so it is renewed while the password is here.
-        if (config('hashing.rehash_on_login', true) && Hash::needsRehash($user->password)) {
-            $user->forceFill(['password' => Hash::make($request->validated('password'))])->save();
+        // 3. Challenge a confirmed second factor, else issue a full auth token. A
+        //    claim or a reset since step 1 replaced the password just checked.
+        try {
+            $this->renewPasswordHash($user, $password);
+
+            return $this->signInResponse(
+                $user,
+                $request,
+                (string) __('magic-starter::auth.login_successful'),
+                remember: $request->boolean('remember_me'),
+            );
+        } catch (AuthenticationException) {
+            return $this->invalidCredentials();
+        }
+    }
+
+    /**
+     * Renew a hash of an older cost while the password is here: it is checked faster than the stand-in of
+     * {@see HashCheck}, which would tell the account apart. A password changed since the check stays.
+     */
+    private function renewPasswordHash(Model&Authenticatable $user, #[\SensitiveParameter] string $password): void
+    {
+        $checked = (string) $user->getAttribute('password');
+
+        if (! config('hashing.rehash_on_login', true) || ! Hash::needsRehash($checked)) {
+            return;
         }
 
-        // 4. Challenge a confirmed second factor, else issue a full auth token.
-        return $this->signInResponse(
-            $user,
-            $request,
-            (string) __('magic-starter::auth.login_successful'),
-            remember: $request->boolean('remember_me'),
-        );
+        $renewed = Hash::make($password);
+
+        SignInStamp::guard($user, function (Model $locked) use ($user, $checked, $renewed): void {
+            if ($locked->getAttribute('password') === $checked) {
+                $user->forceFill(['password' => $renewed])->save();
+            }
+        });
+    }
+
+    private function invalidCredentials(): JsonResponse
+    {
+        return response()->json([
+            'message' => __('magic-starter::auth.invalid_credentials'),
+        ], 401);
     }
 
     /**

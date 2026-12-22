@@ -9,6 +9,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 
 /**
  * Tests for the default UpdateUserPassword action.
@@ -166,5 +167,35 @@ final class UpdateUserPasswordTest extends TestCase
 
         $this->assertTrue(Hash::check('FirstPassword123', (string) $fresh->password));
         $this->assertTrue((bool) $fresh->is_guest, 'A guest with no email and no phone stays a guest.');
+    }
+
+    /**
+     * A row with a password that is still a guest would open to its device id.
+     */
+    public function test_a_guest_never_keeps_a_password_without_becoming_an_account(): void
+    {
+        $user = ConcreteUser::query()->create([
+            'name' => 'Guest',
+            'email' => 'guest@test.dev',
+            'password' => null,
+            'is_guest' => true,
+        ]);
+        ConcreteUser::updating(function (ConcreteUser $saved): void {
+            if ($saved->isDirty('is_guest')) {
+                throw new RuntimeException('The promotion failed.');
+            }
+        });
+
+        try {
+            (new UpdateUserPassword)->update($user, [
+                'password' => 'FirstPassword123',
+                'password_confirmation' => 'FirstPassword123',
+            ]);
+            $this->fail('The failed promotion must surface.');
+        } catch (RuntimeException) {
+            $this->assertNull($user->fresh()->password);
+        } finally {
+            ConcreteUser::flushEventListeners();
+        }
     }
 }

@@ -311,7 +311,7 @@ POST /api/v1/auth/two-factor-challenge
 | `Content-Type` | `application/json` |
 
 > [!NOTE]
-> This endpoint does not require `Authorization`: authentication is established by the `two_factor_token` itself. The endpoint is rate-limited by the `magic-starter-2fa-challenge` limiter.
+> This endpoint does not require `Authorization`: authentication is established by the `two_factor_token` itself. The `magic-starter-2fa-challenge` limiter allows an account 5 attempts a minute and 20 an hour, and one IP 30 a minute. The signed-in endpoints above share 10 attempts a minute and 30 an hour per session, and 100 an hour per account, with every other route that asks for the password or a code (`magic-starter-identity-check`).
 
 ### <a name="verify-with-totp-code"></a>Verify with TOTP Code
 
@@ -361,7 +361,7 @@ POST /api/v1/auth/two-factor-challenge
 | Scenario                       | Field               | Message                                                                  |
 |--------------------------------|---------------------|--------------------------------------------------------------------------|
 | Tampered or invalid token      | `two_factor_token`  | `Invalid two-factor authentication token.`                               |
-| Expired token                  | `two_factor_token`  | `Two-factor authentication token has expired.`                           |
+| Expired token, or one issued before a password reset or a [claim](social-login.md#claiming-an-unverified-account) of the account | `two_factor_token` | `Two-factor authentication token has expired.` |
 | Invalid TOTP code              | `code`              | `The provided two-factor authentication code was invalid.`               |
 | Invalid recovery code          | `recovery_code`     | `The provided two-factor authentication recovery code was invalid.`      |
 

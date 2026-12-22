@@ -147,17 +147,23 @@ The route prefix is read from `config('magic-starter.route_prefix')` (default: `
 | Limiter Name | Limit | Key Strategy |
 |:-------------|:------|:-------------|
 | `magic-starter-auth-login` | 5 / minute | `ip\|email`, or `ip` where the phone alone signs in |
+| `magic-starter-auth-login` | 60 / minute | `ip` |
 | `magic-starter-auth-register` | 3 / minute | `ip` |
 | `magic-starter-auth-social` | 10 / minute | `ip\|provider` |
 | `magic-starter-auth-password-reset` | 3 / minute | `ip\|email` |
-| `magic-starter-2fa-challenge` | 5 / minute | `ip\|two_factor_token` |
+| `magic-starter-auth-password-reset` | 30 / minute | `ip` |
+| `magic-starter-2fa-challenge` | 5 / minute and 20 / hour | the account in the challenge |
+| `magic-starter-2fa-challenge` | 30 / minute | `ip` |
 | `magic-starter-guest-auth` | 10 / minute | `ip\|device_id` |
+| `magic-starter-guest-auth` | 60 / minute | `ip` |
 | `magic-starter-otp` (send) | `otp.max_sends_per_ip` / `otp.send_window_minutes` | `ip` |
 | `magic-starter-otp` (send) | half of `otp.max_sends`, rounded up / `otp.send_window_minutes` | `ip\|send\|recipient` |
 | `magic-starter-otp` (send) | 1 / `otp.resend_seconds` and `otp.max_sends` / `otp.send_window_minutes` | `recipient` |
 | `magic-starter-otp` (verify) | 30 / minute | `ip` |
 | `magic-starter-otp` (verify) | `otp.max_guesses` / 5 minutes | `ip\|verify\|recipient\|send id` |
 | `magic-starter-confirm-identity` | `otp.max_guesses` / 5 minutes | `user.id` |
+| `magic-starter-identity-check` | 10 / minute and 30 / hour | `user.id\|token.id` |
+| `magic-starter-identity-check` | 100 / hour | `user.id` |
 | `magic-starter-settings` | 30 / minute | `ip` |
 | `magic-starter-email-verification` | 1 / minute | `user.id` or `ip` |
 | `magic-starter-auth-handoff` | 10 / minute | `user.id\|ip` |
@@ -168,7 +174,11 @@ The route prefix is read from `config('magic-starter.route_prefix')` (default: `
 | `magic-starter-releases` | 60 / minute | `ip` |
 | `magic-starter-push-test` | 5 / minute | `user.id` or `ip` |
 
-The request field in a key counts as empty unless it is a string: a limiter runs before validation. `email` is lowercased and trimmed first, so every spelling of one address shares a bucket.
+The request field in a key counts as empty unless it is a string: a limiter runs before validation. `email` is cut to 255 characters, lowercased and stripped of accents and marks first, so the usual spellings of one address share a bucket; the limit per IP holds for the rest.
+
+The two-factor challenge counts every request with a live challenge for an account, right codes included. A person who has used the 20 of an hour waits for it to end; their other devices stay signed in. The challenge a [sign-in handoff](../basics/sign-in-handoff.md) returns counts apart from a sign-in's, with the same numbers. `Retry-After` names the limit that refused, so it can say a minute first and the rest of the hour on the next try.
+
+`magic-starter-identity-check` covers every signed-in route that asks for the password or a code: the password change, setting a password, the account deletion, ending sessions, the two-factor and recovery-code routes, the link ticket and a native social connect. They share one budget per session and a wider one per account, and right proofs count too. The sessions a handoff opened (their token carries `HandoffController::TOKEN_ABILITY`) count as one session, and a token without the `required_ability` has its session budget only. The approval of a device code has its own limit.
 
 The support routes carry their own limiters, described with the [support desk](../basics/support.md).
 

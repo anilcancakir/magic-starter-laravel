@@ -6,9 +6,12 @@ use AnilcanCakir\MagicStarter\Http\Controllers\PasswordResetController;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Support\ResetTokenCheck;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Foundation\Auth\User;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
 use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -21,9 +24,16 @@ class PasswordResetControllerTest extends TestCase
         MagicStarter::reset();
 
         config([
-            'magic-starter.models.user' => PasswordResetControllerTestUser::class,
+            'magic-starter.models.user' => PasswordResetTestUser::class,
             'magic-starter.models.team' => PasswordResetControllerTestTeam::class,
         ]);
+
+        Schema::create('users', function (Blueprint $table): void {
+            $table->id();
+            $table->string('password')->nullable();
+            $table->rememberToken();
+            $table->timestamps();
+        });
 
         Route::post('/forgot-password', [PasswordResetController::class, 'sendResetLinkEmail']);
         Route::post('/reset-password', [PasswordResetController::class, 'reset']);
@@ -73,6 +83,7 @@ class PasswordResetControllerTest extends TestCase
     {
         $user = new PasswordResetTestUser;
         $user->password = Hash::make('Old-Password-123');
+        $user->save();
 
         $this->acceptToken();
         Password::shouldReceive('reset')
@@ -96,7 +107,8 @@ class PasswordResetControllerTest extends TestCase
 
         $this->assertTrue(Hash::check('New-Password-123', $user->password));
         $this->assertNotNull($user->remember_token);
-        $this->assertTrue($user->saved);
+        $this->assertFalse($user->isDirty());
+        $this->assertSame($user->password, $user->fresh()?->password);
     }
 
     /**
@@ -146,38 +158,15 @@ class PasswordResetControllerTest extends TestCase
     }
 }
 
-final class PasswordResetTestUser
+/**
+ * A user without Sanctum's `HasApiTokens`.
+ *
+ * @property string|null $password
+ * @property string|null $remember_token
+ */
+final class PasswordResetTestUser extends User
 {
-    public ?string $password = null;
-
-    public ?string $remember_token = null;
-
-    public bool $saved = false;
-
-    public function forceFill(array $attributes): self
-    {
-        if (array_key_exists('password', $attributes)) {
-            $this->password = $attributes['password'];
-        }
-
-        return $this;
-    }
-
-    public function setRememberToken(string $value): self
-    {
-        $this->remember_token = $value;
-
-        return $this;
-    }
-
-    public function save(): bool
-    {
-        $this->saved = true;
-
-        return true;
-    }
+    protected $table = 'users';
 }
-
-final class PasswordResetControllerTestUser {}
 
 final class PasswordResetControllerTestTeam {}

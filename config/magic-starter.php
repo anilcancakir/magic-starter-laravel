@@ -573,6 +573,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Registration
+    |--------------------------------------------------------------------------
+    |
+    | With `requires_name` off, `POST auth/register` accepts a request without a
+    | `name` and stores the part of the email before the `@`, or `User` for a
+    | phone, as a one-time code sign-up does. A `name` that is sent is still
+    | validated and may not be empty.
+    |
+    */
+
+    'registration' => [
+        'requires_name' => (bool) env('MAGIC_STARTER_REGISTRATION_REQUIRES_NAME', true),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | One-Time Codes
     |--------------------------------------------------------------------------
     |

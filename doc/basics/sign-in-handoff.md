@@ -115,6 +115,8 @@ A validation refusal is JSON whatever the request's `Accept` header says.
 
 **Middleware:** `throttle:magic-starter-auth-handoff-exchange` (10 a minute per address, an IPv6 address collapsed to its /64). No bearer.
 
+The token carries `*` and the ability `magic-starter:handoff`, which grants nothing: it tells the [`magic-starter-identity-check`](../architecture/service-provider.md) limiter that the sessions of an account that came from a handoff share one budget.
+
 **Request:**
 
 ```json
@@ -163,7 +165,7 @@ The token records the exchange's IP address and user agent, and a deletion the u
 }
 ```
 
-An unknown, spent or expired code, a code whose user was deleted since, and a `code` that is missing, not a string or longer than 255 characters all answer this one body: the exchange has no field validation errors. Switch on `code`, never on `message`.
+An unknown, spent or expired code, a code whose user was deleted since, a code minted before the account was [claimed by its mailbox owner](social-login.md#claiming-an-unverified-account) or its password was reset, and a `code` that is missing, not a string or longer than 255 characters all answer this one body: the exchange has no field validation errors. Switch on `code`, never on `message`.
 
 ---
 
@@ -172,10 +174,10 @@ An unknown, spent or expired code, a code whose user was deleted since, and a `c
 
 - **Single use.** The exchange claims a sentinel with the cache's atomic `add` before it reads the code, so two racing consumers cannot both win, and the code is spent even when a later step refuses.
 - **Short-lived.** 60 seconds by default (`handoff.code_ttl`).
-- **Hashed at rest.** The cache key is `magic-starter:handoff:` plus the sha256 of the code, and the record holds only the user id and `next`. A cache dump replays nothing.
+- **Hashed at rest.** The cache key is `magic-starter:handoff:` plus the sha256 of the code, and the record holds only the user id, a sha256 of the user's remember token and `next`. A cache dump replays nothing.
 - **Second factor respected.** The exchange finishes through the same decision a login uses, so a confirmed 2FA is challenged, never skipped.
 - **No oracle.** Every refusal is the one 422 above.
-- **Bound to its minter.** A code signs in only the user whose bearer minted it.
+- **Bound to its minter.** A code signs in only the user whose bearer minted it. It ends when that account's remember token is rotated: by a claim, by a password reset, or by a logout of a session guard. An API sign-out and a password change leave it valid.
 - **No escalation.** A guest or a restricted-ability token cannot mint, so a code never turns a lesser credential into a full one.
 - **`next` stays in the app.** See the rules under [Mint a Code](#mint-a-code). The app should still open `next` through its own router, never as a full url.
 

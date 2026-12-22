@@ -16,6 +16,7 @@ use AnilcanCakir\MagicStarter\Social\SocialFlowStore;
 use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
 use GuzzleHttp\Exception\GuzzleException;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Client\ConnectionException;
@@ -94,6 +95,9 @@ class SocialTokenController
                 : $this->confirmSocialIdentity($bearer, $identity);
         } catch (SocialSignInRefused $refusal) {
             return $this->socialRefusal($refusal->code(), 409);
+        } catch (AuthenticationException) {
+            // The account was claimed or reset while this ran, and the ID token is spent.
+            return $this->unauthenticated();
         }
     }
 

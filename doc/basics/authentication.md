@@ -6,6 +6,7 @@ The Sanctum token endpoints for signing in, registering, signing out, resetting 
 - [Introduction](#introduction)
 - [Login](#login)
 - [Registration](#registration)
+  - [Registering Without a Name](#registering-without-a-name)
   - [Registering With an Invitation](#registering-with-an-invitation)
 - [Logout](#logout)
 - [Current User](#current-user)
@@ -28,18 +29,18 @@ Every path sits under `{prefix}`, the `route_prefix` config value (`api/v1` by d
 
 | Endpoint | Auth | Needs | Rate limit |
 |:---------|:-----|:------|:-----------|
-| `POST {prefix}/auth/login` | none | | 5 a minute per IP and email |
+| `POST {prefix}/auth/login` | none | | 5 a minute per IP and email, 60 a minute per IP |
 | `POST {prefix}/auth/register` | none | | 3 a minute per IP |
 | `POST {prefix}/auth/logout` | `auth:sanctum` | | none |
 | `GET {prefix}/auth/user` | `auth:sanctum` | | none |
-| `POST {prefix}/auth/forgot-password` | none | | 3 a minute per IP and email |
-| `POST {prefix}/auth/reset-password` | none | | 3 a minute per IP and email |
-| `POST {prefix}/auth/reset-password/check` | none | | 3 a minute per IP and email |
-| `POST {prefix}/auth/guest` | none | `guest-auth` | 10 a minute per IP and device ID |
-| `POST {prefix}/auth/guest/claim` | `auth:sanctum` | `guest-auth` | 10 a minute per IP |
+| `POST {prefix}/auth/forgot-password` | none | | 3 a minute per IP and email, 30 a minute per IP |
+| `POST {prefix}/auth/reset-password` | none | | 3 a minute per IP and email, 30 a minute per IP |
+| `POST {prefix}/auth/reset-password/check` | none | | 3 a minute per IP and email, 30 a minute per IP |
+| `POST {prefix}/auth/guest` | none | `guest-auth` | 10 a minute per IP and device ID, 60 a minute per IP |
+| `POST {prefix}/auth/guest/claim` | `auth:sanctum` | `guest-auth` | 10 a minute per IP and device ID, 60 a minute per IP |
 | `POST {prefix}/auth/otp/send` | none | `phone-otp` or `email-otp` | 30 per 15 minutes per IP, 3 of them to one recipient; one per 30 seconds and 5 per 15 minutes per recipient |
 | `POST {prefix}/auth/otp/verify` | none | `phone-otp` or `email-otp` | 30 a minute per IP; 5 guesses per IP for each code sent; 10 wrong guesses per code |
-| `POST {prefix}/auth/two-factor-challenge` | none | `two-factor-authentication` | 5 a minute per IP and challenge token |
+| `POST {prefix}/auth/two-factor-challenge` | none | `two-factor-authentication` | 5 a minute and 20 an hour per account, 30 a minute per IP |
 | `PUT {prefix}/user/current-team` | `auth:sanctum` | `teams` | none |
 
 A successful sign-in answers `{"data": {"user": {...}, "token": "1|abc..."}}`. Send the token on every later request as `Authorization: Bearer {token}`.
@@ -70,7 +71,7 @@ Authenticates a user by email or phone and password. When two-factor authenticat
 
 **Middleware:** `throttle:magic-starter-auth-login`
 
-**Rate Limit:** 5 requests per minute, keyed by IP + email, or by IP alone where only the phone signs in.
+**Rate Limit:** 5 requests per minute, keyed by IP + email, and 60 per minute per IP. Where only the phone signs in, 5 per minute per IP.
 
 ### Request Body
 
@@ -163,10 +164,6 @@ The client must then call the [Two-Factor Challenge](#two-factor-challenge) endp
 
 ### Error Response (401)
 
-One answer for an unknown email or phone, a wrong password and an account without a password. Each of them costs one hash check, with a default cache store that keeps its values between requests.
-
-A stored hash of an older cost is checked at that cost, so its refusal takes a different time until the account signs in again: a sign-in with the right password renews the hash, unless `hashing.rehash_on_login` is `false`. A stored value the configured hasher cannot read is refused with the same answer and reported to your exception handler; the account needs a password reset.
-
 ```json
 {
   "message": "Invalid credentials"
@@ -203,7 +200,7 @@ Creates a new user account and returns an authenticated response with a Sanctum 
 
 | Field                   | Type    | Rules                                                                                     |
 |-------------------------|---------|-------------------------------------------------------------------------------------------|
-| `name`                  | string  | Required. Max 255 characters.                                                             |
+| `name`                  | string  | Required, or optional with `registration.requires_name` off (see [Registering Without a Name](#registering-without-a-name)). Max 255 characters. |
 | `email`                 | string  | Required (or `required_without:phone` in dual mode). Valid email. Unique in users table.   |
 | `phone`                 | string  | Required (or `required_without:email` in dual mode). E.164 format. Unique in users table.  |
 | `password`              | string  | Required. Min 8 chars, must contain letters, numbers, and mixed case. Must be confirmed.   |
@@ -232,6 +229,16 @@ The user resource shape is the same as described in [Login](#login).
 
 > [!NOTE]
 > When the `email-verification` feature is enabled and the user has an email address, a verification notification is automatically sent upon registration, except for an address proved by an invitation (below).
+
+<a name="registering-without-a-name"></a>
+### Registering Without a Name
+
+Set `registration.requires_name` to `false` (`MAGIC_STARTER_REGISTRATION_REQUIRES_NAME=false`) and a request that leaves `name` out registers the account. It is named as a [one-time code sign-up](#otp-account-creation) names one: the part of the email before the `@`, or `User` for an account with only a phone. A `name` that is sent is still validated and may not be empty.
+
+`GET {prefix}/settings` reports the setting as `features.registration_requires_name`, so the client knows whether to ask for a name.
+
+> [!NOTE]
+> The naming happens in the default `CreateUser` action. A `CreatesUsers` implementation of your own receives an input without the `name` key.
 
 ### Registering With an Invitation
 
@@ -380,7 +387,7 @@ Tells whether the token from the email is still good, so the client can say that
 
 **Middleware:** `throttle:magic-starter-auth-password-reset`
 
-**Rate Limit:** 3 requests per minute, keyed by IP + email. The request for a link, the check and the reset share these three.
+**Rate Limit:** 3 requests per minute, keyed by IP + email, and 30 per minute per IP. The request for a link, the check and the reset share both.
 
 #### Request Body
 
@@ -412,11 +419,13 @@ One answer for a wrong, expired, used or replaced token and for an address witho
 ```
 
 > [!NOTE]
-> The equal cost, here and on the reset, holds for the `database` and `cache` drivers of `auth.passwords`, and needs a default cache store that keeps its values between requests. A token repository of your own has to do one hash check for a missing or expired token itself.
+> The equal cost holds for the `database` and `cache` drivers of `auth.passwords`, and needs a default cache store that keeps its values between requests. A token repository of your own has to do one hash check for a missing or expired token itself.
 
 ### Reset Password
 
 Resets the user's password using the token from the email.
+
+A reset signs the account out everywhere: every API token is revoked, an approved [device code](device-code-sign-in.md) that was not exchanged yet is deleted, and every sign-in still under way ends. The person signs in again on each device with the new password. A password change by a signed-in user leaves the other sessions alone.
 
 **Endpoint:** `POST {prefix}/auth/reset-password`
 
@@ -453,7 +462,7 @@ Resets the user's password using the token from the email.
 
 #### Error Response (422)
 
-The answer of the check above, for the same cases and the same work: a wrong, expired, used or replaced token, and an address without an account.
+Returned when the token is invalid, expired, or the email does not match.
 
 ```json
 {
@@ -473,7 +482,7 @@ Creates or retrieves a guest user identified by a device ID, and issues a Sanctu
 
 **Middleware:** `throttle:magic-starter-guest-auth`
 
-**Rate Limit:** 10 requests per minute, keyed by IP + device ID.
+**Rate Limit:** 10 requests per minute, keyed by IP + device ID, and 60 per minute per IP.
 
 > [!NOTE]
 > This endpoint is only available when the `guest-auth` feature is enabled in `config('magic-starter.features')`.
@@ -511,6 +520,8 @@ Creates or retrieves a guest user identified by a device ID, and issues a Sanctu
 
 When a returning guest authenticates (same `device_id`), all previous tokens are revoked before issuing a new one to prevent session buildup.
 
+When the guest registers or is deleted while the request runs, the answer is `422` on `device_id` and no session changes. Send the request again: the `device_id` is free by then and opens a new guest.
+
 A `device_id` only ever matches a row that is still a guest. An account that was promoted out of a guest session, a guest that was claimed by the endpoint below, or a guest that [signed out](#logout), releases the identifier, so a later call with that same `device_id` opens a NEW guest row (201) rather than returning the old one. Nothing reads `device_id` on a registered account, so releasing it costs that account nothing, and it is what stops an identifier that travels in a request body with no credential beside it from reopening somebody's promoted account.
 
 ### Claim a Guest Session
@@ -523,7 +534,7 @@ The caller authenticates as the TARGET account and presents the guest session's 
 
 **Middleware:** `auth:sanctum`, `throttle:magic-starter-guest-auth`
 
-**Rate Limit:** 10 requests per minute, keyed by IP (this payload carries no device ID).
+**Rate Limit:** 10 requests per minute, keyed by IP + device ID (this payload carries none), and 60 per minute per IP.
 
 > [!NOTE]
 > This endpoint is only available when the `guest-auth` feature is enabled in `config('magic-starter.features')`.
@@ -714,7 +725,7 @@ A guest session is not converted by the sign-in: post its token to [`auth/guest/
 <a name="otp-unverified-accounts"></a>
 ### Unverified Accounts
 
-An email code proves the mailbox, but the account on that address may have been registered by somebody else. When the user model implements `MustVerifyEmail` and the address was never verified, the sign-in claims the account the way a [social sign-in](social-login.md#claiming-an-unverified-account) does: the password is removed, the remember token rotated, the phone removed when `phone-otp` is on, every token, approved device code and provisional provider link deleted, and the address marked verified.
+An email code proves the mailbox, but the account on that address may have been registered by somebody else. When the user model implements `MustVerifyEmail` and the address was never verified, the sign-in claims the account the way a [social sign-in](social-login.md#claiming-an-unverified-account) does: the password is removed, the remember token rotated, the phone removed when `phone-otp` is on, every token, approved device code, provisional provider link and push device deleted, every sign-in still under way ended, and the address marked verified.
 
 The rest of the row, and whatever was saved in your own tables, stays. Often the first registrant and the person with the code are the same: they signed up with a password and never verified the address. The package cannot tell, so set the rows aside rather than delete them, or require a verified address before sensitive data is saved. `AnilcanCakir\MagicStarter\Events\UnverifiedAccountClaimed` is the point to set them aside: it is dispatched synchronously inside the claim's transaction, before the address is marked verified, with `$event->via` set to `otp`.
 
@@ -762,7 +773,7 @@ Completes a two-factor authentication challenge after a successful login that re
 
 **Middleware:** `throttle:magic-starter-2fa-challenge`
 
-**Rate Limit:** 5 requests per minute, keyed by IP + two-factor token.
+**Rate Limit:** 5 requests per minute and 20 per hour for one account, whatever the IP, and 30 per minute per IP. A refusal is a `429` with `Retry-After` in seconds.
 
 > [!NOTE]
 > This endpoint is only available when the `two-factor-authentication` feature is enabled in `config('magic-starter.features')`.

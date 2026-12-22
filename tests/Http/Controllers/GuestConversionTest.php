@@ -665,6 +665,31 @@ class GuestConversionTest extends TestCase
     }
 
     /**
+     * A promotion a listener stopped left the row a guest, so nothing converted.
+     */
+    public function test_a_promotion_a_listener_stops_dispatches_no_guest_converted(): void
+    {
+        /** @var ConcreteUser $user */
+        $user = ConcreteUser::create([
+            'is_guest' => true,
+            'device_id' => 'device-stopped',
+        ]);
+        Event::fake([GuestConverted::class]);
+        ConcreteUser::saving(fn (ConcreteUser $saving): ?bool => $saving->isDirty('is_guest') ? false : null);
+
+        $this->actingAs($user)
+            ->putJson('/user/profile', [
+                'email' => 'stopped@example.com',
+                'password' => 'Password123!',
+                'password_confirmation' => 'Password123!',
+            ])
+            ->assertOk();
+
+        $this->assertTrue((bool) ConcreteUser::query()->sole()->is_guest);
+        Event::assertNotDispatched(GuestConverted::class);
+    }
+
+    /**
      * Test 18: An account that was never a guest converts nothing.
      */
     public function test_non_guest_updates_dispatch_no_guest_converted(): void
