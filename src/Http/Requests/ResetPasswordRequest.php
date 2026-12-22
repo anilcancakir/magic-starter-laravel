@@ -21,12 +21,14 @@ class ResetPasswordRequest extends FormRequest
     /**
      * Get the validation rules that apply to the password reset request.
      *
+     * `token` has to be a string for the reason {@see CheckResetTokenRequest} gives.
+     *
      * @return array<string, mixed>
      */
     public function rules(): array
     {
         return [
-            'token' => ['required'],
+            'token' => ['required', 'string'],
             'email' => ['required', 'email'],
             'password' => [
                 'required',

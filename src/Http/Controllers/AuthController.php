@@ -12,6 +12,7 @@ use AnilcanCakir\MagicStarter\Http\Requests\RegisterRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\SwitchTeamRequest;
 use AnilcanCakir\MagicStarter\Http\Resources\UserResource;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Support\HashCheck;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -21,7 +22,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -95,6 +95,9 @@ class AuthController
      * Resolves the user by whichever identifier (email or phone) is
      * provided in the request. When 2FA is enabled for the user,
      * returns a challenge token instead of the auth response.
+     *
+     * An unknown identifier, a wrong password and an account without one get
+     * the same answer for the same work.
      */
     public function login(LoginRequest $request): JsonResponse
     {
@@ -113,8 +116,13 @@ class AuthController
                 ->first();
         }
 
-        // 2. Verify password.
-        if (! $user || ! Hash::check((string) $request->validated('password'), (string) $user->password)) {
+        // 2. Verify the password before looking at the user, so every refusal costs one hash check.
+        $passes = app(HashCheck::class)->passes(
+            (string) $request->validated('password'),
+            (string) $user?->password,
+        );
+
+        if ($user === null || ! $passes) {
             return response()->json([
                 'message' => __('magic-starter::auth.invalid_credentials'),
             ], 401);

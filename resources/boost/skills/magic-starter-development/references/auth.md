@@ -34,7 +34,12 @@
 ### A reset token can be checked before it is spent
 
 - `POST auth/reset-password/check` takes `{token, email}` and answers 204 for a live token, which it does not consume, or one 422 for everything else, an unknown address included. It shares the `magic-starter-auth-password-reset` limiter (3 a minute per IP and email) with the link request and the reset, so check once when the reset screen opens, not on every keystroke.
+- `POST auth/reset-password` runs the same check first and refuses with the same 422, so do not map the broker's status to a message of your own.
 - `src/Support/ResetTokenCheck.php` keeps the refusals at one hash check each: the broker hashes only for an address with a live token, so every other path checks a cached stand-in hash. A custom token repository has to equalise its own work.
+
+### A refused sign-in costs one hash check
+
+- `POST auth/login` gives one 401 for an unknown identifier, a wrong password and an account without a password. `src/Support/HashCheck.php` checks the stand-in hash when nothing is stored; in a sign-in of your own, call `passes($password, (string) $user?->password)` before you look at whether the user exists.
 
 ### One verification mail per registration, guarded by object identity
 

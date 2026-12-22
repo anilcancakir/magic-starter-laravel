@@ -161,6 +161,8 @@ The client must then call the [Two-Factor Challenge](#two-factor-challenge) endp
 
 ### Error Response (401)
 
+One answer for an unknown email or phone, a wrong password and an account without a password. Each of them costs one hash check.
+
 ```json
 {
   "message": "Invalid credentials"
@@ -406,7 +408,7 @@ One answer for a wrong, expired, used or replaced token and for an address witho
 ```
 
 > [!NOTE]
-> The equal cost holds for the `database` and `cache` drivers of `auth.passwords`. A token repository of your own has to do one hash check for a missing or expired token itself.
+> The equal cost, here and on the reset, holds for the `database` and `cache` drivers of `auth.passwords`. A token repository of your own has to do one hash check for a missing or expired token itself.
 
 ### Reset Password
 
@@ -447,7 +449,7 @@ Resets the user's password using the token from the email.
 
 #### Error Response (422)
 
-Returned when the token is invalid, expired, or the email does not match.
+The answer of the check above, for the same cases and the same work: a wrong, expired, used or replaced token, and an address without an account.
 
 ```json
 {

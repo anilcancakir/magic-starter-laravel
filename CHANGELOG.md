@@ -15,6 +15,11 @@ All notable changes to this project will be documented in this file.
 - **A one-time code sent while the previous one is being verified is kept.** The default verifier deleted whatever code the recipient had when it accepted one, so a resend at that moment could lose the new code. It now deletes only the code it accepted. (`src/Actions/CacheOtpVerifier.php`)
 - **A phone number with a trailing newline is refused.** `E164Phone` accepted one, which mattered only in an app that turned Laravel's `TrimStrings` middleware off. It answers 422 now. (`src/Rules/E164Phone.php`)
 
+### Security
+
+- **Every refused password sign-in is the same answer for the same work.** `POST auth/login` answers an unknown email or phone, a wrong password and an account without a password with the same 401 as before, and each now costs one hash check. A right password signs in as before. (`src/Http/Controllers/AuthController.php`, `src/Support/HashCheck.php`)
+- **Every refused password reset is the same answer for the same work.** `POST auth/reset-password` answers 422 with "This password reset token is invalid." for an address without an account too, which had a sentence of its own, and each refusal costs one hash check, as on `POST auth/reset-password/check`. A `token` that is not a string is a validation error for every address. A client that shows the message needs no change; one that compares it with the old sentence does. (`src/Http/Controllers/PasswordResetController.php`, `src/Http/Requests/ResetPasswordRequest.php`, `src/Support/ResetTokenCheck.php`)
+
 ## [1.2.0] - 2026-12-22
 
 ### Added

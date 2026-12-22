@@ -47,7 +47,7 @@ class PasswordResetController
     {
         return $check->passes($request->validated())
             ? response()->noContent()
-            : response()->json(['data' => null, 'message' => __(Password::INVALID_TOKEN)], 422);
+            : $this->refusal();
     }
 
     /**
@@ -55,9 +55,16 @@ class PasswordResetController
      *
      * A completed reset proves control of the mailbox, so it also severs the
      * provider links that mailbox's owner never confirmed.
+     *
+     * Every refusal is the one the check gives, whatever the broker calls it.
      */
     public function reset(ResetPasswordRequest $request, UnconfirmedLinks $unconfirmedLinks): JsonResponse
     {
+        // The broker sees only a good token: it hashes for some refusals and not for others.
+        if (! app(ResetTokenCheck::class)->passes($request->safe(['token', 'email']))) {
+            return $this->refusal();
+        }
+
         $status = Password::reset(
             $request->validated(),
             function (mixed $user, string $password) use ($unconfirmedLinks): void {
@@ -77,6 +84,17 @@ class PasswordResetController
 
         return $status === Password::PASSWORD_RESET
             ? response()->json(['data' => null, 'message' => __($status)])
-            : response()->json(['data' => null, 'message' => __($status)], 422);
+            : $this->refusal();
+    }
+
+    /**
+     * The one answer for a token that does not reset the address's password.
+     */
+    private function refusal(): JsonResponse
+    {
+        return response()->json([
+            'data' => null,
+            'message' => __(Password::INVALID_TOKEN),
+        ], 422);
     }
 }

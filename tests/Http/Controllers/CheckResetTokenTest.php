@@ -3,21 +3,23 @@
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Tests\Fixtures\CountingHasher;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
-use Illuminate\Hashing\HashManager;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Sleep;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * `POST auth/reset-password/check` through the package's own route: a live
- * token answers 204 and survives, and everything else is one answer that costs
- * one hash check, whether or not the address has an account.
+ * `POST auth/reset-password/check` and `POST auth/reset-password` through the
+ * package's own routes: a live token passes the check and survives it, and
+ * everything else is one answer on both that costs one hash check, whether or
+ * not the address has an account.
  */
 final class CheckResetTokenTest extends TestCase
 {
@@ -25,7 +27,11 @@ final class CheckResetTokenTest extends TestCase
 
     private const PASSWORD = 'New-Password-123';
 
-    private CheckResetTokenTestHasher $hasher;
+    private const CHECK = '/auth/reset-password/check';
+
+    private const RESET = '/auth/reset-password';
+
+    private CountingHasher $hasher;
 
     private int $address = 0;
 
@@ -45,10 +51,10 @@ final class CheckResetTokenTest extends TestCase
 
         MagicStarter::useUserModel(CheckResetTokenTestUser::class);
 
-        // Before the broker is resolved, because its token repository keeps the hasher.
-        $this->hasher = new CheckResetTokenTestHasher($this->app);
-        $this->app->instance('hash', $this->hasher);
-        Hash::clearResolvedInstance('hash');
+        // Refusals are padded to a minimum time, which no test has to wait for.
+        Sleep::fake();
+
+        $this->hasher = CountingHasher::install($this->app);
 
         Schema::create('users', function (Blueprint $table): void {
             $table->uuid('id')->primary();
@@ -82,11 +88,15 @@ final class CheckResetTokenTest extends TestCase
         $this->check($token, 'Ada@Example.com')->assertNoContent();
         $this->check($token, self::EMAIL)->assertNoContent();
 
-        $this->reset($token)->assertOk();
+        $this->reset($token)
+            ->assertOk()
+            ->assertExactJson(['data' => null, 'message' => __(Password::PASSWORD_RESET)]);
+
+        $this->assertTrue(Hash::check(self::PASSWORD, CheckResetTokenTestUser::query()->sole()->password));
     }
 
-    #[DataProvider('drivers')]
-    public function test_every_refusal_is_the_same_answer_for_the_same_work(string $driver): void
+    #[DataProvider('routesAndDrivers')]
+    public function test_every_refusal_is_the_same_answer_for_the_same_work(string $route, string $driver): void
     {
         config(['auth.passwords.users.driver' => $driver]);
         $token = str_repeat('a', 64);
@@ -109,7 +119,7 @@ final class CheckResetTokenTest extends TestCase
         $this->makeUser('quiet@example.com');
 
         // The first refusal of an installation also makes the stand-in hash.
-        $this->check($token, 'warm-up@example.com')->assertUnprocessable();
+        $this->send($route, $token, 'warm-up@example.com')->assertUnprocessable();
 
         $refusals = [
             'unknown address' => [$token, 'nobody@example.com'],
@@ -129,7 +139,7 @@ final class CheckResetTokenTest extends TestCase
         foreach ($refusals as $case => [$sent, $email]) {
             $this->hasher->forget();
 
-            $response = $this->check($sent, $email)->assertUnprocessable();
+            $response = $this->send($route, $sent, $email)->assertUnprocessable();
 
             $this->assertSame($expected, $response->getContent(), $case);
             $this->assertSame([1, 0], [$this->hasher->checks, $this->hasher->makes], $case);
@@ -145,6 +155,58 @@ final class CheckResetTokenTest extends TestCase
             'database tokens' => ['database'],
             'cache tokens' => ['cache'],
         ];
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string}>
+     */
+    public static function routesAndDrivers(): array
+    {
+        return [
+            'check, database tokens' => [self::CHECK, 'database'],
+            'check, cache tokens' => [self::CHECK, 'cache'],
+            'reset, database tokens' => [self::RESET, 'database'],
+            'reset, cache tokens' => [self::RESET, 'cache'],
+        ];
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function routes(): array
+    {
+        return [
+            'check' => [self::CHECK],
+            'reset' => [self::RESET],
+        ];
+    }
+
+    #[DataProvider('routes')]
+    public function test_every_refusal_takes_the_minimum_time_of_the_broker(string $route): void
+    {
+        // Longer than any hash check, so each refusal has a remainder to wait.
+        config(['auth.timebox_duration' => 60_000_000]);
+        Password::createToken($this->makeUser(self::EMAIL));
+
+        $this->send($route, 'wrong', self::EMAIL)->assertUnprocessable();
+        $this->send($route, 'wrong', 'nobody@example.com')->assertUnprocessable();
+
+        Sleep::assertSleptTimes(2);
+    }
+
+    #[DataProvider('routes')]
+    public function test_a_token_that_is_not_a_string_is_one_answer_for_every_address(string $route): void
+    {
+        Password::createToken($this->makeUser(self::EMAIL));
+        $this->hasher->forget();
+
+        $known = $this->send($route, ['a'], self::EMAIL)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['token']);
+        $unknown = $this->send($route, ['a'], 'nobody@example.com')->assertUnprocessable();
+
+        $this->assertSame($known->getContent(), $unknown->getContent());
+        $this->assertSame(0, $this->hasher->checks);
     }
 
     public function test_the_stand_in_hash_follows_the_configured_cost(): void
@@ -170,7 +232,7 @@ final class CheckResetTokenTest extends TestCase
     {
         Password::createToken($this->makeUser(self::EMAIL));
 
-        $this->postJson('/auth/reset-password/check', $input)
+        $this->postJson(self::CHECK, $input)
             ->assertUnprocessable()
             ->assertJsonValidationErrors([$field]);
     }
@@ -217,10 +279,7 @@ final class CheckResetTokenTest extends TestCase
      */
     private function check(string $token, string $email, ?string $address = null): TestResponse
     {
-        return $this->fromAddress($address)->postJson('/auth/reset-password/check', [
-            'token' => $token,
-            'email' => $email,
-        ]);
+        return $this->send(self::CHECK, $token, $email, $address);
     }
 
     /**
@@ -228,9 +287,20 @@ final class CheckResetTokenTest extends TestCase
      */
     private function reset(string $token, ?string $address = null): TestResponse
     {
-        return $this->fromAddress($address)->postJson('/auth/reset-password', [
+        return $this->send(self::RESET, $token, self::EMAIL, $address);
+    }
+
+    /**
+     * The new password goes to both routes, and the check ignores it.
+     *
+     * @param  string|array<int, string>  $token
+     * @return TestResponse<\Symfony\Component\HttpFoundation\Response>
+     */
+    private function send(string $route, string|array $token, string $email, ?string $address = null): TestResponse
+    {
+        return $this->fromAddress($address)->postJson($route, [
             'token' => $token,
-            'email' => self::EMAIL,
+            'email' => $email,
             'password' => self::PASSWORD,
             'password_confirmation' => self::PASSWORD,
         ]);
@@ -241,36 +311,6 @@ final class CheckResetTokenTest extends TestCase
         return $this->withServerVariables([
             'REMOTE_ADDR' => $address ?? '198.51.100.' . ++$this->address,
         ]);
-    }
-}
-
-final class CheckResetTokenTestHasher extends HashManager
-{
-    public int $checks = 0;
-
-    public int $makes = 0;
-
-    public string $checkedAgainst = '';
-
-    public function make(#[\SensitiveParameter] $value, array $options = [])
-    {
-        $this->makes++;
-
-        return parent::make($value, $options);
-    }
-
-    public function check(#[\SensitiveParameter] $value, $hashedValue, array $options = [])
-    {
-        $this->checks++;
-        $this->checkedAgainst = $hashedValue;
-
-        return parent::check($value, $hashedValue, $options);
-    }
-
-    public function forget(): void
-    {
-        $this->checks = 0;
-        $this->makes = 0;
     }
 }
 
