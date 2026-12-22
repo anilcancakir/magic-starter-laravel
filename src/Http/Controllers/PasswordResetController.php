@@ -2,18 +2,21 @@
 
 namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Http\Requests\CheckResetTokenRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\ForgotPasswordRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\ResetPasswordRequest;
 use AnilcanCakir\MagicStarter\Social\UnconfirmedLinks;
+use AnilcanCakir\MagicStarter\Support\ResetTokenCheck;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 
 /**
- * Handles password reset link delivery and password reset.
+ * Handles password reset link delivery, the check of its token and password reset.
  */
 class PasswordResetController
 {
@@ -32,6 +35,19 @@ class PasswordResetController
             'data' => null,
             'message' => __('magic-starter::auth.password.reset_link_sent'),
         ]);
+    }
+
+    /**
+     * Tell whether a reset token is still good, without consuming it.
+     *
+     * An unknown address answers exactly as a wrong, expired or used token
+     * does, to prevent user enumeration attacks.
+     */
+    public function check(CheckResetTokenRequest $request, ResetTokenCheck $check): JsonResponse|Response
+    {
+        return $check->passes($request->validated())
+            ? response()->noContent()
+            : response()->json(['data' => null, 'message' => __(Password::INVALID_TOKEN)], 422);
     }
 
     /**
