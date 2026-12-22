@@ -29,7 +29,7 @@ class AppServiceProvider extends ServiceProvider
 }
 ```
 
-`magic-starter:install` options: `--all`, `--features=<key>` (repeatable; an unknown key is dropped silently), `--uuid`, `--no-uuid`, `--route-prefix=`, `--frontend-url=`, `--force`. Passing `--all`, `--features`, `--route-prefix` or `--frontend-url`, or `--no-interaction`, turns every prompt off, the migrate prompt included. It publishes `config/magic-starter.php`, ordered migrations, a `User` model with the package traits (a customised one is kept unless `--force`), the `Team` models and `TeamPolicy` with `teams`, language files and a `UserFactory`.
+`magic-starter:install` options: `--all`, `--features=<key>` (repeatable or comma-separated; an unknown key is dropped silently), `--uuid`, `--no-uuid`, `--route-prefix=`, `--frontend-url=`, `--force`. Passing `--all`, `--features`, `--route-prefix` or `--frontend-url`, or `--no-interaction`, turns every prompt off, the migrate prompt included. It publishes `config/magic-starter.php`, ordered migrations, a `User` model with the package traits (a customised one is kept unless `--force`), the `Team` models and `TeamPolicy` with `teams`, language files and a `UserFactory`.
 
 ## API
 

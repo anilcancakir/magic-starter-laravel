@@ -395,10 +395,10 @@ class InstallCommand extends Command
 
         // Explicit --features provided via CLI.
         if (! empty($optionFeatures)) {
-            /** @var array<int, string> $filtered */
-            $filtered = array_intersect((array) $optionFeatures, array_keys(self::FEATURE_LABELS));
+            // One option may hold several names: `--features=teams,sessions`.
+            $names = array_map(trim(...), explode(',', implode(',', (array) $optionFeatures)));
 
-            return array_values($filtered);
+            return array_values(array_intersect(array_keys(self::FEATURE_LABELS), $names));
         }
 
         // Interactive mode: prompt user with multiselect.

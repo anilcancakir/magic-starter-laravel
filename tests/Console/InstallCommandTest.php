@@ -86,6 +86,23 @@ final class InstallCommandTest extends TestCase
         }
     }
 
+    public function test_features_can_be_given_as_one_comma_separated_list(): void
+    {
+        $this->artisan('magic-starter:install', [
+            '--features' => ['teams, sessions', 'phone-otp'],
+        ])->assertExitCode(0);
+
+        $config = (string) file_get_contents(config_path('magic-starter.php'));
+
+        foreach (['teams', 'sessions', 'phoneOtp'] as $feature) {
+            $this->assertMatchesRegularExpression(
+                sprintf('/^\\s*\\\\AnilcanCakir\\\\MagicStarter\\\\Features::%s\\(\\),/m', $feature),
+                $config,
+                sprintf('Expected [%s] to be enabled in the published config.', $feature),
+            );
+        }
+    }
+
     public function test_teams_feature_publishes_the_soft_deletes_migration_after_the_teams_table(): void
     {
         $this->artisan('magic-starter:install', [
