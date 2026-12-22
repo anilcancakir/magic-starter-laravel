@@ -11,6 +11,7 @@ use AnilcanCakir\MagicStarter\Social\SocialFlowStore;
 use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
 use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\JsonResponse;
 
@@ -47,9 +48,15 @@ class SocialExchangeController
             $user = MagicStarter::userModel()::query()->find($outcome['user_id']);
 
             // The account may have been deleted since the callback, or claimed by its mailbox owner.
-            return $user === null || ! SignInStamp::matches($user, $outcome['stamp'])
-                ? $this->socialRefusal('flow_expired', 422)
-                : $this->signInResponse($user, $request);
+            if ($user === null || ! SignInStamp::matches($user, $outcome['stamp'])) {
+                return $this->socialRefusal('flow_expired', 422);
+            }
+
+            try {
+                return $this->signInResponse($user, $request);
+            } catch (AuthenticationException) {
+                return $this->socialRefusal('flow_expired', 422);
+            }
         }
 
         $bearer = RequireTokenAbility::bearer();
@@ -84,6 +91,8 @@ class SocialExchangeController
             );
         } catch (SocialSignInRefused $refusal) {
             return $this->socialRefusal($refusal->code(), 409);
+        } catch (AuthenticationException) {
+            return $this->unauthenticated();
         }
 
         return response()->json([

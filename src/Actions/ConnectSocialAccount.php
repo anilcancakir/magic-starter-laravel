@@ -6,6 +6,8 @@ use AnilcanCakir\MagicStarter\Contracts\ConnectsSocialAccounts;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Model;
@@ -31,6 +33,7 @@ class ConnectSocialAccount implements ConnectsSocialAccounts
      * @return Model the link, an instance of `MagicStarter::socialAccountModel()`
      *
      * @throws SocialSignInRefused
+     * @throws AuthenticationException When the account was claimed or reset while this ran.
      */
     public function connect(
         Authenticatable $user,
@@ -38,6 +41,24 @@ class ConnectSocialAccount implements ConnectsSocialAccounts
         ?string $refreshToken = null,
         ?string $clientId = null,
         ?bool $ownerConfirmed = null,
+    ): Model {
+        return SignInStamp::guard(
+            $user,
+            fn (): Model => $this->link($user, $identity, $refreshToken, $clientId, $ownerConfirmed),
+        );
+    }
+
+    /**
+     * Write or refresh the link, under the user's row lock.
+     *
+     * @throws SocialSignInRefused
+     */
+    private function link(
+        Authenticatable $user,
+        VerifiedIdentity $identity,
+        ?string $refreshToken,
+        ?string $clientId,
+        ?bool $ownerConfirmed,
     ): Model {
         $socialAccountModel = MagicStarter::socialAccountModel();
         $userId = (string) $user->getAuthIdentifier();

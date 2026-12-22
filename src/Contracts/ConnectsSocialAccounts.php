@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Contracts;
 
 use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 
@@ -35,6 +36,7 @@ interface ConnectsSocialAccounts
      *
      * @throws SocialSignInRefused `social_account_taken` when another user owns the identity
      *                             or the user already holds another identity of that provider
+     * @throws AuthenticationException When the account was claimed or reset since `$user` was loaded.
      */
     public function connect(
         Authenticatable $user,

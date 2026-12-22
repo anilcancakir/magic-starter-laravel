@@ -354,13 +354,17 @@ A password registration proves nothing about the address either, so someone can 
 
 When the user model implements `MustVerifyEmail`, the account's address is still unverified, and the provider vouches for exactly that address, the sign-in claims the account instead of refusing it. A provider-verified email proves control of the mailbox the same way a password reset does. In one transaction, under a lock on the user row, the claim:
 
-- removes the password and rotates the remember token, which also ends every sign-in still under way: a [sign-in handoff](sign-in-handoff.md) code, a one-time code of this flow or a two-factor challenge issued before the claim answers as an expired one;
+- removes the password and rotates the remember token, which also ends every sign-in still under way: a [sign-in handoff](sign-in-handoff.md) code, a one-time code of this flow or a two-factor challenge issued before the claim answers as an expired one, and a request that was already running can no longer change a credential or get a token;
 - revokes every token issued so far, deletes the account's approved device codes when `Features::deviceCode()` is on, and removes the phone when `Features::phoneOtp()` is on, since an OTP sign-in finds the account by it;
 - deletes the provisional links, so a provider account the pre-registrant linked cannot hold that provider's one slot;
-- deletes the account's `push_devices` rows, so the pre-registrant's devices stop getting its pushes;
+- deletes the account's `push_devices` rows, so the pre-registrant's devices no longer count as reachable;
 - links the identity as confirmed and marks the address verified. The package's `MustVerifyEmail` trait fires `Verified`; Laravel's own trait does not.
 
-Apple grants of the deleted links are revoked after the commit, and so are the push subscriptions OneSignal holds for the account; its SMS and email subscriptions stay, because they carry the opt-outs. The owner keeps the account's teams and data, and can set a password from the profile.
+Apple grants of the deleted links are revoked after the commit. The owner keeps the account's teams and data, and can set a password from the profile.
+
+The claim does not touch OneSignal, because a subscription deleted there may not come back on the owner's own phone. What ends the pushes is the client: its next request answers 401, it signs out, and signing out takes the account off the device's push subscription. The Magic Starter Flutter app does this; a client of your own has to. Until that device next contacts the server, a push addressed to the account can still reach it, so keep private content out of push texts.
+
+A session of your own web guard is not the package's to end. When your application signs people in with one, end the account's sessions in a listener for [`UnverifiedAccountClaimed`](#claimed-account-data), with the `database` session driver by deleting its rows in `sessions`.
 
 > [!NOTE]
 > The sign-in is still refused with `social_email_taken` when the account's address is verified, when the user model does not implement `MustVerifyEmail`, when the provider does not vouch for the email (Microsoft), when the stored address is only a lookalike of the vouched one (MySQL's default collation holds `gmàil.com` equal to `gmail.com`), when the account holds a confirmed link (a provider already proved an owner, so the address was verified once and has since changed), and when `Features::twoFactorAuthentication()` is on and the account confirmed a second factor: a sign-in never skips it, and a password reset by the same mailbox owner would still meet the challenge. With the package's trait a guest counts as verified and is never claimed.

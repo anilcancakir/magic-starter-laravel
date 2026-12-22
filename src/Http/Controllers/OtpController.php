@@ -11,6 +11,7 @@ use AnilcanCakir\MagicStarter\Contracts\VerifiesOtpCodes;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
 use AnilcanCakir\MagicStarter\Http\Requests\SendOtpRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\VerifyOtpRequest;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
 
@@ -62,9 +63,7 @@ class OtpController
         $recipient = $request->recipient();
 
         if (! app(VerifiesOtpCodes::class)->verify($recipient, $request->validated('code'))) {
-            return response()->json([
-                'message' => __('magic-starter::auth.otp.invalid'),
-            ], 401);
+            return $this->invalidCode();
         }
 
         try {
@@ -87,6 +86,19 @@ class OtpController
             ], 404);
         }
 
-        return $this->signInResponse($user, $request);
+        // A claim or a reset since the user was resolved may have taken the
+        // recipient off the account, so the code no longer names it.
+        try {
+            return $this->signInResponse($user, $request);
+        } catch (AuthenticationException) {
+            return $this->invalidCode();
+        }
+    }
+
+    private function invalidCode(): JsonResponse
+    {
+        return response()->json([
+            'message' => __('magic-starter::auth.otp.invalid'),
+        ], 401);
     }
 }

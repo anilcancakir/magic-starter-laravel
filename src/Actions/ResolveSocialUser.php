@@ -10,6 +10,8 @@ use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
 use AnilcanCakir\MagicStarter\Social\UnconfirmedLinks;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Collection;
@@ -56,6 +58,7 @@ class ResolveSocialUser implements ResolvesSocialUsers
      * @return Authenticatable the user to issue a token for
      *
      * @throws SocialSignInRefused
+     * @throws AuthenticationException When the account was claimed or reset while this ran.
      */
     public function resolve(VerifiedIdentity $identity, Request $request): Authenticatable
     {
@@ -119,9 +122,17 @@ class ResolveSocialUser implements ResolvesSocialUsers
         // The user_id foreign key cascades, so a link always has its user.
         $user = MagicStarter::userModel()::query()->findOrFail($link->user_id);
 
-        $this->connector->connect($user, $identity);
+        // A claim may have deleted the link since it was read, and connecting
+        // would create it again on an account that is somebody else's now.
+        return SignInStamp::guard($user, function () use ($link, $user, $identity): ?Authenticatable {
+            if ($link->newQuery()->whereKey($link->getKey())->doesntExist()) {
+                return null;
+            }
 
-        return $user;
+            $this->connector->connect($user, $identity);
+
+            return $user;
+        });
     }
 
     /**

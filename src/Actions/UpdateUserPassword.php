@@ -4,6 +4,8 @@ namespace AnilcanCakir\MagicStarter\Actions;
 
 use AnilcanCakir\MagicStarter\Actions\Concerns\PromotesGuests;
 use AnilcanCakir\MagicStarter\Contracts\UpdatesUserPasswords;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -20,6 +22,8 @@ class UpdateUserPassword implements UpdatesUserPasswords
      *
      * @param  Authenticatable  $user  The user whose password to update.
      * @param  array<string, mixed>  $input  The password data.
+     *
+     * @throws AuthenticationException When the account was claimed or reset while this ran.
      */
     public function update(Authenticatable $user, array $input): void
     {
@@ -42,9 +46,11 @@ class UpdateUserPassword implements UpdatesUserPasswords
             }
         })->validate();
 
-        $user->update([
-            'password' => Hash::make($input['password']),
-        ]);
+        $password = Hash::make($input['password']);
+
+        SignInStamp::guard($user, fn () => $user->update([
+            'password' => $password,
+        ]));
 
         $this->promoteQualifyingGuest($user->fresh());
     }

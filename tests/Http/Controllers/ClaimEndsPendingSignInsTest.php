@@ -2,31 +2,54 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Actions\CacheOtpVerifier;
+use AnilcanCakir\MagicStarter\Contracts\ApprovesDeviceCodes;
+use AnilcanCakir\MagicStarter\Contracts\ConfirmsTwoFactorAuthentication;
+use AnilcanCakir\MagicStarter\Contracts\ConnectsSocialAccounts;
+use AnilcanCakir\MagicStarter\Contracts\DisablesTwoFactorAuthentication;
+use AnilcanCakir\MagicStarter\Contracts\DisconnectsSocialAccounts;
+use AnilcanCakir\MagicStarter\Contracts\EnablesTwoFactorAuthentication;
+use AnilcanCakir\MagicStarter\Contracts\GeneratesNewRecoveryCodes;
+use AnilcanCakir\MagicStarter\Contracts\ResolvesOtpUsers;
 use AnilcanCakir\MagicStarter\Contracts\SendsEmailOtpCodes;
+use AnilcanCakir\MagicStarter\Contracts\SetsUserPasswords;
+use AnilcanCakir\MagicStarter\Contracts\UpdatesUserPasswords;
+use AnilcanCakir\MagicStarter\Contracts\UpdatesUserProfiles;
 use AnilcanCakir\MagicStarter\Events\UnverifiedAccountClaimed;
+use AnilcanCakir\MagicStarter\Events\UserDeletionCancelled;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
+use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Models\PushDevice;
 use AnilcanCakir\MagicStarter\Models\SocialAccount;
+use AnilcanCakir\MagicStarter\Social\IdTokenVerifier;
+use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use AnilcanCakir\MagicStarter\Support\TwoFactorAuthenticationProvider;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasNotifications;
 use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
 use AnilcanCakir\MagicStarter\Traits\MustVerifyEmail as VerifiesEmail;
 use AnilcanCakir\MagicStarter\Traits\TwoFactorAuthenticatable;
+use Closure;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
+use Illuminate\Auth\AuthenticationException;
+use Illuminate\Auth\Events\Registered;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\HasApiTokens;
@@ -35,9 +58,7 @@ use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\SocialiteServiceProvider;
 use Laravel\Socialite\Two\GoogleProvider;
 use onesignal\client\api\DefaultApi;
-use onesignal\client\model\PropertiesObject;
-use onesignal\client\model\Subscription;
-use onesignal\client\model\User as OneSignalUser;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 
 /**
@@ -80,9 +101,12 @@ final class ClaimEndsPendingSignInsTest extends TestCase
         $app['config']->set('auth.providers.users.model', ClaimEndsPendingSignInsUser::class);
         $app['config']->set('magic-starter.models.user', ClaimEndsPendingSignInsUser::class);
         $app['config']->set('magic-starter.features', [
+            Features::deviceCode(),
             Features::emailOtp(),
+            Features::extendedProfile(),
             Features::notifications(),
             Features::onesignal(),
+            Features::phoneOtp(),
             Features::signInHandoff(),
             Features::socialLogin(),
             Features::twoFactorAuthentication(),
@@ -106,11 +130,17 @@ final class ClaimEndsPendingSignInsTest extends TestCase
             $table->string('name');
             $table->string('email')->unique()->nullable();
             $table->timestamp('email_verified_at')->nullable();
+            $table->string('phone')->nullable();
+            $table->string('locale')->nullable();
+            $table->string('timezone')->nullable();
             $table->string('password')->nullable();
             $table->rememberToken();
             $table->text('two_factor_secret')->nullable();
             $table->text('two_factor_recovery_codes')->nullable();
             $table->timestamp('two_factor_confirmed_at')->nullable();
+            $table->timestamp('deletion_scheduled_at')->nullable();
+            $table->timestamp('orphaned_at')->nullable();
+            $table->boolean('is_guest')->default(false);
             $table->timestamps();
         });
 
@@ -127,13 +157,27 @@ final class ClaimEndsPendingSignInsTest extends TestCase
             $table->timestamps();
         });
 
-        foreach (['create_social_accounts_table', 'create_push_devices_table'] as $migration) {
+        Schema::create('password_reset_tokens', function (Blueprint $table): void {
+            $table->string('email')->primary();
+            $table->string('token');
+            $table->timestamp('created_at')->nullable();
+        });
+
+        $migrations = [
+            'create_social_accounts_table',
+            'create_push_devices_table',
+            'create_device_codes_table',
+        ];
+
+        foreach ($migrations as $migration) {
             (require __DIR__ . "/../../../database/migrations/{$migration}.php")->up();
         }
     }
 
     protected function tearDown(): void
     {
+        ClaimEndsPendingSignInsUser::$tokenColumn = 'remember_token';
+        Model::preventAccessingMissingAttributes(false);
         MagicStarter::reset();
         parent::tearDown();
     }
@@ -199,11 +243,6 @@ final class ClaimEndsPendingSignInsTest extends TestCase
         $this->exchangeSocial($code, $verifier)->assertOk()->assertJsonPath('data.user.email', self::EMAIL);
     }
 
-    /**
-     * A challenge names the account and not the factor it was issued for. The
-     * registrant swaps the confirmed factor for a fresh one that was never
-     * confirmed, which leaves the account claimable and the code computable.
-     */
     public function test_a_two_factor_challenge_issued_before_the_claim_is_refused(): void
     {
         $user = $this->makeUser([
@@ -230,58 +269,29 @@ final class ClaimEndsPendingSignInsTest extends TestCase
     }
 
     /**
-     * The SMS opt-out has to stay on record, so the OneSignal user is not
-     * deleted with its push subscriptions.
+     * A subscription deleted at OneSignal may not come back on the owner's own phone.
      */
-    public function test_the_claim_releases_the_push_devices_of_the_registrant(): void
+    public function test_the_claim_deletes_the_push_device_rows_and_leaves_onesignal_alone(): void
     {
-        $this->provisionOneSignal();
-        $user = $this->makeUser();
-        $this->reportPushDevice($user);
+        config([
+            'magic-starter.onesignal.app_id' => 'app-xyz',
+            'magic-starter.onesignal.rest_api_key' => 'rest-key',
+        ]);
+        $client = $this->createMock(DefaultApi::class);
+        $client->expects($this->never())->method($this->anything());
+        $this->app->instance(DefaultApi::class, $client);
+        $this->reportPushDevice($this->makeUser());
         $bystander = $this->makeUser(['email' => 'grace@example.com']);
         $this->reportPushDevice($bystander);
-        $deleted = [];
-        $client = $this->createMock(DefaultApi::class);
-        $client->expects($this->once())
-            ->method('getUser')
-            ->with('app-xyz', 'external_id', 'user_' . $user->getKey())
-            ->willReturn($this->oneSignalUser());
-        $client->expects($this->never())->method('deleteUser');
-        $client->method('deleteSubscription')->willReturnCallback(
-            function (string $appId, string $id) use (&$deleted): void {
-                $deleted[$id] = DB::transactionLevel();
-            },
-        );
-        $this->app->instance(DefaultApi::class, $client);
 
         $this->claim();
 
         $this->assertSame([$bystander->getKey()], PushDevice::query()->pluck('user_id')->all());
-        $this->assertSame(['sub-ios' => 0, 'sub-chrome' => 0], $deleted, 'The calls wait for the commit.');
-    }
-
-    public function test_a_onesignal_failure_is_reported_and_the_owner_is_signed_in(): void
-    {
-        $this->provisionOneSignal();
-        $this->reportPushDevice($this->makeUser());
-        $client = $this->createMock(DefaultApi::class);
-        $client->method('getUser')->willThrowException(new RuntimeException('Connection refused.'));
-        $this->app->instance(DefaultApi::class, $client);
-        Exceptions::fake();
-
-        $this->claim();
-
-        Exceptions::assertReported(RuntimeException::class);
-        $this->assertSame(0, PushDevice::query()->count());
     }
 
     public function test_a_claim_that_rolls_back_keeps_the_push_devices(): void
     {
-        $this->provisionOneSignal();
         $this->reportPushDevice($this->makeUser());
-        $client = $this->createMock(DefaultApi::class);
-        $client->expects($this->never())->method('getUser');
-        $this->app->instance(DefaultApi::class, $client);
         Event::listen(UnverifiedAccountClaimed::class, function (): void {
             throw new RuntimeException('The listener failed.');
         });
@@ -299,6 +309,344 @@ final class ClaimEndsPendingSignInsTest extends TestCase
         $this->claim();
     }
 
+    public function test_a_password_reset_ends_a_pending_handoff(): void
+    {
+        $user = $this->makeUser();
+        $code = $this->postJson('/auth/handoff', [], $this->bearer($user))->assertCreated()->json('data.code');
+
+        $this->resetPassword($user)->assertOk();
+
+        $this->exchangeHandoff($code)->assertUnprocessable()->assertJsonPath('code', 'handoff_expired');
+    }
+
+    public function test_a_challenge_from_before_the_upgrade_passes_until_it_expires(): void
+    {
+        $user = $this->makeUser([
+            'two_factor_secret' => encrypt('ORUGS4ZANFZSAYJA'),
+            'two_factor_recovery_codes' => encrypt(json_encode(['first-code', 'second-code'])),
+            'two_factor_confirmed_at' => now(),
+        ]);
+        $challenge = encrypt(json_encode([
+            'user_id' => $user->getKey(),
+            'expires_at' => now()->addMinutes(5)->timestamp,
+        ]));
+
+        $this->postJson('/auth/two-factor-challenge', [
+            'two_factor_token' => $challenge,
+            'recovery_code' => 'first-code',
+        ])->assertOk();
+
+        $this->travel(6)->minutes();
+        $this->postJson('/auth/two-factor-challenge', [
+            'two_factor_token' => $challenge,
+            'recovery_code' => 'second-code',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['two_factor_token']);
+    }
+
+    /**
+     * An empty remember token name is Laravel's way of saying the model has none.
+     */
+    public function test_a_model_without_a_remember_token_hands_off_in_strict_mode(): void
+    {
+        Schema::dropColumns('users', ['remember_token']);
+        ClaimEndsPendingSignInsUser::$tokenColumn = '';
+        Model::preventAccessingMissingAttributes();
+
+        $user = $this->makeUser();
+        $code = $this->postJson('/auth/handoff', [], $this->bearer($user))->assertCreated()->json('data.code');
+        $this->assertTrue(SignInStamp::guard($user->fresh(), fn (): bool => true));
+
+        // The answer reads columns this table leaves out, which is another matter.
+        Model::preventAccessingMissingAttributes(false);
+        $this->exchangeHandoff($code)->assertOk();
+    }
+
+    /**
+     * @return array<string, array{Closure(ClaimEndsPendingSignInsUser): mixed}>
+     */
+    public static function writers(): array
+    {
+        $password = [
+            'current_password' => self::PASSWORD,
+            'password' => 'New-Password-123',
+            'password_confirmation' => 'New-Password-123',
+        ];
+        $identity = new VerifiedIdentity('google', 'google-sub-1', self::EMAIL, false);
+
+        return [
+            'password change' => [
+                fn ($user) => app(UpdatesUserPasswords::class)->update($user, $password),
+            ],
+            'first password' => [
+                fn ($user) => app(SetsUserPasswords::class)->set($user, $password),
+            ],
+            'email change' => [
+                fn ($user) => app(UpdatesUserProfiles::class)->update($user, ['email' => 'eve@example.com']),
+            ],
+            'phone change' => [
+                fn ($user) => app(UpdatesUserProfiles::class)->update($user, ['phone' => '+905550000009']),
+            ],
+            'provider link' => [
+                fn ($user) => app(ConnectsSocialAccounts::class)->connect($user, $identity),
+            ],
+            'provider unlink' => [
+                fn ($user) => app(DisconnectsSocialAccounts::class)->disconnect($user, 'github'),
+            ],
+            'device approval' => [
+                fn ($user) => app(ApprovesDeviceCodes::class)->approve($user, 'BCDFGHJK', true, null),
+            ],
+            'device denial' => [
+                fn ($user) => app(ApprovesDeviceCodes::class)->deny($user, 'BCDFGHJK'),
+            ],
+            'two-factor enrolment' => [
+                fn ($user) => app(EnablesTwoFactorAuthentication::class)->enable($user),
+            ],
+            'two-factor confirmation' => [
+                fn ($user) => app(ConfirmsTwoFactorAuthentication::class)->confirm(
+                    $user,
+                    app(TwoFactorAuthenticationProvider::class)->engine->getCurrentOtp($user->twoFactorSecret()),
+                ),
+            ],
+            'two-factor removal' => [
+                fn ($user) => app(DisablesTwoFactorAuthentication::class)->disable($user),
+            ],
+            'recovery codes' => [
+                fn ($user) => app(GeneratesNewRecoveryCodes::class)->generate($user),
+            ],
+        ];
+    }
+
+    /**
+     * @param  Closure(ClaimEndsPendingSignInsUser): mixed  $write
+     */
+    #[DataProvider('writers')]
+    public function test_a_write_that_was_running_at_the_claim_changes_nothing(Closure $write): void
+    {
+        $loaded = ClaimEndsPendingSignInsUser::query()->findOrFail($this->makeUser([
+            'two_factor_secret' => encrypt('ORUGS4ZANFZSAYJA'),
+        ])->getKey());
+        $this->claim();
+        $this->linkAccount($loaded, 'github', confirmed: true);
+        $this->linkAccount($loaded, 'apple', confirmed: true);
+        DeviceCode::query()->create([
+            'user_code' => 'BCDFGHJK',
+            'device_code_hash' => hash('sha256', 'device'),
+            'interval' => 5,
+            'expires_at' => now()->addMinutes(5),
+        ]);
+        $before = $this->rows();
+
+        try {
+            $write($loaded);
+            $this->fail('The write was not refused.');
+        } catch (AuthenticationException) {
+            $this->assertSame($before, $this->rows());
+        }
+    }
+
+    public function test_a_password_change_running_at_the_claim_answers_401(): void
+    {
+        $bearer = $this->bearer($this->makeUser());
+        $this->claimOnceLoaded(ClaimEndsPendingSignInsUser::class);
+
+        $this->putJson('/user/password', [
+            'current_password' => self::PASSWORD,
+            'password' => 'New-Password-123',
+            'password_confirmation' => 'New-Password-123',
+        ], $bearer)->assertUnauthorized()->assertExactJson(['message' => 'Unauthenticated.']);
+
+        $this->assertNull(ClaimEndsPendingSignInsUser::query()->sole()->password);
+    }
+
+    public function test_a_push_report_running_at_the_claim_leaves_no_device(): void
+    {
+        $user = $this->makeUser();
+        $bearer = $this->bearer($user);
+        $this->claimOnceLoaded(ClaimEndsPendingSignInsUser::class);
+
+        $this->postJson('/devices/push-state', [
+            'external_id' => 'user_' . $user->getKey(),
+            'subscription_id' => 'sub-1',
+            'reachability' => PushDevice::REACHABLE,
+            'captured_at' => now()->toIso8601String(),
+        ], $bearer)->assertUnauthorized();
+
+        $this->assertSame(0, PushDevice::query()->count());
+    }
+
+    public function test_a_password_reset_running_at_the_claim_answers_like_a_spent_link(): void
+    {
+        $user = $this->makeUser();
+
+        $this->claimOnceLoaded(ClaimEndsPendingSignInsUser::class);
+        $refused = $this->resetPassword($user)->assertUnprocessable();
+
+        $this->assertSame(__('passwords.token'), $refused->json('message'));
+        $this->assertNull(ClaimEndsPendingSignInsUser::query()->sole()->password);
+    }
+
+    public function test_a_password_sign_in_running_at_the_claim_answers_like_a_wrong_password(): void
+    {
+        $this->makeUser();
+        $this->claimOnceLoaded(ClaimEndsPendingSignInsUser::class);
+        $input = ['email' => self::EMAIL, 'password' => self::PASSWORD];
+
+        $refused = $this->postJson('/auth/login', $input)->assertUnauthorized();
+
+        $this->assertSame($this->postJson('/auth/login', $input)->json(), $refused->json());
+        $this->assertNobodyIsSignedIn();
+    }
+
+    public function test_a_handoff_exchange_running_at_the_claim_answers_like_an_expired_code(): void
+    {
+        $bearer = $this->bearer($this->makeUser());
+        $code = $this->postJson('/auth/handoff', [], $bearer)->assertCreated()->json('data.code');
+        $this->claimOnceLoaded(ClaimEndsPendingSignInsUser::class);
+
+        $this->exchangeHandoff($code)->assertUnprocessable()->assertJsonPath('code', 'handoff_expired');
+
+        $this->assertNobodyIsSignedIn();
+    }
+
+    public function test_a_social_exchange_running_at_the_claim_answers_like_an_expired_code(): void
+    {
+        [$code, $verifier] = $this->startSocialSignIn();
+        $this->claimOnceLoaded(ClaimEndsPendingSignInsUser::class);
+
+        $this->exchangeSocial($code, $verifier)->assertUnprocessable()->assertJsonPath('code', 'flow_expired');
+
+        $this->assertNobodyIsSignedIn();
+    }
+
+    public function test_a_phone_code_sign_in_running_at_the_claim_answers_like_a_wrong_code(): void
+    {
+        $this->makeUser(['phone' => '+905550000001']);
+        Cache::put(CacheOtpVerifier::key('+905550000001'), '123456', 300);
+        $this->claimOnceLoaded(ClaimEndsPendingSignInsUser::class);
+
+        $this->postJson('/auth/otp/verify', ['phone' => '+905550000001', 'code' => '123456'])
+            ->assertUnauthorized()
+            ->assertExactJson(['message' => __('magic-starter::auth.otp.invalid')]);
+
+        $this->assertNobodyIsSignedIn();
+    }
+
+    public function test_a_two_factor_challenge_running_at_the_claim_answers_like_an_expired_one(): void
+    {
+        $secret = 'ORUGS4ZANFZSAYJA';
+        $user = $this->makeUser(['two_factor_secret' => encrypt($secret)]);
+        $challenge = encrypt(json_encode([
+            'user_id' => $user->getKey(),
+            'expires_at' => now()->addMinutes(5)->timestamp,
+        ]));
+        $this->claimOnceLoaded(ClaimEndsPendingSignInsUser::class);
+
+        $this->postJson('/auth/two-factor-challenge', [
+            'two_factor_token' => $challenge,
+            'code' => app(TwoFactorAuthenticationProvider::class)->engine->getCurrentOtp($secret),
+        ])->assertUnprocessable()->assertJsonValidationErrors([
+            'two_factor_token' => 'Two-factor authentication token has expired.',
+        ]);
+
+        $this->assertNobodyIsSignedIn();
+    }
+
+    public function test_a_registration_running_at_the_claim_signs_nobody_in(): void
+    {
+        Event::listen(Registered::class, fn () => $this->claimNow());
+
+        $this->postJson('/auth/register', [
+            'name' => 'Ada',
+            'email' => self::EMAIL,
+            'password' => self::PASSWORD,
+            'password_confirmation' => self::PASSWORD,
+        ])->assertUnauthorized();
+
+        $this->assertNobodyIsSignedIn();
+    }
+
+    /**
+     * @return array<string, array{class-string<Model>, int}>
+     */
+    public static function socialReads(): array
+    {
+        return [
+            'the user was loaded' => [ClaimEndsPendingSignInsUser::class, 401],
+            'the link was loaded' => [SocialAccount::class, 409],
+        ];
+    }
+
+    /**
+     * @param  class-string<Model>  $loaded
+     */
+    #[DataProvider('socialReads')]
+    public function test_a_native_social_sign_in_running_at_the_claim_signs_nobody_in(string $loaded, int $status): void
+    {
+        $this->linkAccount($this->makeUser(), 'google', confirmed: false);
+        $verifier = $this->createMock(IdTokenVerifier::class);
+        $verifier->method('google')->willReturn(new VerifiedIdentity('google', 'google-sub-1', self::EMAIL, false));
+        $this->app->instance(IdTokenVerifier::class, $verifier);
+        $this->claimOnceLoaded($loaded);
+
+        $this->postJson('/auth/social/google/token', ['id_token' => 'signed'])->assertStatus($status);
+
+        $this->assertNobodyIsSignedIn();
+        $this->assertSame(0, SocialAccount::query()->count());
+    }
+
+    public function test_a_browser_social_sign_in_running_at_the_claim_returns_an_expired_flow(): void
+    {
+        $this->linkAccount($this->makeUser(), 'google', confirmed: false);
+        $this->claimOnceLoaded(ClaimEndsPendingSignInsUser::class);
+
+        $callback = $this->finishSocialRedirect(str_repeat('v', 43));
+
+        $this->assertSame(['error' => 'flow_expired'], $this->locationQuery($callback));
+        $this->assertSame(0, SocialAccount::query()->count());
+    }
+
+    /**
+     * A claim locks the user and then its device codes; the other order could deadlock with it.
+     */
+    public function test_a_device_code_is_locked_after_its_user(): void
+    {
+        $user = $this->makeUser();
+        DeviceCode::query()->create([
+            'user_code' => 'BCDFGHJK',
+            'device_code_hash' => hash('sha256', 'device'),
+            'interval' => 5,
+            'expires_at' => now()->addMinutes(5),
+        ]);
+
+        $approval = $this->lockOrder(
+            fn () => $this->assertNull(app(ApprovesDeviceCodes::class)->approve($user, 'BCDFGHJK', true, null)),
+        );
+        $poll = $this->lockOrder(
+            fn () => $this->postJson('/auth/device/token', ['device_code' => 'device'])->assertOk(),
+        );
+
+        $this->assertSame(['users', 'device_codes'], $approval);
+        $this->assertSame(['users', 'device_codes'], $poll);
+    }
+
+    /**
+     * A host that pauses work on a scheduled deletion resumes it over the network.
+     */
+    public function test_a_sign_in_announces_the_cancelled_deletion_after_its_commit(): void
+    {
+        $this->makeUser(['deletion_scheduled_at' => now()]);
+        $levels = [];
+        Event::listen(UserDeletionCancelled::class, function () use (&$levels): void {
+            $levels[] = DB::transactionLevel();
+        });
+
+        $this->postJson('/auth/login', ['email' => self::EMAIL, 'password' => self::PASSWORD])
+            ->assertOk()
+            ->assertJsonPath('data.deletion_cancelled', true);
+
+        $this->assertSame([0], $levels);
+    }
+
     /**
      * Sign the owner in with an emailed code, which claims the account.
      */
@@ -309,6 +657,67 @@ final class ClaimEndsPendingSignInsTest extends TestCase
         $this->assertNotNull(ClaimEndsPendingSignInsUser::query()->firstWhere('email', self::EMAIL)->email_verified_at);
 
         return $response;
+    }
+
+    /**
+     * Claim the account the way another request would, while this one goes on.
+     */
+    private function claimNow(): void
+    {
+        $user = app(ResolvesOtpUsers::class)->resolve('email', self::EMAIL, null, request());
+
+        $this->assertNotNull($user?->email_verified_at);
+    }
+
+    /**
+     * Claim the account right after the next row of the model is read.
+     *
+     * @param  class-string<Model>  $model
+     */
+    private function claimOnceLoaded(string $model): void
+    {
+        $claimed = false;
+
+        $model::retrieved(function () use (&$claimed): void {
+            if (! $claimed) {
+                $claimed = true;
+                $this->claimNow();
+            }
+        });
+    }
+
+    private function resetPassword(ClaimEndsPendingSignInsUser $user): TestResponse
+    {
+        return $this->signedOut()->postJson('/auth/reset-password', [
+            'email' => self::EMAIL,
+            'token' => Password::createToken($user),
+            'password' => 'New-Password-123',
+            'password_confirmation' => 'New-Password-123',
+        ]);
+    }
+
+    private function linkAccount(ClaimEndsPendingSignInsUser $user, string $provider, bool $confirmed): void
+    {
+        SocialAccount::query()->create([
+            'user_id' => $user->getKey(),
+            'provider' => $provider,
+            'provider_user_id' => $provider . '-sub-1',
+            'owner_confirmed' => $confirmed,
+        ]);
+    }
+
+    /**
+     * @return array<string, array<int, array<string, mixed>>>
+     */
+    private function rows(): array
+    {
+        $rows = [];
+
+        foreach (['users', 'social_accounts', 'device_codes', 'personal_access_tokens'] as $table) {
+            $rows[$table] = DB::table($table)->get()->map(fn (object $row): array => (array) $row)->all();
+        }
+
+        return $rows;
     }
 
     private function submitOwnersCode(): TestResponse
@@ -339,6 +748,16 @@ final class ClaimEndsPendingSignInsTest extends TestCase
      */
     private function startSocialSignIn(): array
     {
+        $verifier = str_repeat('v', 43);
+
+        return [$this->locationQuery($this->finishSocialRedirect($verifier))['code'], $verifier];
+    }
+
+    /**
+     * Walk the browser flow up to the callback's redirect into the app.
+     */
+    private function finishSocialRedirect(string $verifier): TestResponse
+    {
         $mock = new MockHandler([
             new Response(200, [], (string) json_encode(['access_token' => 'google-access', 'token_type' => 'Bearer'])),
             new Response(200, [], (string) json_encode([
@@ -354,18 +773,16 @@ final class ClaimEndsPendingSignInsTest extends TestCase
             'google-secret',
             '',
         ))->setHttpClient(new Client(['handler' => HandlerStack::create($mock)])));
-        $verifier = str_repeat('v', 43);
 
         $redirect = $this->get('/auth/social/google/redirect?' . http_build_query([
             'platform' => 'ios',
             'challenge' => rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '='),
         ]))->assertRedirect();
-        $callback = $this->get('/magic-starter/social/google/callback?' . http_build_query([
+
+        return $this->get('/magic-starter/social/google/callback?' . http_build_query([
             'code' => 'google-code',
             'state' => $this->locationQuery($redirect)['state'],
         ]))->assertRedirect();
-
-        return [$this->locationQuery($callback)['code'], $verifier];
     }
 
     /**
@@ -388,30 +805,28 @@ final class ClaimEndsPendingSignInsTest extends TestCase
         ], $this->bearer($user))->assertNoContent();
     }
 
-    private function provisionOneSignal(): void
+    /**
+     * The order in which the tables a claim locks are first read inside a transaction.
+     *
+     * @return list<string>
+     */
+    private function lockOrder(Closure $work): array
     {
-        config([
-            'magic-starter.onesignal.app_id' => 'app-xyz',
-            'magic-starter.onesignal.rest_api_key' => 'rest-key',
-        ]);
+        $tables = [];
+
+        DB::listen(function (QueryExecuted $query) use (&$tables): void {
+            if (DB::transactionLevel() > 0 && preg_match('/^select .* from "(users|device_codes)"/', $query->sql, $match)) {
+                $tables[] = $match[1];
+            }
+        });
+        $work();
+
+        return array_values(array_unique($tables));
     }
 
-    private function oneSignalUser(): OneSignalUser
+    private function assertNobodyIsSignedIn(): void
     {
-        $subscriptions = [];
-
-        foreach ([
-            'sub-ios' => Subscription::TYPE_I_OS_PUSH,
-            'sub-chrome' => Subscription::TYPE_CHROME_PUSH,
-            'sub-sms' => Subscription::TYPE_SMS,
-            'sub-email' => Subscription::TYPE_EMAIL,
-        ] as $id => $type) {
-            $subscriptions[] = (new Subscription)->setId($id)->setType($type)->setEnabled(true);
-        }
-
-        return (new OneSignalUser)
-            ->setProperties(new PropertiesObject)
-            ->setSubscriptions($subscriptions);
+        $this->assertSame(0, DB::table('personal_access_tokens')->count());
     }
 
     private function assertOnlyTheOwnerIsSignedIn(): void
@@ -474,9 +889,16 @@ final class ClaimEndsPendingSignInsUser extends Authenticatable implements MustV
     use TwoFactorAuthenticatable;
     use VerifiesEmail;
 
+    public static string $tokenColumn = 'remember_token';
+
     protected $table = 'users';
 
     protected $guarded = [];
+
+    public function getRememberTokenName(): string
+    {
+        return self::$tokenColumn;
+    }
 
     /**
      * @return array<string, string>

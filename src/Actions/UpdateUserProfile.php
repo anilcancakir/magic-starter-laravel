@@ -7,7 +7,9 @@ use AnilcanCakir\MagicStarter\Contracts\UpdatesUserProfiles;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Rules\E164Phone;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use DateTimeZone;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Support\Facades\Hash;
@@ -35,6 +37,7 @@ class UpdateUserProfile implements UpdatesUserProfiles
      * @param  array<string, mixed>  $input  The profile data.
      *
      * @throws ValidationException
+     * @throws AuthenticationException When the account was claimed or reset while this ran.
      */
     public function update(Authenticatable $user, array $input): void
     {
@@ -117,24 +120,25 @@ class UpdateUserProfile implements UpdatesUserProfiles
 
         // 3. Capture original email before update — needed for change detection.
         $originalEmail = $user->email;
-
-        // 3a. Update the user with validated attributes.
-        $user->update($validated);
-
-        // 3b. A new address is not proven yet. With `email-otp` this holds without
-        //     `email-verification` too: an emailed code signs in to a verified
-        //     account as it is, so one left verified would let its registrant wait
-        //     in it for the owner of the address.
         $emailChanged = isset($validated['email']) && $validated['email'] !== $originalEmail;
 
-        if ($emailChanged
-            && (Features::hasEmailOtpFeatures()
-                || (Features::hasEmailVerificationFeatures() && $user instanceof MustVerifyEmail))
-        ) {
-            // forceFill: the stub user does not mass-assign this column, and a
-            // dropped reset would leave a new address marked verified.
-            $user->forceFill(['email_verified_at' => null])->save();
-        }
+        SignInStamp::guard($user, function () use ($user, $validated, $emailChanged): void {
+            // 3a. Update the user with validated attributes.
+            $user->update($validated);
+
+            // 3b. A new address is not proven yet. With `email-otp` this holds without
+            //     `email-verification` too: an emailed code signs in to a verified
+            //     account as it is, so one left verified would let its registrant wait
+            //     in it for the owner of the address.
+            if ($emailChanged
+                && (Features::hasEmailOtpFeatures()
+                    || (Features::hasEmailVerificationFeatures() && $user instanceof MustVerifyEmail))
+            ) {
+                // forceFill: the stub user does not mass-assign this column, and a
+                // dropped reset would leave a new address marked verified.
+                $user->forceFill(['email_verified_at' => null])->save();
+            }
+        });
 
         if ($emailChanged && Features::hasEmailVerificationFeatures() && $user instanceof MustVerifyEmail) {
             $user->sendEmailVerificationNotification();

@@ -10,6 +10,7 @@ use AnilcanCakir\MagicStarter\Social\SocialFlowStore;
 use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
 use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -81,6 +82,11 @@ class SocialCallbackController
             return $this->returnToApp($flow['platform'], [
                 'error' => $refusal->code(),
             ]);
+        } catch (AuthenticationException) {
+            // The account was claimed or reset while this ran; a new flow meets it as it is now.
+            return $this->returnToApp($flow['platform'], [
+                'error' => 'flow_expired',
+            ]);
         }
 
         return $this->returnToApp($flow['platform'], [
@@ -95,6 +101,7 @@ class SocialCallbackController
      * @param  array{identity: VerifiedIdentity, refresh_token: string|null, client_id: string|null}  $verified
      *
      * @throws SocialSignInRefused When the identity may not sign in.
+     * @throws AuthenticationException When the account was claimed or reset while this ran.
      */
     private function mintOutcome(Request $request, SocialFlowStore $store, array $flow, array $verified): string
     {

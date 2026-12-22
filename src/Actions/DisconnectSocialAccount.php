@@ -7,10 +7,11 @@ use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\SocialAccount;
 use AnilcanCakir\MagicStarter\Social\AppleProviderFactory;
 use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use AnilcanCakir\MagicStarter\Support\UserPassword;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Default action unlinking a provider identity, never the last way into a
@@ -29,20 +30,14 @@ class DisconnectSocialAccount implements DisconnectsSocialAccounts
      * Unlink the user's identity at the provider.
      *
      * @throws SocialSignInRefused
+     * @throws AuthenticationException When the account was claimed or reset while this ran.
      */
     public function disconnect(Authenticatable $user, string $provider): void
     {
-        $account = DB::transaction(function () use ($user, $provider): Model {
-            // 1. Lock the user row. Two concurrent disconnects of a password-less
-            //    user's last two identities would otherwise each count the other
-            //    as still linked, and both would succeed.
-            $userModel = MagicStarter::userModel();
-
-            $locked = $userModel::query()
-                ->whereKey($user->getAuthIdentifier())
-                ->lockForUpdate()
-                ->firstOrFail();
-
+        $account = SignInStamp::guard($user, function (Model&Authenticatable $locked) use ($provider): Model {
+            // 1. The user row is locked here. Two concurrent disconnects of a
+            //    password-less user's last two identities would otherwise each count
+            //    the other as still linked, and both would succeed.
             $socialAccountModel = MagicStarter::socialAccountModel();
 
             $account = $socialAccountModel::query()

@@ -5,6 +5,8 @@ namespace AnilcanCakir\MagicStarter\Http\Controllers;
 use AnilcanCakir\MagicStarter\Http\Requests\ForgotPasswordRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\ResetPasswordRequest;
 use AnilcanCakir\MagicStarter\Social\UnconfirmedLinks;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\JsonResponse;
@@ -42,22 +44,31 @@ class PasswordResetController
      */
     public function reset(ResetPasswordRequest $request, UnconfirmedLinks $unconfirmedLinks): JsonResponse
     {
-        $status = Password::reset(
-            $request->validated(),
-            function (mixed $user, string $password) use ($unconfirmedLinks): void {
-                $user->forceFill([
-                    'password' => Hash::make($password),
-                ])->setRememberToken(Str::random(60));
+        try {
+            $status = Password::reset(
+                $request->validated(),
+                function (mixed $user, string $password) use ($unconfirmedLinks): void {
+                    $hash = Hash::make($password);
 
-                $user->save();
+                    SignInStamp::guard($user, function () use ($user, $hash): void {
+                        $user->forceFill([
+                            'password' => $hash,
+                        ])->setRememberToken(Str::random(60));
 
-                event(new PasswordReset($user));
+                        $user->save();
+                    });
 
-                if ($user instanceof Authenticatable) {
-                    $unconfirmedLinks->sever($user);
-                }
-            },
-        );
+                    event(new PasswordReset($user));
+
+                    if ($user instanceof Authenticatable) {
+                        $unconfirmedLinks->sever($user);
+                    }
+                },
+            );
+        } catch (AuthenticationException) {
+            // The account was claimed or reset since the link was checked, so the link is spent.
+            $status = Password::INVALID_TOKEN;
+        }
 
         return $status === Password::PASSWORD_RESET
             ? response()->json(['data' => null, 'message' => __($status)])

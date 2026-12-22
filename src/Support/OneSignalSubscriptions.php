@@ -163,32 +163,6 @@ class OneSignalSubscriptions
     }
 
     /**
-     * Delete every push subscription of the user, so no device it holds rings any more.
-     *
-     * For an account that lives on: SMS and email subscriptions stay, because a
-     * disabled SMS one is a carrier opt-out that {@see self::deleteUser()} would
-     * wipe. A no-op when OneSignal has no app id or has never seen the user.
-     *
-     * @throws RuntimeException On any other failure, composed by the package.
-     */
-    public function deletePushSubscriptions(string $externalId): void
-    {
-        $appId = MagicStarter::onesignalAppId();
-
-        if ($appId === null) {
-            return;
-        }
-
-        foreach ($this->subscriptions($appId, $externalId, 'OneSignal push release') as $subscription) {
-            if (in_array($subscription->getType(), [Subscription::TYPE_SMS, Subscription::TYPE_EMAIL], true)) {
-                continue;
-            }
-
-            $this->deleteSubscription($appId, $subscription, 'OneSignal push release');
-        }
-    }
-
-    /**
      * Delete the user from OneSignal, which stops every channel at once.
      *
      * A no-op when OneSignal has no app id or the user is already gone.
@@ -244,22 +218,11 @@ class OneSignalSubscriptions
     }
 
     /**
-     * @return array<int, Subscription<int|null, mixed>>
-     */
-    private function smsSubscriptions(string $appId, string $externalId, string $context): array
-    {
-        return array_values(array_filter(
-            $this->subscriptions($appId, $externalId, $context),
-            fn (Subscription $subscription): bool => $subscription->getType() === Subscription::TYPE_SMS,
-        ));
-    }
-
-    /**
-     * The user's subscriptions as OneSignal holds them; empty for a user it never saw.
+     * The user's SMS subscriptions as OneSignal holds them; empty for a user it never saw.
      *
      * @return array<int, Subscription<int|null, mixed>>
      */
-    private function subscriptions(string $appId, string $externalId, string $context): array
+    private function smsSubscriptions(string $appId, string $externalId, string $context): array
     {
         $oneSignalUser = $this->call(
             $context,
@@ -268,7 +231,14 @@ class OneSignalSubscriptions
             notFoundIsFine: true,
         );
 
-        return $oneSignalUser instanceof OneSignalUser ? $oneSignalUser->getSubscriptions() ?? [] : [];
+        if (! $oneSignalUser instanceof OneSignalUser) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            $oneSignalUser->getSubscriptions() ?? [],
+            fn (Subscription $subscription): bool => $subscription->getType() === Subscription::TYPE_SMS,
+        ));
     }
 
     /**

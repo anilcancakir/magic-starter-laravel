@@ -5,6 +5,8 @@ namespace AnilcanCakir\MagicStarter\Http\Controllers;
 use AnilcanCakir\MagicStarter\Http\Requests\ReleasePushDeviceRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\StorePushDeviceStateRequest;
 use AnilcanCakir\MagicStarter\Models\PushDevice;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Response;
 
 /**
@@ -46,36 +48,40 @@ class PushDeviceController
         $attributes = $request->validated();
         $subscriptionId = self::blankToNull($attributes['subscription_id']);
 
-        // A subscription id names one physical device, and OneSignal delivers
-        // to whoever currently holds it. A row of another user's under the
-        // same id is a stale claim left by that device moving to this
-        // caller, so it can no longer vouch for anybody: removing it can
-        // only take away a claim a crafted id has no right to, which fails
-        // safe.
-        if ($subscriptionId !== null) {
-            PushDevice::query()
-                ->where('subscription_id', $subscriptionId)
-                ->where('user_id', '!=', $request->user()->getKey())
-                ->delete();
-        }
+        // A claim that lands while this runs deletes the account's devices, and
+        // this one must not come back after it.
+        SignInStamp::guard($request->user(), function (Model $user) use ($attributes, $subscriptionId): void {
+            // A subscription id names one physical device, and OneSignal delivers
+            // to whoever currently holds it. A row of another user's under the
+            // same id is a stale claim left by that device moving to this
+            // caller, so it can no longer vouch for anybody: removing it can
+            // only take away a claim a crafted id has no right to, which fails
+            // safe.
+            if ($subscriptionId !== null) {
+                PushDevice::query()
+                    ->where('subscription_id', $subscriptionId)
+                    ->where('user_id', '!=', $user->getKey())
+                    ->delete();
+            }
 
-        PushDevice::query()->updateOrCreate(
-            [
-                'user_id' => $request->user()->getKey(),
-                // A blank string and a null are the same fact (no address), and
-                // keying on both would give one device two rows.
-                'subscription_id' => $subscriptionId,
-            ],
-            [
-                'external_id' => self::blankToNull($attributes['external_id']),
-                'reachability' => $attributes['reachability'],
-                'captured_at' => $attributes['captured_at'],
-                // Freshness is measured on the server's clock; `captured_at` is
-                // the device's claim and a wrong device clock must not decide
-                // how long the row stays trusted.
-                'reported_at' => now(),
-            ],
-        );
+            PushDevice::query()->updateOrCreate(
+                [
+                    'user_id' => $user->getKey(),
+                    // A blank string and a null are the same fact (no address), and
+                    // keying on both would give one device two rows.
+                    'subscription_id' => $subscriptionId,
+                ],
+                [
+                    'external_id' => self::blankToNull($attributes['external_id']),
+                    'reachability' => $attributes['reachability'],
+                    'captured_at' => $attributes['captured_at'],
+                    // Freshness is measured on the server's clock; `captured_at` is
+                    // the device's claim and a wrong device clock must not decide
+                    // how long the row stays trusted.
+                    'reported_at' => now(),
+                ],
+            );
+        });
 
         return response()->noContent();
     }

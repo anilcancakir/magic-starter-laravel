@@ -175,7 +175,7 @@ An unknown, spent or expired code, a code whose user was deleted since, a code m
 - **Hashed at rest.** The cache key is `magic-starter:handoff:` plus the sha256 of the code, and the record holds only the user id, a sha256 of the user's remember token and `next`. A cache dump replays nothing.
 - **Second factor respected.** The exchange finishes through the same decision a login uses, so a confirmed 2FA is challenged, never skipped.
 - **No oracle.** Every refusal is the one 422 above.
-- **Bound to its minter.** A code signs in only the user whose bearer minted it.
+- **Bound to its minter.** A code signs in only the user whose bearer minted it. It ends when that account's remember token is rotated: by a claim, by a password reset, or by a logout of a session guard. An API sign-out and a password change leave it valid.
 - **No escalation.** A guest or a restricted-ability token cannot mint, so a code never turns a lesser credential into a full one.
 - **`next` stays in the app.** See the rules under [Mint a Code](#mint-a-code). The app should still open `next` through its own router, never as a full url.
 

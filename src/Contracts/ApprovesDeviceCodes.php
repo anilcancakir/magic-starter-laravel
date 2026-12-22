@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Contracts;
 
 use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Support\NetworkAddress;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -36,6 +37,8 @@ interface ApprovesDeviceCodes
      *
      * @param  string|null  $ip  The approver's source address, compared with the issuing one by {@see NetworkAddress}.
      * @return string|null Null once approved, else {@see self::INVALID_CODE} or {@see self::CODE_MUST_BE_TYPED}.
+     *
+     * @throws AuthenticationException When the approver's account was claimed or reset while this ran.
      */
     public function approve(Model $user, string $userCode, bool $typed, ?string $ip): ?string;
 
@@ -43,6 +46,8 @@ interface ApprovesDeviceCodes
      * Refuse the code for good; the device's next poll answers `access_denied`.
      *
      * @return bool False when no pending, unexpired code matched.
+     *
+     * @throws AuthenticationException When the approver's account was claimed or reset while this ran.
      */
     public function deny(Model $user, string $userCode): bool;
 }
