@@ -260,6 +260,27 @@ final class IdentityCheckLimitTest extends TestCase
         $check()->assertTooManyRequests();
     }
 
+    /**
+     * An app can keep its staff in a table of their own, where the same key names somebody else.
+     */
+    public function test_two_user_models_with_the_same_key_have_a_budget_each(): void
+    {
+        $keys = function (Authenticatable $caller): array {
+            $request = Request::create('/host/check', 'POST');
+            $request->setUserResolver(fn (): Authenticatable => $caller);
+
+            return array_column(
+                Arr::wrap(call_user_func(RateLimiter::limiter('magic-starter-identity-check'), $request)),
+                'key',
+            );
+        };
+        $ada = $this->makeUser('ada@example.com');
+        $staff = (new class extends Authenticatable {})->forceFill(['id' => $ada->getKey()]);
+
+        $this->assertCount(3, $keys($ada));
+        $this->assertSame([], array_intersect($keys($ada), $keys($staff)));
+    }
+
     public function test_two_cookie_sessions_of_an_account_have_a_budget_each(): void
     {
         $ada = $this->makeUser('ada@example.com');

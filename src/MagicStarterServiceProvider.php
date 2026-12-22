@@ -1527,7 +1527,7 @@ class MagicStarterServiceProvider extends ServiceProvider
                 return Limit::none();
             }
 
-            $account = (string) $caller->getAuthIdentifier();
+            $account = $caller::class . '|' . $caller->getAuthIdentifier();
             $session = $account . '|' . $this->sessionKey($request, $caller);
             $limits = [
                 Limit::perMinute(10)->by('session-minute|' . $session),
