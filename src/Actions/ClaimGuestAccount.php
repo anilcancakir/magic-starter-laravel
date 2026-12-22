@@ -8,6 +8,7 @@ use AnilcanCakir\MagicStarter\Events\GuestClaimed;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\SupportConversation;
 use AnilcanCakir\MagicStarter\Models\SupportMessage;
+use AnilcanCakir\MagicStarter\Support\OwnedTeams;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -290,7 +291,8 @@ class ClaimGuestAccount implements ClaimsGuestAccounts
             return;
         }
 
-        $currentTeamId = $target->getAttribute('current_team_id');
+        // Raw, because the column only exists with the teams feature.
+        $currentTeamId = $target->getAttributes()['current_team_id'] ?? null;
         $targetTeamIds = $this->teamIdsOf($target);
 
         $conversations = SupportConversation::query()
@@ -341,7 +343,7 @@ class ClaimGuestAccount implements ClaimsGuestAccounts
      */
     private function teamIdsOf(Authenticatable $user): array
     {
-        if (! method_exists($user, 'allTeams')) {
+        if (! method_exists($user, 'allTeams') || ! OwnedTeams::installedFor($user)) {
             return [];
         }
 

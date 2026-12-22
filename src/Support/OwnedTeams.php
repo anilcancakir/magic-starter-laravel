@@ -4,9 +4,11 @@ namespace AnilcanCakir\MagicStarter\Support;
 
 use AnilcanCakir\MagicStarter\Actions\SubscriptionGuardedDeleteTeam;
 use AnilcanCakir\MagicStarter\Enums\AccountDeletionBilling;
+use AnilcanCakir\MagicStarter\Features;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 
 /**
@@ -54,15 +56,34 @@ final class OwnedTeams
     }
 
     /**
+     * Whether this user can own or belong to teams that are stored anywhere.
+     *
+     * The user model the installer writes always carries `HasTeams`, while the
+     * team tables are migrated only with the teams feature. With the feature off
+     * the tables themselves are asked for, because an app that turned the feature
+     * off later still holds teams the deletion must account for. Both of them,
+     * so a host's own `teams` table is not taken for the package's.
+     */
+    public static function installedFor(Authenticatable $user): bool
+    {
+        if (! method_exists($user, 'ownedTeams')) {
+            return false;
+        }
+
+        return Features::hasTeamFeatures()
+            || (Schema::hasTable($user->ownedTeams()->getRelated()->getTable()) && Schema::hasTable('team_user'));
+    }
+
+    /**
      * The teams this user owns that at least one other person belongs to.
      *
      * Membership is the `team_user` pivot; a pending invitation is not a member.
      *
-     * @return Collection<int, Model> empty for a user model without teams
+     * @return Collection<int, Model> empty when {@see self::installedFor()} is false
      */
     public static function shared(Authenticatable $user): Collection
     {
-        if (! method_exists($user, 'ownedTeams')) {
+        if (! method_exists($user, 'ownedTeams') || ! self::installedFor($user)) {
             return new Collection;
         }
 
@@ -84,7 +105,7 @@ final class OwnedTeams
      * guard when its window closes or its owner's account is purged, so a
      * subscription that still bills it holds the account back like any other.
      *
-     * @return Collection<int, Model> empty for a user model without teams
+     * @return Collection<int, Model> empty when {@see self::installedFor()} is false
      */
     public static function billing(Authenticatable $user): Collection
     {
@@ -100,11 +121,11 @@ final class OwnedTeams
      * lists a person sees read `ownedTeams()`. A team model that does not use
      * SoftDeletes has no trashed rows and no `withTrashed()` to ask for.
      *
-     * @return Collection<int, Model> empty for a user model without teams
+     * @return Collection<int, Model> empty when {@see self::installedFor()} is false
      */
     public static function includingTrashed(Authenticatable $user): Collection
     {
-        if (! method_exists($user, 'ownedTeams')) {
+        if (! method_exists($user, 'ownedTeams') || ! self::installedFor($user)) {
             return new Collection;
         }
 

@@ -145,6 +145,29 @@ class ScheduleUserDeletionTest extends TestCase
         parent::tearDown();
     }
 
+    public function test_a_user_is_scheduled_on_an_install_without_the_teams_tables(): void
+    {
+        $user = $this->createUser('no-teams@example.com');
+        $this->dropTeamTables();
+
+        $this->app->make(SchedulesUserDeletion::class)->schedule($user);
+
+        $this->assertNotNull($user->refresh()->deletion_scheduled_at);
+    }
+
+    public function test_a_shared_team_still_refuses_after_the_teams_feature_is_turned_off(): void
+    {
+        config(['magic-starter.features' => []]);
+        $owner = $this->createUser('owner@example.com');
+        $this->createTeam($owner, 'Shared')
+            ->users()
+            ->attach($this->createUser('member@example.com')->getKey(), ['role' => 'member']);
+
+        $this->expectException(ValidationException::class);
+
+        $this->app->make(SchedulesUserDeletion::class)->schedule($owner);
+    }
+
     public function test_the_contract_resolves_to_the_default_action(): void
     {
         $this->assertInstanceOf(ScheduleUserDeletion::class, $this->app->make(SchedulesUserDeletion::class));
@@ -1025,6 +1048,17 @@ class ScheduleUserDeletionTest extends TestCase
             'cancelled' => [],
             'store' => [],
         ];
+    }
+
+    /**
+     * Leave the database as an install without the teams feature has it.
+     */
+    private function dropTeamTables(): void
+    {
+        config(['magic-starter.features' => []]);
+
+        Schema::drop('team_user');
+        Schema::drop('teams');
     }
 
     private function createUser(string $email): ScheduleUserDeletionTestUser
