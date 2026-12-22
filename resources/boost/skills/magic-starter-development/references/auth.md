@@ -28,7 +28,7 @@
 
 - `CreateGuestUser` writes `email: null`, `password: null` and `is_guest: true`.
 - It looks for a user that is still a guest with that `device_id` and returns it, so repeating the call does not create a duplicate. With no such guest it frees the `device_id` from any promoted account that still holds it and creates a new guest, because the device id is an anonymous key that must stop opening an account once it has credentials.
-- A guest becomes a registered account through `UpdatesUserProfiles` or `UpdatesUserPasswords` once it has an email or a phone plus a password (see `profile.md`), not through `CreatesUsers`. Guard every email and password read with a null check.
+- A guest becomes a registered account through `UpdatesUserProfiles`, `UpdatesUserPasswords` or `SetsUserPasswords` once it has an email or a phone plus a password (see `profile.md`), not through `CreatesUsers`. Guard every email and password read with a null check.
 - `POST auth/guest/claim` (`ClaimsGuestAccounts`) moves a guest session's rows into an existing account the caller signs in to.
 
 ### One verification mail per registration, guarded by object identity
@@ -59,6 +59,7 @@
 - `VerifiesOtpCodes` serves both, with the phone or the lower-cased email as its first argument. `CacheOtpVerifier` passes a code once and refuses it after twice `otp.max_guesses` wrong guesses (the routes give one IP `otp.max_guesses`); a replacement bounds the guesses itself. `CacheOtpVerifier::key()` names the cache entry and `TTL_SECONDS` its life.
 - `ResolvesOtpUsers` decides the account. `otp.registration` (default off) creates a passwordless one for an unknown recipient as a social sign-up does; off, the answer is 404. An account whose email was never verified is claimed as `ResolveSocialUser` claims it; 409 `email_unconfirmed` when it holds a confirmed provider link, belongs to a guest, stores another address than the code went to (an accent-blind MySQL collation), or is an unverified account of a model without `MustVerifyEmail`. A replacement compares the stored address itself, and refuses with `new OtpSignInRefused('code', 'message')`.
 - The `magic-starter-otp` limiter also limits sends per recipient across addresses: `otp.max_sends` per `otp.send_window_minutes`, `otp.resend_seconds` apart; one IP gets half of them, rounded up, and `otp.max_sends_per_ip` over all recipients.
+- A password-less account with no second factor proves itself for a sensitive action with a code: the user resource names the address in `identity_code_channel` (`email` once verified, else `phone`, else null), `POST auth/otp/send` sends it, and `POST user/confirm-identity` turns the `code` into the `confirmation_token` that `ConfirmsIdentity` spends.
 
 ### The auth response (`AuthenticatesUsers`)
 

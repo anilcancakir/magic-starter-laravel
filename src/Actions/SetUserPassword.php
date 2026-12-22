@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Actions;
 
+use AnilcanCakir\MagicStarter\Actions\Concerns\PromotesGuests;
 use AnilcanCakir\MagicStarter\Contracts\SetsUserPasswords;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
@@ -12,10 +13,12 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 
 /**
- * Default action writing a social-only account's first password.
+ * Default action writing a password-less account's first password.
  */
 class SetUserPassword implements SetsUserPasswords
 {
+    use PromotesGuests;
+
     /**
      * Validate and save the user's first password.
      *
@@ -49,6 +52,10 @@ class SetUserPassword implements SetsUserPasswords
             $locked->update([
                 'password' => Hash::make((string) $input['password']),
             ]);
+
+            // 4. A guest with an address is an account from here. In the same
+            //    transaction: with a password set, no retry would reach this.
+            $this->promoteQualifyingGuest($locked);
         });
     }
 }

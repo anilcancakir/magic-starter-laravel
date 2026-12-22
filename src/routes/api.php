@@ -13,6 +13,7 @@ use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Controllers\AnalyticsPreferenceController;
 use AnilcanCakir\MagicStarter\Http\Controllers\AuthController;
 use AnilcanCakir\MagicStarter\Http\Controllers\BillingController;
+use AnilcanCakir\MagicStarter\Http\Controllers\ConfirmIdentityController;
 use AnilcanCakir\MagicStarter\Http\Controllers\DeviceApprovalController;
 use AnilcanCakir\MagicStarter\Http\Controllers\DeviceCodeController;
 use AnilcanCakir\MagicStarter\Http\Controllers\EmailVerificationController;
@@ -243,13 +244,21 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                     Route::delete('profile-photo', [ProfilePhotoController::class, 'delete']);
                 }
 
+                // Not a social route: a guest has no password either.
+                Route::post('password/set', [SocialAccountController::class, 'setPassword'])
+                    ->middleware('throttle:magic-starter-auth-social');
+
+                if (Features::hasPhoneOtpFeatures() || Features::hasEmailOtpFeatures()) {
+                    Route::post('confirm-identity', [ConfirmIdentityController::class, 'store'])
+                        ->middleware('throttle:magic-starter-confirm-identity');
+                }
+
                 // The profile's sign-in methods. The link ticket starts a
                 // connect that finishes in the browser flow above.
                 if (Features::hasSocialLoginFeatures()) {
                     Route::middleware(['throttle:magic-starter-auth-social'])->group(function (): void {
                         Route::post('social-accounts/link-ticket', [SocialAccountController::class, 'linkTicket']);
                         Route::delete('social-accounts/{provider}', [SocialAccountController::class, 'destroy']);
-                        Route::post('password/set', [SocialAccountController::class, 'setPassword']);
                     });
                 }
             });

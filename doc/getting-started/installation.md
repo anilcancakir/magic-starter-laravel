@@ -67,6 +67,9 @@ Install the package via Composer:
 composer require anilcancakir/magic-starter-laravel
 ```
 
+> [!NOTE]
+> A new Laravel 13 application locks `guzzlehttp/guzzle` 8, while `onesignal/onesignal-php-api` needs 7. When Composer stops on that conflict, add `-W` (`--with-all-dependencies`): Laravel 13 accepts both, and Composer moves the lock to 7.
+
 <a name="service-provider-auto-discovery"></a>
 ## Service Provider Auto-Discovery
 

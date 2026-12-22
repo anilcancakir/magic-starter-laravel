@@ -34,6 +34,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Laravel\Cashier\Invoice;
@@ -783,6 +784,19 @@ class BillingControllerTest extends TestCase
         $this->setCurrentTeam($owner, $funded);
 
         $this->ask($owner, '/billing/store-funded-team')
+            ->assertOk()
+            ->assertJsonPath('store_funded_team', null);
+    }
+
+    public function test_the_store_conflict_read_answers_null_without_the_teams_tables(): void
+    {
+        $this->bootBillingRoutes('user');
+        config(['magic-starter.features' => [Features::billing()]]);
+        $user = $this->createUser('no-teams@example.test');
+        Schema::drop('team_user');
+        Schema::drop('teams');
+
+        $this->ask($user, '/billing/store-funded-team')
             ->assertOk()
             ->assertJsonPath('store_funded_team', null);
     }

@@ -1351,6 +1351,15 @@ class MagicStarterServiceProvider extends ServiceProvider
             ];
         });
 
+        // Confirming identity with a code. The recipient is the caller's own, so
+        // the guesses are counted per account, whatever address they come from.
+        RateLimiter::for('magic-starter-confirm-identity', function ($request) {
+            return Limit::perSecond(
+                (int) config('magic-starter.otp.max_guesses', 5),
+                Actions\CacheOtpVerifier::TTL_SECONDS,
+            )->by((string) $request->user()?->getAuthIdentifier());
+        });
+
         // Public settings
         RateLimiter::for('magic-starter-settings', function ($request) {
             return Limit::perMinute(30)->by($this->addressKey($request));

@@ -185,6 +185,13 @@ final class RouteRegistrationTest extends TestCase
         $this->assertRouteMissing('POST', '/auth/guest');
     }
 
+    public function test_the_first_password_route_needs_no_feature(): void
+    {
+        $this->bootRoutesWithConfig([]);
+
+        $this->assertRouteExists('POST', '/user/password/set');
+    }
+
     public function test_social_routes_registered_only_with_the_social_feature(): void
     {
         $this->bootRoutesWithConfig([

@@ -8,6 +8,7 @@ use AnilcanCakir\MagicStarter\Http\Controllers\AuthController;
 use AnilcanCakir\MagicStarter\Http\Controllers\ProfileController;
 use AnilcanCakir\MagicStarter\Jobs\PurgeUserNow;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Support\OwnedTeams;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteTeam;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\Support\StripeHttpStub;
@@ -143,6 +144,48 @@ class ScheduleUserDeletionTest extends TestCase
         StripeHttpStub::uninstall();
 
         parent::tearDown();
+    }
+
+    public function test_a_user_is_scheduled_on_an_install_without_the_teams_tables(): void
+    {
+        $user = $this->createUser('no-teams@example.com');
+        $this->dropTeamTables();
+
+        $this->app->make(SchedulesUserDeletion::class)->schedule($user);
+
+        $this->assertNotNull($user->refresh()->deletion_scheduled_at);
+    }
+
+    public function test_a_shared_team_still_refuses_after_the_teams_feature_is_turned_off(): void
+    {
+        config(['magic-starter.features' => []]);
+        $owner = $this->createUser('owner@example.com');
+        $this->createTeam($owner, 'Shared')
+            ->users()
+            ->attach($this->createUser('member@example.com')->getKey(), ['role' => 'member']);
+
+        $this->expectException(ValidationException::class);
+
+        $this->app->make(SchedulesUserDeletion::class)->schedule($owner);
+    }
+
+    public function test_the_teams_tables_are_looked_for_on_the_team_models_connection(): void
+    {
+        config(['database.connections.teams' => [
+            'driver' => 'sqlite',
+            'database' => ':memory:',
+        ]]);
+        $user = $this->createUser('elsewhere@example.com');
+        $this->dropTeamTables();
+        MagicStarter::useTeamModel(ScheduleUserDeletionTestRemoteTeam::class);
+
+        $this->assertFalse(OwnedTeams::installedFor($user));
+
+        foreach (['teams', 'team_user'] as $table) {
+            Schema::connection('teams')->create($table, fn (Blueprint $blueprint) => $blueprint->id());
+        }
+
+        $this->assertTrue(OwnedTeams::installedFor($user));
     }
 
     public function test_the_contract_resolves_to_the_default_action(): void
@@ -1027,6 +1070,17 @@ class ScheduleUserDeletionTest extends TestCase
         ];
     }
 
+    /**
+     * Leave the database as an install without the teams feature has it.
+     */
+    private function dropTeamTables(): void
+    {
+        config(['magic-starter.features' => []]);
+
+        Schema::drop('team_user');
+        Schema::drop('teams');
+    }
+
     private function createUser(string $email): ScheduleUserDeletionTestUser
     {
         return ScheduleUserDeletionTestUser::query()->create([
@@ -1144,4 +1198,12 @@ class ScheduleUserDeletionTestBillableTeam extends ConcreteTeam
     {
         return 'team_id';
     }
+}
+
+/**
+ * A team model kept on a connection of its own.
+ */
+class ScheduleUserDeletionTestRemoteTeam extends ConcreteTeam
+{
+    protected $connection = 'teams';
 }

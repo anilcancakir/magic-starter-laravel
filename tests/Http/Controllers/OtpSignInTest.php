@@ -897,6 +897,117 @@ final class OtpSignInTest extends TestCase
         Log::shouldNotHaveReceived('log');
     }
 
+    // Confirming identity with a code
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    #[DataProvider('codeRecipients')]
+    public function test_a_code_confirms_a_password_less_account_once(array $attributes, string $channel): void
+    {
+        $user = $this->makeUser(['password' => null, ...$attributes]);
+        $headers = $this->bearer($user);
+        $address = $channel === 'email' ? self::EMAIL : self::PHONE;
+
+        $this->getJson('/auth/user', $headers)->assertJsonPath('data.identity_code_channel', $channel);
+        $this->requestCode([$channel => $user->getAttribute($channel)])->assertOk();
+
+        $token = $this->confirmIdentity($this->outbox->codes[$address], $headers)
+            ->assertOk()
+            ->json('data.confirmation_token');
+
+        $set = [
+            'password' => 'New-Password-123',
+            'password_confirmation' => 'New-Password-123',
+        ];
+        $this->postJson('/user/password/set', $set, $headers)
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'step_up_required');
+        $this->postJson('/user/password/set', [...$set, 'confirmation_token' => $token], $headers)->assertOk();
+
+        $this->assertTrue(Hash::check('New-Password-123', (string) $user->refresh()->password));
+        $this->confirmIdentity($this->outbox->codes[$address], $headers)->assertUnprocessable();
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, string}>
+     */
+    public static function codeRecipients(): array
+    {
+        return [
+            'a verified email' => [
+                ['email' => 'Ada@example.com', 'email_verified_at' => '2026-12-01 00:00:00', 'phone' => self::PHONE],
+                'email',
+            ],
+            'a phone' => [
+                ['email' => null, 'phone' => self::PHONE],
+                'phone',
+            ],
+        ];
+    }
+
+    public function test_a_wrong_code_confirms_nothing_and_keeps_the_session(): void
+    {
+        $user = $this->makeUser(['password' => null, 'email_verified_at' => now()]);
+        $headers = $this->bearer($user);
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+
+        $this->confirmIdentity($this->wrong($this->outbox->codes[self::EMAIL]), $headers)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('code');
+        $this->getJson('/auth/user', $headers)->assertOk();
+    }
+
+    /**
+     * A code proves nothing for an account that confirms another way, or on an
+     * address anybody holding the session could have typed in.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    #[DataProvider('accountsWithoutACodeChannel')]
+    public function test_an_account_with_another_proof_or_an_unproven_address_cannot_use_a_code(array $attributes): void
+    {
+        $user = $this->makeUser(['password' => null, 'email_verified_at' => now(), ...$attributes]);
+        $headers = $this->bearer($user);
+
+        $this->getJson('/auth/user', $headers)->assertJsonPath('data.identity_code_channel', null);
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+
+        $this->confirmIdentity($this->outbox->codes[self::EMAIL], $headers)
+            ->assertUnprocessable()
+            ->assertJsonMissingPath('data');
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>}>
+     */
+    public static function accountsWithoutACodeChannel(): array
+    {
+        return [
+            'a password' => [['password' => 'hashed-secret']],
+            'a guest' => [['is_guest' => true]],
+            'a confirmed second factor' => [[
+                'two_factor_secret' => 'secret',
+                'two_factor_confirmed_at' => '2026-12-01 00:00:00',
+            ]],
+            'an unverified email' => [['email_verified_at' => null]],
+        ];
+    }
+
+    public function test_guesses_are_limited_per_account(): void
+    {
+        $user = $this->makeUser(['password' => null, 'email_verified_at' => now()]);
+        $headers = $this->bearer($user);
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $wrong = $this->wrong($this->outbox->codes[self::EMAIL]);
+
+        for ($guess = 0; $guess < 5; $guess++) {
+            $this->confirmIdentity($wrong, $headers)->assertUnprocessable();
+        }
+
+        $this->confirmIdentity($wrong, $headers)->assertTooManyRequests();
+    }
+
     /**
      * @return list<string>
      */
@@ -934,6 +1045,24 @@ final class OtpSignInTest extends TestCase
         return $this->withServerVariables([
             'REMOTE_ADDR' => $address ?? '198.51.100.' . ++$this->address,
         ]);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function bearer(OtpSignInTestUser $user): array
+    {
+        return [
+            'Authorization' => 'Bearer ' . $user->createToken('test')->plainTextToken,
+        ];
+    }
+
+    /**
+     * @param  array<string, string>  $headers
+     */
+    private function confirmIdentity(string $code, array $headers): TestResponse
+    {
+        return $this->fromAddress()->postJson('/user/confirm-identity', ['code' => $code], $headers);
     }
 
     private function wrong(string $code): string
