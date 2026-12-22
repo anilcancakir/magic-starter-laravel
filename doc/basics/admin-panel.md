@@ -241,7 +241,7 @@ class ProjectResource extends MagicStarterResource
 - Header and row actions call `ContractAction::run($action, $call, $event, $subject, $context)`. Pass `null` as the subject on a create; the model the contract returns becomes the subject.
 - An edit or create page uses the `WritesThroughContracts` trait, which sends Filament's save to the resource's `updateRecordUsing()` and `createRecordUsing()`.
 - Link to pages with `Action::make()->url()`. A `CreateAction`, `EditAction` or `DeleteAction` needs `->using(...)`.
-- Register the resource with `->resource('projects', ProjectResource::class)` on the plugin, or let your own panel discover it.
+- Register the resource with `->resource('projects', ProjectResource::class)` on the plugin. `MagicStarterResource` turns Filament's discovery off, so a panel that finds its resources with `discoverResources()` skips this one until the class sets `protected static bool $isDiscovered = true;`.
 
 ---
 

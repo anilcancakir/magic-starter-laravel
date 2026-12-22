@@ -104,7 +104,7 @@ Extend `MagicStarterResource`, never Filament's `Resource` directly. It resolves
    - Header and row actions: `ContractAction::run(?Action $action, Closure $call, string $event, ?Model $subject, array $context = [])`.
    - Edit and create pages: `use WritesThroughContracts;` and implement `updateRecordUsing()` / `createRecordUsing()` on the resource.
 3. Navigate with `Action::make()->url()`. A bare `CreateAction`, `EditAction` or `DeleteAction` needs `->using(...)`.
-4. Register it with `->resource('key', Class::class)` on the plugin, or leave it to the app panel's own discovery.
+4. Register it with `->resource('key', Class::class)` on the plugin. The app panel's `discoverResources()` skips it unless the class sets `protected static bool $isDiscovered = true;`, because `MagicStarterResource` turns discovery off.
 
 ```php
 use AnilcanCakir\MagicStarter\Filament\Concerns\WritesThroughContracts;
