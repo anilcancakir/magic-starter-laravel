@@ -9,6 +9,7 @@ use AnilcanCakir\MagicStarter\Social\ProviderIdentity;
 use AnilcanCakir\MagicStarter\Social\SocialFlowStore;
 use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -115,6 +116,7 @@ class SocialCallbackController
                 challenge: $flow['challenge'],
                 intent: $flow['intent'],
                 userId: (string) $user->getAuthIdentifier(),
+                stamp: SignInStamp::of($user),
             );
         }
 

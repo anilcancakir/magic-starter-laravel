@@ -163,7 +163,7 @@ The token records the exchange's IP address and user agent, and a deletion the u
 }
 ```
 
-An unknown, spent or expired code, a code whose user was deleted since, and a `code` that is missing, not a string or longer than 255 characters all answer this one body: the exchange has no field validation errors. Switch on `code`, never on `message`.
+An unknown, spent or expired code, a code whose user was deleted since, a code minted before the account was [claimed by its mailbox owner](social-login.md#claiming-an-unverified-account) or its password was reset, and a `code` that is missing, not a string or longer than 255 characters all answer this one body: the exchange has no field validation errors. Switch on `code`, never on `message`.
 
 ---
 
@@ -172,7 +172,7 @@ An unknown, spent or expired code, a code whose user was deleted since, and a `c
 
 - **Single use.** The exchange claims a sentinel with the cache's atomic `add` before it reads the code, so two racing consumers cannot both win, and the code is spent even when a later step refuses.
 - **Short-lived.** 60 seconds by default (`handoff.code_ttl`).
-- **Hashed at rest.** The cache key is `magic-starter:handoff:` plus the sha256 of the code, and the record holds only the user id and `next`. A cache dump replays nothing.
+- **Hashed at rest.** The cache key is `magic-starter:handoff:` plus the sha256 of the code, and the record holds only the user id, a sha256 of the user's remember token and `next`. A cache dump replays nothing.
 - **Second factor respected.** The exchange finishes through the same decision a login uses, so a confirmed 2FA is challenged, never skipped.
 - **No oracle.** Every refusal is the one 422 above.
 - **Bound to its minter.** A code signs in only the user whose bearer minted it.

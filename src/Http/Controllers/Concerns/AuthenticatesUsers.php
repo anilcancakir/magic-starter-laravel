@@ -8,6 +8,7 @@ use AnilcanCakir\MagicStarter\Http\Resources\UserResource;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Social\StepUpConfirmations;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
@@ -121,6 +122,7 @@ trait AuthenticatesUsers
                     (int) config('magic-starter.two_factor.challenge_token_ttl', 5),
                 )->timestamp,
                 'remember' => $remember,
+                'stamp' => $user instanceof Authenticatable ? SignInStamp::of($user) : null,
             ]));
 
             return response()->json([

@@ -10,11 +10,12 @@ use Illuminate\Contracts\Auth\Authenticatable;
  * Somebody registered the account on an address they never proved, and the
  * person signing in now proved it, by an emailed code or through a provider.
  * Often both are one person who never opened the verification mail, and the
- * package cannot tell. It has removed the password, the remember token, the
- * phone while phone codes are on, approved device codes, the provider links the
- * mailbox owner never confirmed and every token. It keeps the rest of the row
- * and knows nothing about an application's own tables, so a consumer that must
- * not hand their rows to a stranger listens here and sets them aside.
+ * package cannot tell. It has removed the password, the remember token (and
+ * with it every sign-in still under way), the phone while phone codes are on,
+ * approved device codes, the provider links the mailbox owner never confirmed,
+ * every token and the push devices. It keeps the rest of the row and knows
+ * nothing about an application's own tables, so a consumer that must not hand
+ * their rows to a stranger listens here and sets them aside.
  *
  * DISPATCHED SYNCHRONOUSLY, from inside the claim's database transaction, and a
  * QUEUED LISTENER IS NOT SUPPORTED: it would run after the claimant is signed

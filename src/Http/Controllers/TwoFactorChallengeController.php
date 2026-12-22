@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Http\Requests\TwoFactorChallengeRequest;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use AnilcanCakir\MagicStarter\Support\TwoFactorAuthenticationProvider;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\JsonResponse;
@@ -44,14 +45,24 @@ class TwoFactorChallengeController extends AuthController
             ]);
         }
 
-        // 4. Verify code (recovery or TOTP).
+        // 4. Refuse a challenge the account has outlived, such as one issued before
+        //    its mailbox owner claimed it; one minted before the stamp existed passes.
+        $stamp = $payload['stamp'] ?? null;
+
+        if ($stamp !== null && ! SignInStamp::matches($user, $stamp)) {
+            throw ValidationException::withMessages([
+                'two_factor_token' => [__('magic-starter::auth.two_factor.expired_token')],
+            ]);
+        }
+
+        // 5. Verify code (recovery or TOTP).
         if ($request->has('recovery_code')) {
             $this->verifyRecoveryCode($request, $user);
         } else {
             $this->verifyTotpCode($request, $user);
         }
 
-        // 5. Issue the token with the lifetime the password sign-in asked for;
+        // 6. Issue the token with the lifetime the password sign-in asked for;
         //    a challenge minted before `remember` existed reads as not remembered.
         $token = $this->createAuthToken(
             $user,

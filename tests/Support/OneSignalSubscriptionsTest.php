@@ -518,6 +518,24 @@ final class OneSignalSubscriptionsTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
+    public function test_delete_push_subscriptions_makes_no_call_without_a_configured_app_id(): void
+    {
+        config(['magic-starter.onesignal.app_id' => null]);
+        $client = $this->createMock(DefaultApi::class);
+        $client->expects($this->never())->method($this->anything());
+
+        (new OneSignalSubscriptions($client))->deletePushSubscriptions('user_x');
+    }
+
+    public function test_delete_push_subscriptions_is_a_no_op_for_a_user_onesignal_never_saw(): void
+    {
+        $client = $this->createMock(DefaultApi::class);
+        $client->method('getUser')->willThrowException(new ApiException('Not found', 404));
+        $client->expects($this->never())->method('deleteSubscription');
+
+        (new OneSignalSubscriptions($client))->deletePushSubscriptions('user_x');
+    }
+
     public function test_delete_user_is_a_no_op_when_the_user_is_already_gone(): void
     {
         // Arrange

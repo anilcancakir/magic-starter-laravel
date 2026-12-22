@@ -12,6 +12,11 @@ All notable changes to this project will be documented in this file.
 
 - **The admin panel page no longer says that a panel discovers a resource built on `MagicStarterResource`.** The base class turns Filament's discovery off, so such a resource stayed out of the panel without an error. The page and the skill now say to register it on the plugin or, in a panel that calls `discoverResources()`, to set `$isDiscovered = true` on it. (`doc/basics/admin-panel.md`, `resources/boost/skills/magic-starter-development/references/admin-panel.md`)
 
+### Security
+
+- **A claim of an unverified account also ends the sign-ins that were still under way.** A sign-in handoff code, a social one-time code and a two-factor challenge issued before the mailbox owner claimed the account are now refused with the answer an expired one gets. A password reset ends them too; a sign-out or a password change does not. Codes issued before the upgrade are refused once, so a person in the middle of a handoff or social sign-in at that moment starts again. (`src/Support/SignInStamp.php`, `src/Handoff/HandoffStore.php`, `src/Actions/ExchangeHandoffCode.php`, `src/Social/SocialFlowStore.php`, `src/Http/Controllers/SocialCallbackController.php`, `src/Http/Controllers/SocialExchangeController.php`, `src/Http/Controllers/Concerns/AuthenticatesUsers.php`, `src/Http/Controllers/TwoFactorChallengeController.php`, `doc/basics/sign-in-handoff.md`, `doc/basics/social-login.md`, `doc/basics/two-factor-authentication.md`)
+- **A claim of an unverified account releases the devices that got its pushes.** The claim deletes the account's `push_devices` rows and, after the commit, its push subscriptions at OneSignal; SMS and email subscriptions stay, because they carry the opt-outs. A OneSignal failure is reported and does not fail the sign-in. (`src/Actions/Concerns/ClaimsUnverifiedAccounts.php`, `src/Support/OneSignalSubscriptions.php`, `doc/basics/notifications.md`)
+
 ## [1.2.0] - 2026-12-22
 
 ### Added

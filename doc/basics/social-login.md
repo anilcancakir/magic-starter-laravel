@@ -269,7 +269,7 @@ Signing in while an account deletion is scheduled cancels it, and `data.deletion
 
 | Status | Body | Cause |
 |--------|------|-------|
-| 422 | `code: flow_expired` | The code is unknown, expired, already used, or the verifier does not match. |
+| 422 | `code: flow_expired` | The code is unknown, expired, already used, issued before the account was [claimed](#claiming-an-unverified-account) or its password reset, or the verifier does not match. |
 | 401 | `message` | A connect or confirm without a valid bearer, or one for another user. |
 | 403 | `code: invalid_identity` | A confirm for an identity that is not linked to the caller, or whose link the provider revoked. |
 | 409 | `code` | A connect refused: `social_account_taken`. |
@@ -354,12 +354,13 @@ A password registration proves nothing about the address either, so someone can 
 
 When the user model implements `MustVerifyEmail`, the account's address is still unverified, and the provider vouches for exactly that address, the sign-in claims the account instead of refusing it. A provider-verified email proves control of the mailbox the same way a password reset does. In one transaction, under a lock on the user row, the claim:
 
-- removes the password and rotates the remember token;
+- removes the password and rotates the remember token, which also ends every sign-in still under way: a [sign-in handoff](sign-in-handoff.md) code, a one-time code of this flow or a two-factor challenge issued before the claim answers as an expired one;
 - revokes every token issued so far, deletes the account's approved device codes when `Features::deviceCode()` is on, and removes the phone when `Features::phoneOtp()` is on, since an OTP sign-in finds the account by it;
 - deletes the provisional links, so a provider account the pre-registrant linked cannot hold that provider's one slot;
+- deletes the account's `push_devices` rows, so the pre-registrant's devices stop getting its pushes;
 - links the identity as confirmed and marks the address verified. The package's `MustVerifyEmail` trait fires `Verified`; Laravel's own trait does not.
 
-Apple grants of the deleted links are revoked after the commit. The owner keeps the account's teams and data, and can set a password from the profile.
+Apple grants of the deleted links are revoked after the commit, and so are the push subscriptions OneSignal holds for the account; its SMS and email subscriptions stay, because they carry the opt-outs. The owner keeps the account's teams and data, and can set a password from the profile.
 
 > [!NOTE]
 > The sign-in is still refused with `social_email_taken` when the account's address is verified, when the user model does not implement `MustVerifyEmail`, when the provider does not vouch for the email (Microsoft), when the stored address is only a lookalike of the vouched one (MySQL's default collation holds `gmàil.com` equal to `gmail.com`), when the account holds a confirmed link (a provider already proved an owner, so the address was verified once and has since changed), and when `Features::twoFactorAuthentication()` is on and the account confirmed a second factor: a sign-in never skips it, and a password reset by the same mailbox owner would still meet the challenge. With the package's trait a guest counts as verified and is never claimed.
