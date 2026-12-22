@@ -70,7 +70,7 @@ Authenticates a user by email or phone and password. When two-factor authenticat
 
 **Middleware:** `throttle:magic-starter-auth-login`
 
-**Rate Limit:** 5 requests per minute, keyed by IP + email.
+**Rate Limit:** 5 requests per minute, keyed by IP + email, or by IP alone where only the phone signs in.
 
 ### Request Body
 
@@ -163,7 +163,9 @@ The client must then call the [Two-Factor Challenge](#two-factor-challenge) endp
 
 ### Error Response (401)
 
-One answer for an unknown email or phone, a wrong password and an account without a password. Each of them costs one hash check.
+One answer for an unknown email or phone, a wrong password and an account without a password. Each of them costs one hash check, with a default cache store that keeps its values between requests.
+
+A stored hash of an older cost is checked at that cost, so its refusal takes a different time until the account signs in again: a sign-in with the right password renews the hash, unless `hashing.rehash_on_login` is `false`. A stored value the configured hasher cannot read is refused with the same answer and reported to your exception handler; the account needs a password reset.
 
 ```json
 {

@@ -5,6 +5,7 @@ namespace AnilcanCakir\MagicStarter\Support;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 /**
  * Checks a secret against a stored hash, for the same work when there is none.
@@ -22,7 +23,13 @@ class HashCheck
     public function passes(#[\SensitiveParameter] string $value, #[\SensitiveParameter] string $hash): bool
     {
         if ($hash !== '') {
-            return Hash::check($value, $hash);
+            try {
+                return Hash::check($value, $hash);
+            } catch (RuntimeException $unreadable) {
+                // The hasher refuses a hash of another algorithm before it does any work. Only an account with a
+                // stored value gets here, so an error or a quick answer would tell that it exists.
+                report($unreadable);
+            }
         }
 
         Hash::check($value, $this->standInHash());

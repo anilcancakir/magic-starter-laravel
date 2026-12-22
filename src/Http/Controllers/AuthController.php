@@ -22,6 +22,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -105,7 +106,7 @@ class AuthController
 
         // 1. Resolve user by the provided identifier (email or phone). Only a validated one counts: an email sent
         //    where the phone alone signs in has no rule, and its null would match any account without an email.
-        $field = $request->validated('email') !== null ? 'email' : 'phone';
+        $field = filled($request->validated('email')) ? 'email' : 'phone';
         $identifier = $request->validated($field);
 
         $user = $identifier === null
@@ -124,7 +125,12 @@ class AuthController
             ], 401);
         }
 
-        // 3. Challenge a confirmed second factor, else issue a full auth token.
+        // 3. A hash of an older cost is checked faster than the stand-in, so it is renewed while the password is here.
+        if (config('hashing.rehash_on_login', true) && Hash::needsRehash($user->password)) {
+            $user->forceFill(['password' => Hash::make($request->validated('password'))])->save();
+        }
+
+        // 4. Challenge a confirmed second factor, else issue a full auth token.
         return $this->signInResponse(
             $user,
             $request,

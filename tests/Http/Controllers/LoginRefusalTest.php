@@ -8,10 +8,14 @@ use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
+use RuntimeException;
 
 /**
  * `POST auth/login` through the package's own route: every refused sign-in is
@@ -96,6 +100,76 @@ final class LoginRefusalTest extends TestCase
         }
     }
 
+    /**
+     * An imported account can carry a hash the configured hasher refuses to read.
+     */
+    #[TestWith(['!'])]
+    #[TestWith(['$argon2id$v=19$m=65536,t=4,p=1$c29tZXNhbHRzb21lc2FsdA$RdescudvJCsgt3ub+b7dWRWJTmaaJObGcgLnIYhH+mQ'])]
+    public function test_a_stored_value_of_another_algorithm_is_refused_like_any_other_and_reported(string $stored): void
+    {
+        config(['hashing.bcrypt.verify' => true]);
+        Exceptions::fake();
+        $this->makeUser('email', 'imported@example.com', $stored);
+        $this->login('email', 'nobody@example.com', 'warm-up')->assertUnauthorized();
+        $this->hasher->forget();
+
+        $this->login('email', 'imported@example.com', 'Wrong-Password-123')
+            ->assertUnauthorized()
+            ->assertExactJson(['message' => __('magic-starter::auth.invalid_credentials')]);
+
+        Exceptions::assertReported(RuntimeException::class);
+        $this->assertSame(
+            ['$2y$', 0],
+            [substr($this->hasher->checkedAgainst, 0, 4), $this->hasher->makes],
+            'A readable hash was checked in its place.',
+        );
+    }
+
+    public function test_a_hash_of_an_older_cost_is_renewed_by_a_sign_in(): void
+    {
+        config(['hashing.bcrypt.rounds' => 5]);
+        $this->hasher->forgetDrivers();
+        $this->makeUser('email', 'ada@example.com', password_hash(self::PASSWORD, PASSWORD_BCRYPT, ['cost' => 4]));
+
+        $this->login('email', 'ada@example.com', 'Wrong-Password-123')->assertUnauthorized();
+        $this->assertStringStartsWith('$2y$04$', $this->storedPassword('ada@example.com'));
+
+        $this->login('email', 'ada@example.com', self::PASSWORD)->assertOk();
+        $this->assertStringStartsWith('$2y$05$', $this->storedPassword('ada@example.com'));
+        $this->login('email', 'ada@example.com', self::PASSWORD)->assertOk();
+    }
+
+    public function test_a_host_can_keep_the_older_hash(): void
+    {
+        config(['hashing.bcrypt.rounds' => 5, 'hashing.rehash_on_login' => false]);
+        $this->hasher->forgetDrivers();
+        $this->makeUser('email', 'ada@example.com', password_hash(self::PASSWORD, PASSWORD_BCRYPT, ['cost' => 4]));
+
+        $this->login('email', 'ada@example.com', self::PASSWORD)->assertOk();
+
+        $this->assertStringStartsWith('$2y$04$', $this->storedPassword('ada@example.com'));
+    }
+
+    public function test_an_empty_email_beside_the_phone_leaves_the_phone_to_sign_in(): void
+    {
+        $this->makeUser('phone', '+905551110003', Hash::make(self::PASSWORD));
+
+        $this->withoutMiddleware(ConvertEmptyStringsToNull::class)->postJson('/auth/login', [
+            'email' => '',
+            'phone' => '+905551110003',
+            'password' => self::PASSWORD,
+        ])->assertOk();
+    }
+
+    public function test_the_email_is_counted_where_neither_identity_is_configured(): void
+    {
+        config(['magic-starter.auth.email' => false, 'magic-starter.auth.phone' => false]);
+
+        foreach (range(1, 6) as $attempt) {
+            $this->login('email', "any{$attempt}@example.com", 'Wrong-Password-123')->assertUnauthorized();
+        }
+    }
+
     #[DataProvider('identifiers')]
     public function test_the_right_password_signs_in_for_one_hash_check(
         string $field,
@@ -163,6 +237,11 @@ final class LoginRefusalTest extends TestCase
             $field => $identifier,
             'password' => $password,
         ]);
+    }
+
+    private function storedPassword(string $email): string
+    {
+        return (string) LoginRefusalTestUser::query()->where('email', $email)->value('password');
     }
 
     /**

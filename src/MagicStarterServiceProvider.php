@@ -1294,7 +1294,8 @@ class MagicStarterServiceProvider extends ServiceProvider
         // Authentication endpoints
         RateLimiter::for('magic-starter-auth-login', function ($request) {
             // An email that is not read here must not open attempts of its own for the same phone.
-            $email = Features::emailIdentity() ? $this->emailKey($request) : '';
+            $phoneAlone = Features::phoneIdentity() && ! Features::emailIdentity();
+            $email = $phoneAlone ? '' : $this->emailKey($request);
 
             return Limit::perMinute(5)->by($this->addressKey($request) . '|' . $email);
         });
