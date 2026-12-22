@@ -179,7 +179,7 @@ class ResolveOtpUser implements ResolvesOtpUsers
             }
 
             // 3. Hand the account over, with its address verified.
-            $severed = $this->dropPreRegistrantAccess($user, $this->unconfirmedLinks);
+            $severed = $this->dropPreRegistrantAccess($user, $this->unconfirmedLinks, 'otp');
             $user->markEmailAsVerified();
 
             return $user;

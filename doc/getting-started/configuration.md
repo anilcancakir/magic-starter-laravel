@@ -183,7 +183,7 @@ Every key available in `config/magic-starter.php`:
 | `otp.max_sends_per_ip` | `30` | Codes one IP sends to all recipients together per `otp.send_window_minutes`. Raise it when many of your users share an IP |
 | `otp.send_window_minutes` | `15` | Minutes the send limit counts over |
 | `otp.resend_seconds` | `30` | Seconds one recipient waits between two codes |
-| `otp.max_guesses` | `5` | Guesses one IP has for a recipient in 5 minutes, the life of a code. Twice as many wrong ones from all IPs together kill the code |
+| `otp.max_guesses` | `5` | Guesses one IP has at one code; a newly sent code starts from zero. Twice as many wrong ones from all IPs together kill the code |
 | `two_factor.company_name` | `env('APP_NAME', 'Laravel')` | Company name displayed in authenticator apps (Google Authenticator, Authy, etc.) |
 | `two_factor.recovery_codes_count` | `8` | Number of recovery codes generated when a user enables 2FA |
 | `two_factor.geoip_db_path` | `null` | Absolute path to MaxMind GeoIP2 `.mmdb` database file; read only for the location shown in the sessions list, and `null` disables it |
