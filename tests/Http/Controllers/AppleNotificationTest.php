@@ -8,6 +8,7 @@ use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
 use AnilcanCakir\MagicStarter\Models\SocialAccount;
 use AnilcanCakir\MagicStarter\Support\BillingReleaseFailed;
+use AnilcanCakir\MagicStarter\Tests\Support\ReportsPush;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
 use Firebase\JWT\JWT;
@@ -39,6 +40,8 @@ use Symfony\Component\HttpFoundation\Response as HttpResponse;
  */
 class AppleNotificationTest extends TestCase
 {
+    use ReportsPush;
+
     private const APPLE_KEYS = 'https://appleid.apple.com/auth/keys';
 
     private const ENDPOINT = '/magic-starter/social/apple/notifications';
@@ -223,6 +226,7 @@ class AppleNotificationTest extends TestCase
     {
         $this->fakeAppleKeys();
         [$user, $account] = $this->appleUser();
+        $this->reportsPush($user);
 
         $this->notify($this->payload('consent-revoked'))->assertOk();
 
@@ -230,6 +234,7 @@ class AppleNotificationTest extends TestCase
         $this->assertNotNull($account?->revoked_at);
         $this->assertNull($account->refresh_token);
         $this->assertSame(0, $user->tokens()->count());
+        $this->assertSame(0, DB::table('push_devices')->count());
         // A revoked consent is not a deleted account: the user stays and nothing is scheduled.
         $this->assertNull($user->fresh()?->getAttribute('deletion_scheduled_at'));
     }

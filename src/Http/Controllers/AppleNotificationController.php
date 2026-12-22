@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Contracts\RevokesApiTokens;
 use AnilcanCakir\MagicStarter\Contracts\SchedulesUserDeletion;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
 use AnilcanCakir\MagicStarter\MagicStarter;
@@ -164,14 +165,14 @@ class AppleNotificationController
     }
 
     /**
-     * Revoke every Sanctum token of the link's user.
+     * Sign the link's user out of every device.
      */
     protected function signOut(Model $account): void
     {
         $user = $account->getAttribute('user');
 
         if ($user instanceof Authenticatable) {
-            $user->tokens()->delete();
+            app(RevokesApiTokens::class)->revoke($user);
         }
     }
 

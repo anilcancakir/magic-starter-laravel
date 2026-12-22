@@ -13,10 +13,10 @@ interface RevokesApiTokens
     /**
      * Revoke one of the user's tokens, or all of them.
      *
-     * Refuses nothing: a token id the user does not own revokes nothing. Runs
-     * under the user's row lock during a password reset, so an implementation
-     * must not wait on a network call. Revoking every token also has to drop
-     * the account's `push_devices` rows.
+     * Refuses nothing: a token id the user does not own revokes nothing. A
+     * password reset and an Apple notification run it under the user's row
+     * lock, so an implementation must not wait on a network call. Revoking
+     * every token also has to drop the account's `push_devices` rows.
      *
      * @param  Authenticatable  $user  A user with Sanctum's `HasApiTokens`.
      * @param  string|null  $tokenId  The token to revoke; null revokes every token.

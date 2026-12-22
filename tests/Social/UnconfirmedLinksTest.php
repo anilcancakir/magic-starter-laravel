@@ -16,6 +16,7 @@ use AnilcanCakir\MagicStarter\Social\AppleProviderFactory;
 use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
 use AnilcanCakir\MagicStarter\Social\UnconfirmedLinks;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
+use AnilcanCakir\MagicStarter\Tests\Support\ReportsPush;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
 use AnilcanCakir\MagicStarter\Traits\TwoFactorAuthenticatable;
@@ -56,6 +57,8 @@ use RuntimeException;
  */
 class UnconfirmedLinksTest extends TestCase
 {
+    use ReportsPush;
+
     /**
      * @param  \Illuminate\Foundation\Application  $app
      * @return array<int, class-string>
@@ -147,12 +150,14 @@ class UnconfirmedLinksTest extends TestCase
     {
         $user = $this->signUpUnverified();
         $user->createToken('attacker-phone');
+        $this->reportsPush($user);
 
         $this->getJson($this->verificationUrl($user))->assertOk();
 
         $this->assertNotNull($user->fresh()?->email_verified_at);
         $this->assertSame(0, SocialAccount::query()->count());
         $this->assertSame(0, DB::table('personal_access_tokens')->count());
+        $this->assertSame(0, DB::table('push_devices')->count());
         $this->assertSame('social_email_taken', $this->refusalOf(fn () => $this->resolve($this->microsoft()))->code());
     }
 
