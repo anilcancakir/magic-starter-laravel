@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 
 final class TwoFactorChallengeControllerTest extends TestCase
 {
@@ -202,6 +203,88 @@ final class TwoFactorChallengeControllerTest extends TestCase
         ])
             ->assertStatus(422)
             ->assertJsonValidationErrors(['code']);
+    }
+
+    /**
+     * The limit follows the account in the challenge, however the token is spelled or often a new one is asked for.
+     */
+    public function test_the_guesses_are_counted_per_account_and_not_per_token(): void
+    {
+        Route::post('/limited/two-factor-challenge', [TwoFactorChallengeController::class, 'store'])
+            ->middleware('throttle:magic-starter-2fa-challenge');
+        $user = $this->userWithTwoFactor('first@example.com');
+        $other = $this->userWithTwoFactor('second@example.com');
+        $token = $this->challengeFor($user);
+        $guess = fn (string $token, string $address): TestResponse => $this
+            ->withServerVariables(['REMOTE_ADDR' => $address])
+            ->postJson('/limited/two-factor-challenge', [
+                'two_factor_token' => $token,
+                'code' => '000000',
+            ]);
+
+        foreach (['', '!', '!!'] as $suffix) {
+            $guess($token . $suffix, '203.0.113.7')->assertUnprocessable();
+        }
+        $guess($this->challengeFor($user), '203.0.113.7')->assertUnprocessable();
+        $guess($this->challengeFor($user), '203.0.113.8')->assertUnprocessable();
+
+        $guess($token . '!!!', '203.0.113.7')->assertTooManyRequests();
+        $guess($this->challengeFor($user), '203.0.113.9')->assertTooManyRequests();
+        $guess($this->challengeFor($other), '203.0.113.7')->assertUnprocessable();
+    }
+
+    public function test_an_account_has_twenty_guesses_an_hour(): void
+    {
+        Route::post('/limited/two-factor-challenge', [TwoFactorChallengeController::class, 'store'])
+            ->middleware('throttle:magic-starter-2fa-challenge');
+        $user = $this->userWithTwoFactor('first@example.com');
+        $guess = fn (): TestResponse => $this->postJson('/limited/two-factor-challenge', [
+            'two_factor_token' => $this->challengeFor($user),
+            'code' => '000000',
+        ]);
+
+        foreach (range(1, 20) as $attempt) {
+            $guess()->assertUnprocessable();
+
+            if ($attempt % 5 === 0) {
+                $this->travel(61)->seconds();
+            }
+        }
+
+        $guess()->assertTooManyRequests();
+    }
+
+    public function test_one_address_has_thirty_guesses_a_minute_over_every_token(): void
+    {
+        Route::post('/limited/two-factor-challenge', [TwoFactorChallengeController::class, 'store'])
+            ->middleware('throttle:magic-starter-2fa-challenge');
+
+        foreach (range(1, 30) as $attempt) {
+            $this->postJson('/limited/two-factor-challenge', ['two_factor_token' => "made-up-{$attempt}", 'code' => '000000'])
+                ->assertUnprocessable();
+        }
+
+        $this->postJson('/limited/two-factor-challenge', ['two_factor_token' => 'made-up', 'code' => '000000'])
+            ->assertTooManyRequests();
+    }
+
+    private function userWithTwoFactor(string $email): TwoFactorChallengeControllerTestUser
+    {
+        return TwoFactorChallengeControllerTestUser::query()->create([
+            'name' => 'Test User',
+            'email' => $email,
+            'password' => Hash::make('password'),
+            'two_factor_secret' => encrypt(app(TwoFactorAuthenticationProvider::class)->engine->generateSecretKey()),
+            'two_factor_confirmed_at' => now(),
+        ]);
+    }
+
+    private function challengeFor(TwoFactorChallengeControllerTestUser $user): string
+    {
+        return encrypt(json_encode([
+            'user_id' => $user->getKey(),
+            'expires_at' => now()->addMinutes(5)->timestamp,
+        ]));
     }
 
     public function test_challenge_rejects_expired_token(): void

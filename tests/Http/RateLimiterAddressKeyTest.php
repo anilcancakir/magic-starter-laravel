@@ -21,6 +21,14 @@ use PHPUnit\Framework\Attributes\DataProvider;
  */
 final class RateLimiterAddressKeyTest extends TestCase
 {
+    protected function defineEnvironment($app): void
+    {
+        parent::defineEnvironment($app);
+
+        // The two-factor limiter decrypts the challenge it counts.
+        $app['config']->set('app.key', 'base64:' . base64_encode(str_repeat('k', 32)));
+    }
+
     /**
      * @return array<string, array{string, string, string}>
      */
@@ -127,6 +135,28 @@ final class RateLimiterAddressKeyTest extends TestCase
                 "{$name} must not hand a fresh bucket to each spelling of one address.",
             );
         }
+    }
+
+    /**
+     * A database that compares without accents finds one account under each of these.
+     */
+    public function test_an_accent_opens_no_bucket_of_its_own(): void
+    {
+        foreach (['magic-starter-auth-login' => '/auth/login', 'magic-starter-auth-password-reset' => '/auth/forgot-password'] as $name => $path) {
+            $this->assertSame(
+                $this->keysFor($name, 'POST', $path, '203.0.113.7'),
+                $this->keysFor($name, 'POST', $path, '203.0.113.7', input: ['email' => 'á@example.test']),
+                $name,
+            );
+        }
+    }
+
+    public function test_a_guest_device_id_has_a_limit_of_the_address_beside_it(): void
+    {
+        $first = $this->keysFor('magic-starter-guest-auth', 'POST', '/auth/guest', '203.0.113.7', input: ['device_id' => 'one']);
+        $second = $this->keysFor('magic-starter-guest-auth', 'POST', '/auth/guest', '203.0.113.7', input: ['device_id' => 'two']);
+
+        $this->assertSame(['guest-ip|203.0.113.7'], array_values(array_intersect($first, $second)));
     }
 
     /**

@@ -35,6 +35,7 @@ use Illuminate\Cache\RateLimiting\Limit;
 // other is a single entry on the schedule.
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Notifications\Events\NotificationSending;
@@ -1232,10 +1233,29 @@ class MagicStarterServiceProvider extends ServiceProvider
     /**
      * The `email` field as part of a limiter key, folded the way the endpoints
      * fold it, so each spelling of one address does not get attempts of its own.
+     *
+     * Accents go too: MySQL's default collation finds one account with and without them.
      */
     private function emailKey(Request $request): string
     {
-        return mb_strtolower(trim($this->inputKey($request, 'email')));
+        return Str::transliterate(mb_strtolower(trim($this->inputKey($request, 'email'))));
+    }
+
+    /**
+     * The id of the account a two-factor challenge names, or null for a token this app did not make.
+     *
+     * The token itself is no key: a sign-in makes a new one each time, and
+     * decrypting it reads several spellings of one.
+     */
+    private function challengedAccount(Request $request): ?string
+    {
+        try {
+            $challenge = json_decode((string) decrypt($this->inputKey($request, 'two_factor_token')), true);
+        } catch (DecryptException) {
+            return null;
+        }
+
+        return isset($challenge['user_id']) ? (string) $challenge['user_id'] : null;
     }
 
     /**
@@ -1362,13 +1382,29 @@ class MagicStarterServiceProvider extends ServiceProvider
         });
 
         // 2FA challenge
+        // The guesses are counted per account, whatever address or challenge
+        // they come with. Only somebody who passed the first factor can spend
+        // them, and the hour keeps a slow search of the six digits hopeless.
         RateLimiter::for('magic-starter-2fa-challenge', function ($request) {
-            return Limit::perMinute(5)->by($this->addressKey($request) . '|' . $this->inputKey($request, 'two_factor_token'));
+            $perAddress = Limit::perMinute(30)->by('2fa-ip|' . $this->addressKey($request));
+            $account = $this->challengedAccount($request);
+
+            return $account === null ? [$perAddress] : [
+                $perAddress,
+                Limit::perMinute(5)->by('2fa-account|' . $account),
+                Limit::perHour(20)->by('2fa-account-hour|' . $account),
+            ];
         });
 
-        // Guest auth
+        // Guest auth. The device id is whatever the client sends, so the address
+        // has a limit of its own, wide enough for many people behind one.
         RateLimiter::for('magic-starter-guest-auth', function ($request) {
-            return Limit::perMinute(10)->by($this->addressKey($request) . '|' . $this->inputKey($request, 'device_id'));
+            $address = $this->addressKey($request);
+
+            return [
+                Limit::perMinute(60)->by('guest-ip|' . $address),
+                Limit::perMinute(10)->by($address . '|' . $this->inputKey($request, 'device_id')),
+            ];
         });
 
         // OTP endpoints - combined limiter for both send and verify. The limits

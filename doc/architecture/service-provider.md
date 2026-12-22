@@ -150,8 +150,10 @@ The route prefix is read from `config('magic-starter.route_prefix')` (default: `
 | `magic-starter-auth-register` | 3 / minute | `ip` |
 | `magic-starter-auth-social` | 10 / minute | `ip\|provider` |
 | `magic-starter-auth-password-reset` | 3 / minute | `ip\|email` |
-| `magic-starter-2fa-challenge` | 5 / minute | `ip\|two_factor_token` |
+| `magic-starter-2fa-challenge` | 5 / minute and 20 / hour | the account in the challenge |
+| `magic-starter-2fa-challenge` | 30 / minute | `ip` |
 | `magic-starter-guest-auth` | 10 / minute | `ip\|device_id` |
+| `magic-starter-guest-auth` | 60 / minute | `ip` |
 | `magic-starter-otp` (send) | `otp.max_sends_per_ip` / `otp.send_window_minutes` | `ip` |
 | `magic-starter-otp` (send) | half of `otp.max_sends`, rounded up / `otp.send_window_minutes` | `ip\|send\|recipient` |
 | `magic-starter-otp` (send) | 1 / `otp.resend_seconds` and `otp.max_sends` / `otp.send_window_minutes` | `recipient` |
@@ -168,7 +170,9 @@ The route prefix is read from `config('magic-starter.route_prefix')` (default: `
 | `magic-starter-releases` | 60 / minute | `ip` |
 | `magic-starter-push-test` | 5 / minute | `user.id` or `ip` |
 
-The request field in a key counts as empty unless it is a string: a limiter runs before validation. `email` is lowercased and trimmed first, so every spelling of one address shares a bucket.
+The request field in a key counts as empty unless it is a string: a limiter runs before validation. `email` is trimmed, lowercased and stripped of accents first, so every spelling of one address shares a bucket.
+
+The two-factor challenge counts every request for an account, right codes included, whichever address or challenge token it comes with. A person who has used the 20 of an hour waits for it to end; their other devices stay signed in.
 
 The support routes carry their own limiters, described with the [support desk](../basics/support.md).
 

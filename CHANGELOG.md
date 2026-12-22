@@ -16,6 +16,11 @@ All notable changes to this project will be documented in this file.
 - **A one-time code sent while the previous one is being verified is kept.** The default verifier deleted whatever code the recipient had when it accepted one, so a resend at that moment could lose the new code. It now deletes only the code it accepted. (`src/Actions/CacheOtpVerifier.php`)
 - **A phone number with a trailing newline is refused.** `E164Phone` accepted one, which mattered only in an app that turned Laravel's `TrimStrings` middleware off. It answers 422 now. (`src/Rules/E164Phone.php`)
 
+### Security
+
+- **The limit of the two-factor challenge counts per account.** `POST auth/two-factor-challenge` allows an account 5 attempts a minute and 20 an hour, right codes included, whichever address or challenge token they come with, and one IP 30 a minute; it counted per IP and challenge token before. Somebody who used the 20 waits up to an hour and gets a `429` with `Retry-After`; signed-in devices are not affected. (`src/MagicStarterServiceProvider.php`)
+- **The limits on sign-in, password reset and guest sessions do not depend on how the client spells a value.** An email with accents shares the attempts of the one without, because a database that compares without accents finds the same account for both. `POST auth/guest` and `POST auth/guest/claim` also have a limit of 60 a minute per IP beside the one per device ID. (`src/MagicStarterServiceProvider.php`)
+
 ## [1.2.0] - 2026-12-22
 
 ### Added
