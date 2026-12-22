@@ -103,18 +103,14 @@ class AuthController
     {
         $userModel = MagicStarter::userModel();
 
-        // 1. Resolve user by the provided identifier (email or phone).
-        $user = null;
+        // 1. Resolve user by the provided identifier (email or phone). Only a validated one counts: an email sent
+        //    where the phone alone signs in has no rule, and its null would match any account without an email.
+        $field = $request->validated('email') !== null ? 'email' : 'phone';
+        $identifier = $request->validated($field);
 
-        if ($request->filled('email')) {
-            $user = $userModel::query()
-                ->where('email', $request->validated('email'))
-                ->first();
-        } elseif ($request->filled('phone')) {
-            $user = $userModel::query()
-                ->where('phone', $request->validated('phone'))
-                ->first();
-        }
+        $user = $identifier === null
+            ? null
+            : $userModel::query()->where($field, $identifier)->first();
 
         // 2. Verify the password before looking at the user, so every refusal costs one hash check.
         $passes = app(HashCheck::class)->passes(

@@ -112,6 +112,39 @@ final class LoginRefusalTest extends TestCase
         $this->assertSame([1, 0], [$this->hasher->checks, $this->hasher->makes]);
     }
 
+    public function test_an_email_beside_the_phone_is_not_read_where_the_phone_alone_signs_in(): void
+    {
+        config(['magic-starter.auth.email' => false]);
+        $this->makeUser('phone', '+905551110002', Hash::make('Other-Password-123'));
+        $this->makeUser('phone', '+905551110003', Hash::make(self::PASSWORD));
+
+        $this->postJson('/auth/login', [
+            'email' => 'any@example.com',
+            'phone' => '+905551110003',
+            'password' => 'Other-Password-123',
+        ])->assertUnauthorized();
+        $this->postJson('/auth/login', [
+            'email' => 'any@example.com',
+            'phone' => '+905551110003',
+            'password' => self::PASSWORD,
+        ])->assertOk()->assertJsonPath('data.user.phone', '+905551110003');
+    }
+
+    public function test_an_email_beside_the_phone_opens_no_attempts_of_its_own(): void
+    {
+        config(['magic-starter.auth.email' => false]);
+
+        foreach (range(1, 6) as $attempt) {
+            $response = $this->postJson('/auth/login', [
+                'email' => "any{$attempt}@example.com",
+                'phone' => '+905551110002',
+                'password' => 'Wrong-Password-123',
+            ]);
+        }
+
+        $response->assertTooManyRequests();
+    }
+
     /**
      * @return array<string, array{0: string, 1: string, 2: string, 3: string, 4: string}>
      */

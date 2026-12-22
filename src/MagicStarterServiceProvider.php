@@ -1262,7 +1262,10 @@ class MagicStarterServiceProvider extends ServiceProvider
     {
         // Authentication endpoints
         RateLimiter::for('magic-starter-auth-login', function ($request) {
-            return Limit::perMinute(5)->by($this->addressKey($request) . '|' . $this->emailKey($request));
+            // An email that is not read here must not open attempts of its own for the same phone.
+            $email = Features::emailIdentity() ? $this->emailKey($request) : '';
+
+            return Limit::perMinute(5)->by($this->addressKey($request) . '|' . $email);
         });
 
         RateLimiter::for('magic-starter-auth-register', function ($request) {
