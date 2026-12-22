@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Http\Controllers\AuthController;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\CountingHasher;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
@@ -9,6 +10,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
@@ -43,6 +45,7 @@ final class LoginRefusalTest extends TestCase
     {
         parent::setUp();
 
+        ini_set('zend.exception_ignore_args', '0');
         MagicStarter::useUserModel(LoginRefusalTestUser::class);
 
         $this->hasher = CountingHasher::install($this->app);
@@ -118,11 +121,29 @@ final class LoginRefusalTest extends TestCase
             ->assertExactJson(['message' => __('magic-starter::auth.invalid_credentials')]);
 
         Exceptions::assertReported(RuntimeException::class);
+        $this->assertNoSecretInReports([
+            'Wrong-Password-123',
+            $stored,
+        ]);
         $this->assertSame(
             ['$2y$', 0],
             [substr($this->hasher->checkedAgainst, 0, 4), $this->hasher->makes],
             'A readable hash was checked in its place.',
         );
+    }
+
+    public function test_a_password_the_hasher_refuses_to_renew_still_signs_in(): void
+    {
+        config(['hashing.bcrypt.rounds' => 5, 'hashing.bcrypt.limit' => 10]);
+        $this->hasher->forgetDrivers();
+        Exceptions::fake();
+        $this->makeUser('email', 'ada@example.com', password_hash(self::PASSWORD, PASSWORD_BCRYPT, ['cost' => 4]));
+
+        $this->login('email', 'ada@example.com', self::PASSWORD)->assertOk();
+
+        $this->assertStringStartsWith('$2y$04$', $this->storedPassword('ada@example.com'));
+        Exceptions::assertReported(RuntimeException::class);
+        $this->assertNoSecretInReports([self::PASSWORD]);
     }
 
     public function test_a_hash_of_an_older_cost_is_renewed_by_a_sign_in(): void
@@ -237,6 +258,33 @@ final class LoginRefusalTest extends TestCase
             $field => $identifier,
             'password' => $password,
         ]);
+    }
+
+    /**
+     * An error tracker sends the arguments of every frame, and those of the exceptions behind it.
+     *
+     * @param  list<string>  $secrets
+     */
+    private function assertNoSecretInReports(array $secrets): void
+    {
+        $this->assertSame('0', ini_get('zend.exception_ignore_args'), 'The frames carry their arguments.');
+
+        Exceptions::assertReported(function (RuntimeException $exception) use ($secrets): bool {
+            for ($current = $exception; $current !== null; $current = $current->getPrevious()) {
+                // The frames up to the controller; those behind it are the ones of this test.
+                foreach ($current->getTrace() as $frame) {
+                    foreach ($frame['args'] ?? [] as $argument) {
+                        $this->assertSame([], array_intersect($secrets, array_filter(Arr::flatten([$argument]), 'is_string')));
+                    }
+
+                    if (($frame['class'] ?? '') === AuthController::class && $frame['function'] === 'login') {
+                        break;
+                    }
+                }
+            }
+
+            return true;
+        });
     }
 
     private function storedPassword(string $email): string

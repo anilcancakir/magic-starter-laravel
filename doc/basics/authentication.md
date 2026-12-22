@@ -29,7 +29,7 @@ Every path sits under `{prefix}`, the `route_prefix` config value (`api/v1` by d
 
 | Endpoint | Auth | Needs | Rate limit |
 |:---------|:-----|:------|:-----------|
-| `POST {prefix}/auth/login` | none | | 5 a minute per IP and email, 60 a minute per IP |
+| `POST {prefix}/auth/login` | none | | 5 a minute per IP and email (per IP where only the phone signs in), 60 a minute per IP |
 | `POST {prefix}/auth/register` | none | | 3 a minute per IP |
 | `POST {prefix}/auth/logout` | `auth:sanctum` | | none |
 | `GET {prefix}/auth/user` | `auth:sanctum` | | none |
@@ -169,6 +169,11 @@ The client must then call the [Two-Factor Challenge](#two-factor-challenge) endp
   "message": "Invalid credentials"
 }
 ```
+
+An unknown email or phone, a wrong password and an account without a password get this one answer, for one hash check each, so it does not tell whether the account exists.
+
+> [!NOTE]
+> The equal cost needs `hashing.*.verify` on (Laravel's default) and a default cache store that keeps its values between requests. A right password renews a hash of an older cost unless `hashing.rehash_on_login` is `false`; until then a wrong password for that account takes the time of its own cost.
 
 ---
 
@@ -419,7 +424,7 @@ One answer for a wrong, expired, used or replaced token and for an address witho
 ```
 
 > [!NOTE]
-> The equal cost holds for the `database` and `cache` drivers of `auth.passwords`, and needs a default cache store that keeps its values between requests. A token repository of your own has to do one hash check for a missing or expired token itself.
+> The equal cost holds for the `database` and `cache` drivers of `auth.passwords`, and needs a default cache store that keeps its values between requests. A token repository of your own has to do one hash check for a missing or expired token itself, and must not spend the token in `exists()`: the reset below makes this check first.
 
 ### Reset Password
 

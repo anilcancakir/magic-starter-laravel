@@ -11,12 +11,14 @@ use Illuminate\Contracts\Auth\CanResetPassword;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Sleep;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 
 /**
  * `POST auth/reset-password/check` and `POST auth/reset-password` through the
@@ -210,6 +212,24 @@ final class CheckResetTokenTest extends TestCase
 
         $this->assertSame($known->getContent(), $unknown->getContent());
         $this->assertSame(0, $this->hasher->checks);
+    }
+
+    /**
+     * A link that was live while the host changed its hashing driver.
+     */
+    #[DataProvider('routesAndDrivers')]
+    public function test_a_stored_token_of_another_algorithm_is_refused_like_any_other(string $route, string $driver): void
+    {
+        config(['auth.passwords.users.driver' => $driver, 'hashing.bcrypt.verify' => true, 'hashing.driver' => 'argon2id']);
+        $token = Password::createToken($this->makeUser(self::EMAIL));
+        config(['hashing.driver' => 'bcrypt']);
+        Exceptions::fake();
+
+        $this->send($route, $token, self::EMAIL)
+            ->assertUnprocessable()
+            ->assertExactJson(['data' => null, 'message' => __(Password::INVALID_TOKEN)]);
+
+        Exceptions::assertReported(RuntimeException::class);
     }
 
     public function test_a_token_repository_of_the_host_decides_for_itself(): void

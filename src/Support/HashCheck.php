@@ -9,6 +9,9 @@ use RuntimeException;
 
 /**
  * Checks a secret against a stored hash, for the same work when there is none.
+ *
+ * With `hashing.*.verify` off the hasher itself refuses a value that is no hash
+ * without any work, and such an account is told apart by the time it takes.
  */
 class HashCheck
 {
@@ -25,10 +28,11 @@ class HashCheck
         if ($hash !== '') {
             try {
                 return Hash::check($value, $hash);
-            } catch (RuntimeException $unreadable) {
+            } catch (RuntimeException) {
                 // The hasher refuses a hash of another algorithm before it does any work. Only an account with a
-                // stored value gets here, so an error or a quick answer would tell that it exists.
-                report($unreadable);
+                // stored value gets here, so an error or a quick answer would tell that it exists. The trace of the
+                // caught exception holds the value and the hash, so another one is reported.
+                report(new RuntimeException('The configured hasher cannot read a stored hash.'));
             }
         }
 

@@ -26,6 +26,8 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
+use RuntimeException;
 
 /**
  * Handles password authentication, registration, and team switching.
@@ -140,7 +142,8 @@ class AuthController
 
     /**
      * Renew a hash of an older cost while the password is here: it is checked faster than the stand-in of
-     * {@see HashCheck}, which would tell the account apart. A password changed since the check stays.
+     * {@see HashCheck}, which would tell the account apart. A password changed since the check stays, and one the
+     * hasher no longer takes (`hashing.bcrypt.limit`) keeps its hash.
      */
     private function renewPasswordHash(Model&Authenticatable $user, #[\SensitiveParameter] string $password): void
     {
@@ -150,7 +153,14 @@ class AuthController
             return;
         }
 
-        $renewed = Hash::make($password);
+        try {
+            $renewed = Hash::driver()->make($password);
+        } catch (InvalidArgumentException) {
+            // Not the caught exception: its trace holds the password.
+            report(new RuntimeException('The configured hasher does not take a password that is in use.'));
+
+            return;
+        }
 
         SignInStamp::guard($user, function (Model $locked) use ($user, $checked, $renewed): void {
             if ($locked->getAttribute('password') === $checked) {
