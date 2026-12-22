@@ -14,11 +14,6 @@ use Illuminate\Validation\ValidationException;
  */
 class ConfirmIdentityController
 {
-    public function __construct(
-        protected VerifiesOtpCodes $codes,
-        protected StepUpConfirmations $confirmations,
-    ) {}
-
     /**
      * Mint a confirmation for a password-less account that proves its own address.
      *
@@ -39,7 +34,7 @@ class ConfirmIdentityController
             ]);
         }
 
-        if (! $this->codes->verify($recipient->address, $request->validated('code'))) {
+        if (! app(VerifiesOtpCodes::class)->verify($recipient->address, $request->validated('code'))) {
             throw ValidationException::withMessages([
                 'code' => __('magic-starter::auth.otp.invalid'),
             ]);
@@ -47,7 +42,7 @@ class ConfirmIdentityController
 
         return response()->json([
             'data' => [
-                'confirmation_token' => $this->confirmations->mint($user),
+                'confirmation_token' => app(StepUpConfirmations::class)->mint($user),
             ],
         ]);
     }
