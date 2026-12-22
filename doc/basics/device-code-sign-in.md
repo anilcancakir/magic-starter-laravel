@@ -156,7 +156,7 @@ The `device_code` is the device's secret and leaves only through this answer; th
 
 An unknown, expired and spent code all answer `expired_token`, and so does a `device_code` that is missing, not a string or longer than 255 characters: the poll has no field errors and is no oracle for which codes exist. After a mint every later poll answers `expired_token`.
 
-The mint runs under a row lock and happens once. The token is named from the issuing user agent (`<app or browser> (<platform>)`, else the reported name, else `Device`), carries `token_abilities`, lives `token_lifetime_minutes`, and stores the poll request's IP address and user agent. A scheduled account deletion is cancelled exactly as on a login.
+The mint runs under a row lock and happens once. The token is named from the issuing user agent (`<app or browser> (<platform>)`, else the reported name, else `Device`), carries `token_abilities`, lives `token_lifetime_minutes`, and stores the poll request's IP address and user agent. It also carries the ability `magic-starter:opened-session`, which grants nothing: the sessions of an account that a device code or a handoff opened share one budget of the [`magic-starter-identity-check`](../architecture/service-provider.md) limiter. A scheduled account deletion is cancelled exactly as on a login.
 
 ---
 

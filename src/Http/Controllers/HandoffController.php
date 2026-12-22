@@ -25,13 +25,6 @@ class HandoffController
     use AuthenticatesUsers;
 
     /**
-     * Stands beside `*` on a token a handoff issued, and grants nothing. The
-     * identity limiter counts such tokens together, because one session can mint
-     * any number of them.
-     */
-    public const TOKEN_ABILITY = 'magic-starter:handoff';
-
-    /**
      * Mint a code for the signed-in caller.
      *
      * The exchange issues a full-ability token, so only a caller who already

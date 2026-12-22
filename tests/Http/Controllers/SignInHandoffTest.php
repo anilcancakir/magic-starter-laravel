@@ -3,7 +3,6 @@
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Features;
-use AnilcanCakir\MagicStarter\Http\Controllers\HandoffController;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
 use AnilcanCakir\MagicStarter\Support\SignInStamp;
@@ -462,7 +461,7 @@ class SignInHandoffTest extends TestCase
         $this->exchange($this->mint($user, '/connect'))->assertOk();
 
         $token = $user->tokens()->sole();
-        $this->assertSame(['*', HandoffController::TOKEN_ABILITY], $token->abilities);
+        $this->assertSame(['*', MagicStarter::OPENED_SESSION_ABILITY], $token->abilities);
         $this->assertTrue($token->can('anything'));
     }
 
