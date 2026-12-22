@@ -1352,11 +1352,14 @@ class MagicStarterServiceProvider extends ServiceProvider
         // The address has a wide limit of its own beside the one per email, here
         // and on the reset, since the email is whatever the client sends.
         RateLimiter::for('magic-starter-auth-login', function ($request) {
+            // An email that is not read here must not open attempts of its own for the same phone.
+            $phoneAlone = Features::phoneIdentity() && ! Features::emailIdentity();
+            $email = $phoneAlone ? '' : $this->emailKey($request);
             $address = $this->addressKey($request);
 
             return [
                 Limit::perMinute(60)->by('ip|' . $address),
-                Limit::perMinute(5)->by($address . '|' . $this->emailKey($request)),
+                Limit::perMinute(5)->by($address . '|' . $email),
             ];
         });
 
@@ -1524,7 +1527,7 @@ class MagicStarterServiceProvider extends ServiceProvider
                 return Limit::none();
             }
 
-            $account = (string) $caller->getAuthIdentifier();
+            $account = $caller::class . '|' . $caller->getAuthIdentifier();
             $session = $account . '|' . $this->sessionKey($request, $caller);
             $limits = [
                 Limit::perMinute(10)->by('session-minute|' . $session),

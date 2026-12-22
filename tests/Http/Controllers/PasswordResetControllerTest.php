@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Http\Controllers\PasswordResetController;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Support\ResetTokenCheck;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User;
@@ -12,6 +13,7 @@ use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Mockery;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class PasswordResetControllerTest extends TestCase
 {
@@ -83,6 +85,7 @@ class PasswordResetControllerTest extends TestCase
         $user->password = Hash::make('Old-Password-123');
         $user->save();
 
+        $this->acceptToken();
         Password::shouldReceive('reset')
             ->once()
             ->andReturnUsing(function (array $credentials, callable $callback) use ($user): string {
@@ -108,11 +111,16 @@ class PasswordResetControllerTest extends TestCase
         $this->assertSame($user->password, $user->fresh()?->password);
     }
 
-    public function test_reset_returns_bad_request_when_broker_fails(): void
+    /**
+     * The token may be spent or replaced between the check and the broker's own.
+     */
+    #[DataProvider('refusals')]
+    public function test_reset_gives_one_answer_whatever_the_broker_refuses_with(string $status): void
     {
+        $this->acceptToken();
         Password::shouldReceive('reset')
             ->once()
-            ->andReturn(Password::INVALID_TOKEN);
+            ->andReturn($status);
 
         $response = $this->postJson('/reset-password', [
             'token' => 'invalid-token',
@@ -123,7 +131,30 @@ class PasswordResetControllerTest extends TestCase
 
         $response
             ->assertStatus(422)
-            ->assertJsonPath('message', __((string) Password::INVALID_TOKEN));
+            ->assertExactJson([
+                'data' => null,
+                'message' => __((string) Password::INVALID_TOKEN),
+            ]);
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function refusals(): array
+    {
+        return [
+            'invalid token' => [Password::INVALID_TOKEN],
+            'invalid user' => [Password::INVALID_USER],
+            'throttled' => [Password::RESET_THROTTLED],
+        ];
+    }
+
+    private function acceptToken(): void
+    {
+        $this->mock(ResetTokenCheck::class)
+            ->shouldReceive('passes')
+            ->once()
+            ->andReturnTrue();
     }
 }
 

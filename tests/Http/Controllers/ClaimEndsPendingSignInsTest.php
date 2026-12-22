@@ -534,7 +534,8 @@ final class ClaimEndsPendingSignInsTest extends TestCase
     {
         $user = $this->makeUser();
 
-        $this->claimOnceLoaded(ClaimEndsPendingSignInsUser::class);
+        // The token check loads the account first, then the broker.
+        $this->claimOnceLoaded(ClaimEndsPendingSignInsUser::class, loads: 2);
         $refused = $this->resetPassword($user)->assertUnprocessable();
 
         $this->assertSame(__('passwords.token'), $refused->json('message'));
@@ -551,6 +552,16 @@ final class ClaimEndsPendingSignInsTest extends TestCase
 
         $this->assertSame($this->postJson('/auth/login', $input)->json(), $refused->json());
         $this->assertNobodyIsSignedIn();
+    }
+
+    public function test_a_sign_in_running_at_the_claim_does_not_write_the_old_password_back(): void
+    {
+        $this->makeUser(['password' => Hash::make(self::PASSWORD, ['rounds' => 5])]);
+        $this->claimOnceLoaded(ClaimEndsPendingSignInsUser::class);
+
+        $this->postJson('/auth/login', ['email' => self::EMAIL, 'password' => self::PASSWORD])->assertUnauthorized();
+
+        $this->assertNull(ClaimEndsPendingSignInsUser::query()->sole()->password);
     }
 
     public function test_a_handoff_exchange_running_at_the_claim_answers_like_an_expired_code(): void

@@ -12,6 +12,7 @@ use AnilcanCakir\MagicStarter\Http\Requests\RegisterRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\SwitchTeamRequest;
 use AnilcanCakir\MagicStarter\Http\Resources\UserResource;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Support\HashCheck;
 use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\Events\Registered;
@@ -25,6 +26,8 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
+use RuntimeException;
 
 /**
  * Handles password authentication, registration, and team switching.
@@ -104,27 +107,28 @@ class AuthController
     {
         $userModel = MagicStarter::userModel();
 
-        // 1. Resolve user by the provided identifier (email or phone).
-        $user = null;
+        // 1. Resolve user by the provided identifier (email or phone). Only a validated one counts: an email sent
+        //    where the phone alone signs in has no rule, and its null would match any account without an email.
+        $field = filled($request->validated('email')) ? 'email' : 'phone';
+        $identifier = $request->validated($field);
 
-        if ($request->filled('email')) {
-            $user = $userModel::query()
-                ->where('email', $request->validated('email'))
-                ->first();
-        } elseif ($request->filled('phone')) {
-            $user = $userModel::query()
-                ->where('phone', $request->validated('phone'))
-                ->first();
-        }
+        $user = $identifier === null
+            ? null
+            : $userModel::query()->where($field, $identifier)->first();
 
-        // 2. Verify password.
-        if (! $user || ! Hash::check((string) $request->validated('password'), (string) $user->password)) {
+        // 2. Verify the password before looking at the user, so every refusal costs one hash check.
+        $password = (string) $request->validated('password');
+        $passes = app(HashCheck::class)->passes($password, (string) $user?->password);
+
+        if ($user === null || ! $passes) {
             return $this->invalidCredentials();
         }
 
         // 3. Challenge a confirmed second factor, else issue a full auth token. A
         //    claim or a reset since step 1 replaced the password just checked.
         try {
+            $this->renewPasswordHash($user, $password);
+
             return $this->signInResponse(
                 $user,
                 $request,
@@ -134,6 +138,35 @@ class AuthController
         } catch (AuthenticationException) {
             return $this->invalidCredentials();
         }
+    }
+
+    /**
+     * Renew a hash of an older cost while the password is here: it is checked faster than the stand-in of
+     * {@see HashCheck}, which would tell the account apart. A password changed since the check stays, and one the
+     * hasher no longer takes (`hashing.bcrypt.limit`) keeps its hash.
+     */
+    private function renewPasswordHash(Model&Authenticatable $user, #[\SensitiveParameter] string $password): void
+    {
+        $checked = (string) $user->getAttribute('password');
+
+        if (! config('hashing.rehash_on_login', true) || ! Hash::needsRehash($checked)) {
+            return;
+        }
+
+        try {
+            $renewed = Hash::driver()->make($password);
+        } catch (InvalidArgumentException) {
+            // Not the caught exception: its trace holds the password.
+            report(new RuntimeException('The configured hasher does not take a password that is in use.'));
+
+            return;
+        }
+
+        SignInStamp::guard($user, function (Model $locked) use ($user, $checked, $renewed): void {
+            if ($locked->getAttribute('password') === $checked) {
+                $user->forceFill(['password' => $renewed])->save();
+            }
+        });
     }
 
     private function invalidCredentials(): JsonResponse

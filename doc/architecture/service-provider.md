@@ -146,7 +146,7 @@ The route prefix is read from `config('magic-starter.route_prefix')` (default: `
 
 | Limiter Name | Limit | Key Strategy |
 |:-------------|:------|:-------------|
-| `magic-starter-auth-login` | 5 / minute | `ip\|email` |
+| `magic-starter-auth-login` | 5 / minute | `ip\|email`, or `ip` where the phone alone signs in |
 | `magic-starter-auth-login` | 60 / minute | `ip` |
 | `magic-starter-auth-register` | 3 / minute | `ip` |
 | `magic-starter-auth-social` | 10 / minute | `ip\|provider` |
