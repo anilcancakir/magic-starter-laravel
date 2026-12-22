@@ -4,6 +4,9 @@ namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
+use Illuminate\Auth\Passwords\PasswordBrokerManager;
+use Illuminate\Auth\Passwords\TokenRepositoryInterface;
+use Illuminate\Contracts\Auth\CanResetPassword;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -147,6 +150,17 @@ final class CheckResetTokenTest extends TestCase
         ];
     }
 
+    public function test_a_token_repository_of_the_host_decides_for_itself(): void
+    {
+        $this->makeUser(self::EMAIL);
+        $this->app->instance('auth.password', new CheckResetTokenTestBrokers($this->app));
+        Password::clearResolvedInstance('auth.password');
+
+        $this->check('host-token', self::EMAIL)->assertNoContent();
+        $this->check('another-token', self::EMAIL)->assertUnprocessable();
+        $this->check('host-token', 'nobody@example.com')->assertUnprocessable();
+    }
+
     public function test_the_stand_in_hash_follows_the_configured_cost(): void
     {
         $this->check('token', 'nobody@example.com')->assertUnprocessable();
@@ -271,6 +285,37 @@ final class CheckResetTokenTestHasher extends HashManager
     {
         $this->checks = 0;
         $this->makes = 0;
+    }
+}
+
+/**
+ * The password brokers of a host that keeps its tokens in its own way.
+ */
+final class CheckResetTokenTestBrokers extends PasswordBrokerManager
+{
+    protected function createTokenRepository(array $config): TokenRepositoryInterface
+    {
+        return new class implements TokenRepositoryInterface
+        {
+            public function create(CanResetPassword $user): string
+            {
+                return 'host-token';
+            }
+
+            public function exists(CanResetPassword $user, #[\SensitiveParameter] $token): bool
+            {
+                return $token === 'host-token';
+            }
+
+            public function recentlyCreatedToken(CanResetPassword $user): bool
+            {
+                return false;
+            }
+
+            public function delete(CanResetPassword $user): void {}
+
+            public function deleteExpired(): void {}
+        };
     }
 }
 
