@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Http\Resources;
 
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Support\IdentityCodeRecipient;
 use AnilcanCakir\MagicStarter\Support\UserPassword;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
@@ -56,6 +57,12 @@ class UserResource extends JsonResource
             'has_password' => $this->when(
                 $this->resource instanceof Authenticatable,
                 fn () => UserPassword::isSet($this->resource),
+            ),
+            // Where `POST auth/otp/send` mails or texts the code that
+            // `POST user/confirm-identity` takes; null when none would do.
+            'identity_code_channel' => $this->when(
+                $this->resource instanceof Authenticatable,
+                fn () => IdentityCodeRecipient::for($this->resource)?->channel,
             ),
             'social_accounts' => $this->when(
                 Features::hasSocialLoginFeatures() && $hasSocialAccounts,

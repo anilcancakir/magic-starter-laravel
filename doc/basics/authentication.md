@@ -128,6 +128,8 @@ Provide either `email` or `phone` -- at least one is required.
       "timezone": "UTC",
       "profile_photo_url": null,
       "two_factor_enabled": false,
+      "has_password": true,
+      "identity_code_channel": null,
       "current_team": { "..." },
       "all_teams": [ "..." ],
       "created_at": "2025-01-01T00:00:00.000000Z",
@@ -665,6 +667,20 @@ A guest session is not converted by the sign-in: post its token to [`auth/guest/
 An email code proves the mailbox, but the account on that address may have been registered by somebody else. When the user model implements `MustVerifyEmail` and the address was never verified, the sign-in claims the account the way a [social sign-in](social-login.md#claiming-an-unverified-account) does: the password is removed, the remember token rotated, the phone removed when `phone-otp` is on, every token, approved device code and provisional provider link deleted, and the address marked verified.
 
 An account with confirmed two-factor is not claimed and meets the challenge. The sign-in is refused with `409 email_unconfirmed` when a provider already proved another owner for the account, when a guest account holds the address, and when the code went to a lookalike of the stored address, which a MySQL collation calls equal (`gmàil.com` and `gmail.com`). A user model that does not implement `MustVerifyEmail` cannot be claimed: its account signs in by an email code only while `email_verified_at` is set. With `email-otp` on, changing the address through `PUT user/profile` clears that column, with or without `email-verification`. A phone has no verified state, so a phone code signs in the account as it is.
+
+<a name="otp-confirm-identity"></a>
+### Confirming Identity with a Code
+
+An account a code created has no password, so it confirms a [sensitive action](social-login.md#step-up-confirmation) such as deleting itself with another code.
+
+1. The user resource names the address in `identity_code_channel`: `email`, `phone` or `null`.
+2. The client sends that address of the signed-in user to `POST {prefix}/auth/otp/send`, within the same send limits.
+3. `POST {prefix}/user/confirm-identity` with `{"code": "123456"}` answers `{"data": {"confirmation_token": "c0nf1rm..."}}`.
+4. The sensitive endpoint takes that `confirmation_token`, once, within `social.confirmation_ttl` seconds.
+
+**Middleware:** `auth:sanctum`, `throttle:magic-starter-confirm-identity` (`otp.max_guesses` in 5 minutes per account)
+
+The code is checked against the account's own address, never one from the request. A wrong code answers `422` on `code`, not `401`, because the caller stays signed in. The channel is `null`, and every code is refused, for an account with a password, a guest, an account with confirmed two-factor (it sends a TOTP code) and an account whose only address is an unverified email. The email comes before the phone when both would do. The route exists while `email-otp` or `phone-otp` is on.
 
 ---
 

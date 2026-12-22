@@ -157,6 +157,7 @@ The route prefix is read from `config('magic-starter.route_prefix')` (default: `
 | `magic-starter-otp` (send) | 1 / `otp.resend_seconds` and `otp.max_sends` / `otp.send_window_minutes` | `recipient` |
 | `magic-starter-otp` (verify) | 30 / minute | `ip` |
 | `magic-starter-otp` (verify) | `otp.max_guesses` / 5 minutes | `ip\|verify\|recipient` |
+| `magic-starter-confirm-identity` | `otp.max_guesses` / 5 minutes | `user.id` |
 | `magic-starter-settings` | 30 / minute | `ip` |
 | `magic-starter-email-verification` | 1 / minute | `user.id` or `ip` |
 | `magic-starter-auth-handoff` | 10 / minute | `user.id\|ip` |

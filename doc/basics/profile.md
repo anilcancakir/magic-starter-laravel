@@ -102,6 +102,8 @@ Content-Type: application/json
         "timezone": "America/New_York",
         "profile_photo_url": null,
         "two_factor_enabled": false,
+        "has_password": true,
+        "identity_code_channel": null,
         "created_at": "2025-01-10T08:00:00.000000Z",
         "updated_at": "2025-01-15T10:30:00.000000Z"
     }
@@ -178,7 +180,7 @@ Schedules the authenticated user's account for deletion. Nothing is deleted in t
 |-------|------|-------|
 | `password` | string | Required for a user with a password |
 | `code` | string | A current TOTP code, for a password-less user with confirmed 2FA |
-| `confirmation_token` | string | A step-up token from the social confirm flow, for a password-less user |
+| `confirmation_token` | string | A step-up token from the social confirm flow or a [one-time code](authentication.md#otp-confirm-identity), for a password-less user |
 | `immediately` | boolean | Optional. `true` queues the purge now instead of after the grace period |
 
 A user with a password confirms with it. A guest without a password needs no proof. Any other password-less user sends `code` or `confirmation_token`, or the request answers 422 `step_up_required`.

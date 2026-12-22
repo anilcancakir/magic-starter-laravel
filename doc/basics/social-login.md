@@ -419,7 +419,7 @@ A link the provider revoked no longer counts as a sign-in method.
 <a name="set-a-password"></a>
 ## Set a Password
 
-A social-only account has no current password to change, so it sets its first one here. The route is registered without the social-login feature too, because a guest has no password either. An account a [one-time code created](./authentication.md#otp-account-creation) with neither two-factor nor a linked provider has no proof to send, and is answered 422 `step_up_required`: it sets its first password through the password reset mail.
+A social-only account has no current password to change, so it sets its first one here. The route is registered without the social-login feature too, because a guest has no password either. An account a [one-time code created](./authentication.md#otp-account-creation) proves itself with [another code](./authentication.md#otp-confirm-identity).
 
 **Endpoint:** `POST {prefix}/user/password/set`
 
@@ -447,7 +447,7 @@ Sensitive endpoints re-confirm the caller. An account with a password sends `pas
 | Field | Accepted when |
 |-------|---------------|
 | `code` | A TOTP code, when 2FA is confirmed on the account. |
-| `confirmation_token` | A single-use token from the `confirm` intent, through the [browser flow](#1-redirect) (`intent=confirm`) or the [native endpoint](#native-token-endpoint). |
+| `confirmation_token` | A single-use token from the `confirm` intent, through the [browser flow](#1-redirect) (`intent=confirm`) or the [native endpoint](#native-token-endpoint), or from a [one-time code](authentication.md#otp-confirm-identity). |
 
 The proofs each endpoint accepts:
 
