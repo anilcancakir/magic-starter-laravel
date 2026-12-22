@@ -97,6 +97,28 @@ class CacheOtpVerifierTest extends TestCase
         $this->assertFalse($first);
     }
 
+    /**
+     * The new code arrives right after the verifier read the old one, so the
+     * delete that spends the old one must not take it along.
+     */
+    public function test_a_code_sent_during_a_verify_survives_it(): void
+    {
+        Cache::put('otp_' . self::PHONE, self::CODE, 300);
+
+        $verifier = new CacheOtpVerifier;
+        $resent = false;
+
+        Event::listen(CacheHit::class, function (CacheHit $event) use (&$resent): void {
+            if ($event->key === 'otp_' . self::PHONE && ! $resent) {
+                $resent = true;
+                Cache::put('otp_' . self::PHONE, '654321', 300);
+            }
+        });
+
+        $this->assertTrue($verifier->verify(self::PHONE, self::CODE));
+        $this->assertTrue($verifier->verify(self::PHONE, '654321'));
+    }
+
     public function test_an_unknown_recipient_never_passes(): void
     {
         $this->assertFalse((new CacheOtpVerifier)->verify('ada@example.com', self::CODE));
