@@ -151,6 +151,7 @@ final class IdentityCheckLimitTest extends TestCase
         }
         $this->attempt($spent, '/two-factor-recovery-codes/show')->assertTooManyRequests();
 
+        Auth::forgetGuards();
         $this->withToken($own)
             ->deleteJson('/sessions/other', ['password' => 'Password-123'])
             ->assertSuccessful();
