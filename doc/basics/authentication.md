@@ -34,6 +34,7 @@ Every path sits under `{prefix}`, the `route_prefix` config value (`api/v1` by d
 | `GET {prefix}/auth/user` | `auth:sanctum` | | none |
 | `POST {prefix}/auth/forgot-password` | none | | 3 a minute per IP and email |
 | `POST {prefix}/auth/reset-password` | none | | 3 a minute per IP and email |
+| `POST {prefix}/auth/reset-password/check` | none | | 3 a minute per IP and email |
 | `POST {prefix}/auth/guest` | none | `guest-auth` | 10 a minute per IP and device ID |
 | `POST {prefix}/auth/guest/claim` | `auth:sanctum` | `guest-auth` | 10 a minute per IP |
 | `POST {prefix}/auth/otp/send` | none | `phone-otp` or `email-otp` | 30 per 15 minutes per IP, 3 of them to one recipient; one per 30 seconds and 5 per 15 minutes per recipient |
@@ -329,7 +330,7 @@ Google, Apple, GitHub and Microsoft sign-in, plus connecting and disconnecting p
 <a name="password-reset"></a>
 ## Password Reset
 
-A two-step flow: first request a reset link, then submit the new password with the token received via email.
+A two-step flow: first request a reset link, then submit the new password with the token received via email. In between, the client can check that the token is still good.
 
 ### Send Reset Link
 
@@ -364,6 +365,48 @@ Sends a password reset email. Always returns 200 regardless of whether the email
 
 > [!NOTE]
 > The reset link points to your frontend application: `MagicStarterServiceProvider::boot()` builds `{frontend}/auth/reset-password?token=...&email=...`, where `{frontend}` is `config('magic-starter.frontend_url')`, falling back to `config('app.frontend_url')` and then the application's own root. Set `MAGIC_STARTER_FRONTEND_URL`.
+
+### Check the Reset Token
+
+Tells whether the token from the email is still good, so the client can say that a link has expired before it asks for a new password. The check does not consume the token.
+
+**Endpoint:** `POST {prefix}/auth/reset-password/check`
+
+**Middleware:** `throttle:magic-starter-auth-password-reset`
+
+**Rate Limit:** 3 requests per minute, keyed by IP + email. The request for a link, the check and the reset share these three.
+
+#### Request Body
+
+```json
+{
+  "token": "a1b2c3d4...",
+  "email": "user@example.com"
+}
+```
+
+| Field   | Type   | Rules                                     |
+|---------|--------|-------------------------------------------|
+| `token` | string | Required. The reset token from the email. |
+| `email` | string | Required. Email.                          |
+
+#### Success Response (204)
+
+No body. The token still resets the password afterwards.
+
+#### Error Response (422)
+
+One answer for a wrong, expired, used or replaced token and for an address without an account, so it does not tell whether the account exists. Each of them costs one hash check, so the time it takes does not tell either.
+
+```json
+{
+  "data": null,
+  "message": "This password reset token is invalid."
+}
+```
+
+> [!NOTE]
+> The equal cost holds for the `database` and `cache` drivers of `auth.passwords`. A token repository of your own has to do one hash check for a missing or expired token itself.
 
 ### Reset Password
 

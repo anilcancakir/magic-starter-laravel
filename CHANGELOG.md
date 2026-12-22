@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **A client can check a password reset token before it asks for a new password.** `POST auth/reset-password/check` takes `{token, email}` and answers 204 while the token is good for that address, without consuming it. A wrong, expired, used or replaced token and an address without an account all get the same 422 for the same work, one hash check, so neither the answer nor its timing tells whether the account exists. It shares the limit of three requests a minute per IP and email with the link request and the reset. (`src/Http/Controllers/PasswordResetController.php`, `src/Support/ResetTokenCheck.php`, `src/Http/Requests/CheckResetTokenRequest.php`, `src/routes/api.php`, `doc/basics/authentication.md`)
+
 ### Fixed
 
 - **The admin panel page no longer says that a panel discovers a resource built on `MagicStarterResource`.** The base class turns Filament's discovery off, so such a resource stayed out of the panel without an error. The page and the skill now say to register it on the plugin or, in a panel that calls `discoverResources()`, to set `$isDiscovered = true` on it. (`doc/basics/admin-panel.md`, `resources/boost/skills/magic-starter-development/references/admin-panel.md`)

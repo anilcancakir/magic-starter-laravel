@@ -31,6 +31,11 @@
 - A guest becomes a registered account through `UpdatesUserProfiles`, `UpdatesUserPasswords` or `SetsUserPasswords` once it has an email or a phone plus a password (see `profile.md`), not through `CreatesUsers`. Guard every email and password read with a null check.
 - `POST auth/guest/claim` (`ClaimsGuestAccounts`) moves a guest session's rows into an existing account the caller signs in to.
 
+### A reset token can be checked before it is spent
+
+- `POST auth/reset-password/check` takes `{token, email}` and answers 204 for a live token, which it does not consume, or one 422 for everything else, an unknown address included. It shares the `magic-starter-auth-password-reset` limiter (3 a minute per IP and email) with the link request and the reset, so check once when the reset screen opens, not on every keystroke.
+- `src/Support/ResetTokenCheck.php` keeps the refusals at one hash check each: the broker hashes only for an address with a live token, so every other path checks a cached stand-in hash. A custom token repository has to equalise its own work.
+
 ### One verification mail per registration, guarded by object identity
 
 - `MustVerifyEmail::sendEmailVerificationNotification()` sends at most once per model instance; a registration reaches it twice, once from `CreateUser` and once from the framework listener on `Registered`.
