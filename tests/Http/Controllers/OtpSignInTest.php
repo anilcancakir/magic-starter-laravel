@@ -26,6 +26,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Foundation\Http\Middleware\TrimStrings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
@@ -193,6 +194,22 @@ final class OtpSignInTest extends TestCase
         $this->postJson($endpoint, ['email' => [self::EMAIL], 'code' => '123456'])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['email']);
+    }
+
+    /**
+     * An app may switch Laravel's trimming off. The limiter trims the phone, so
+     * a code cached under the untrimmed one would be counted in another bucket.
+     */
+    #[DataProvider('endpoints')]
+    public function test_a_phone_with_a_trailing_newline_is_refused(string $endpoint): void
+    {
+        $this->withoutMiddleware(TrimStrings::class);
+
+        $this->postJson($endpoint, ['phone' => self::PHONE . "\n", 'code' => '123456'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['phone']);
+
+        $this->assertSame([], $this->outbox->codes);
     }
 
     #[DataProvider('endpoints')]

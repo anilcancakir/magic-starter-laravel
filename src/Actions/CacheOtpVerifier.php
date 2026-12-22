@@ -83,7 +83,10 @@ class CacheOtpVerifier implements VerifiesOtpCodes
             return false;
         }
 
-        Cache::forget($key);
+        // 3. A code sent since the read above is another one, and stays.
+        if (Cache::get($key) === $storedCode) {
+            Cache::forget($key);
+        }
 
         return true;
     }

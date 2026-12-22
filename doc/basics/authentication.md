@@ -618,7 +618,7 @@ Same shape as the [Login](#login) success response, also when the code created t
 
 #### Error Response (401)
 
-Returned for a wrong, expired, spent or dead code alike. After 10 wrong guesses only a new code helps; one IP gets a `429` after 5, until a new code is sent.
+Returned for a wrong, expired, spent or dead code alike. After 10 wrong guesses only a new code helps; one IP gets a `429` after 5, until a new code is sent or the 5 minutes since its first guess are over (`Retry-After` holds the seconds left).
 
 ```json
 {
