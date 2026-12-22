@@ -25,7 +25,8 @@ final class E164Phone implements ValidationRule
     {
         // 1. E.164 pattern: Starts with '+', followed by 1-15 digits.
         // 2. The first digit after '+' cannot be '0'.
-        if (! is_string($value) || ! preg_match('/^\+[1-9]\d{0,14}$/', $value)) {
+        // 3. `D`, or `$` also passes a trailing newline.
+        if (! is_string($value) || ! preg_match('/^\+[1-9]\d{0,14}$/D', $value)) {
             $fail((string) __('magic-starter::auth.phone.e164'));
         }
     }
