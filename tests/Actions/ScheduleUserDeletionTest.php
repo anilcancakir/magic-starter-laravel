@@ -8,6 +8,7 @@ use AnilcanCakir\MagicStarter\Http\Controllers\AuthController;
 use AnilcanCakir\MagicStarter\Http\Controllers\ProfileController;
 use AnilcanCakir\MagicStarter\Jobs\PurgeUserNow;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Support\OwnedTeams;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteTeam;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\Support\StripeHttpStub;
@@ -166,6 +167,25 @@ class ScheduleUserDeletionTest extends TestCase
         $this->expectException(ValidationException::class);
 
         $this->app->make(SchedulesUserDeletion::class)->schedule($owner);
+    }
+
+    public function test_the_teams_tables_are_looked_for_on_the_team_models_connection(): void
+    {
+        config(['database.connections.teams' => [
+            'driver' => 'sqlite',
+            'database' => ':memory:',
+        ]]);
+        $user = $this->createUser('elsewhere@example.com');
+        $this->dropTeamTables();
+        MagicStarter::useTeamModel(ScheduleUserDeletionTestRemoteTeam::class);
+
+        $this->assertFalse(OwnedTeams::installedFor($user));
+
+        foreach (['teams', 'team_user'] as $table) {
+            Schema::connection('teams')->create($table, fn (Blueprint $blueprint) => $blueprint->id());
+        }
+
+        $this->assertTrue(OwnedTeams::installedFor($user));
     }
 
     public function test_the_contract_resolves_to_the_default_action(): void
@@ -1178,4 +1198,12 @@ class ScheduleUserDeletionTestBillableTeam extends ConcreteTeam
     {
         return 'team_id';
     }
+}
+
+/**
+ * A team model kept on a connection of its own.
+ */
+class ScheduleUserDeletionTestRemoteTeam extends ConcreteTeam
+{
+    protected $connection = 'teams';
 }
