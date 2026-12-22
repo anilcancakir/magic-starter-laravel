@@ -113,6 +113,8 @@ Provide either `email` or `phone` -- at least one is required.
 
 `remember_me: true` gives the token the `remember_me_expiration_minutes` lifetime instead of `token_expiration_minutes`; when that is `null` the token falls back to `token_expiration_minutes`. When both are `null` the token does not expire unless `sanctum.expiration` says so. See [Configuration](../getting-started/configuration.md).
 
+With `token_idle_minutes` set, a token of any age that went unused for longer than that answers 401 as well. See [Idle Tokens](../getting-started/configuration.md#idle-tokens).
+
 ### Success Response (200)
 
 ```json

@@ -584,6 +584,9 @@ class MagicStarterServiceProvider extends ServiceProvider
             // host whose `magic_starter_mail_sends` table was never published.
             $this->schedulePruneMailSends();
 
+            // Not gated here either: the entry itself asks whether an idle limit applies.
+            $this->schedulePruneIdleTokens();
+
             // Registered with the feature, like the reconciler (3.4d): the table
             // the command prunes exists only once the audit migration does.
             if (Features::hasAuditFeatures()) {
@@ -985,6 +988,34 @@ class MagicStarterServiceProvider extends ServiceProvider
                 ->name(PruneMailSendsCommand::NAME)
                 ->cron($this->scheduledTime('mail_prune_sends', '0 0 * * *'))
                 ->withoutOverlapping();
+        });
+    }
+
+    /**
+     * Put the prune of idle access tokens on the schedule, daily, while `token_idle_minutes` applies.
+     *
+     * Laravel's own `model:prune` for the token model Sanctum uses, read when
+     * the scheduler resolves so a host's subclass is the one pruned. A host
+     * model that does not extend the package's knows no idle limit and gets no
+     * entry. `withoutOverlapping()` and `onOneServer()` as in
+     * {@see self::schedulePruneBillingRecords()}. The time of day is
+     * `magic-starter.schedule.idle_tokens_prune`; daily is enough because an
+     * idle token is refused whether or not its row is still there.
+     */
+    private function schedulePruneIdleTokens(): void
+    {
+        $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
+            $model = Sanctum::personalAccessTokenModel();
+
+            if (! is_a($model, Models\PersonalAccessToken::class, true) || $model::idleMinutes() === null) {
+                return;
+            }
+
+            $schedule->command('model:prune', ['--model' => $model])
+                ->name('magic-starter idle tokens prune')
+                ->cron($this->scheduledTime('idle_tokens_prune', '0 0 * * *'))
+                ->withoutOverlapping()
+                ->onOneServer();
         });
     }
 

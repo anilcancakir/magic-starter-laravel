@@ -657,6 +657,32 @@ class GuestClaimTest extends TestCase
     }
 
     /**
+     * Test 9c: a guest token unused past `token_idle_minutes` claims nothing, as every other route refuses it.
+     */
+    public function test_a_claim_with_an_idle_guest_token_moves_nothing(): void
+    {
+        config(['magic-starter.token_idle_minutes' => 60]);
+
+        $guest = $this->startGuestSession();
+        $notificationId = $this->notificationFor($guest['user_id']);
+
+        $this->travel(61)->minutes();
+
+        $account = $this->registeredAccount();
+
+        Event::fake([GuestClaimed::class]);
+
+        $this->withToken($account['token'])
+            ->postJson('/auth/guest/claim', ['guest_token' => $guest['token']])
+            ->assertOk()
+            ->assertJsonPath('data.claimed', false);
+
+        $this->assertSame($guest['user_id'], $this->notificationOwner($notificationId));
+
+        Event::assertNotDispatched(GuestClaimed::class);
+    }
+
+    /**
      * Test 10: a guest that never carried a device id is claimable.
      *
      * The published `UserFactory` makes exactly this row: `is_guest` true and no

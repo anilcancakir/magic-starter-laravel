@@ -354,6 +354,16 @@ All standard Sanctum columns (`tokenable_type`, `tokenable_id`, `name`, `token`,
 
 Uses `ConditionallyUsesUuids` - the `tokenable_id` column type is kept in sync with the user PK type via `MigrationHelper::morphColumns($table, 'tokenable')`.
 
+**The idle limit** (`token_idle_minutes`, see [Configuration](../getting-started/configuration.md#idle-tokens))
+
+| Method | Behaviour |
+|---|---|
+| `isIdle()` | True when the last use, or the creation of a token never used, is older than the limit; false while no limit applies |
+| `scopeIdle()` | `idle()`: the rows `isIdle()` is true for |
+| `idleMinutes()` | Static. The limit in minutes, or null when it is unset or `sanctum.last_used_at` is `false` |
+| `findToken($token)` | Returns null for an idle token, so every authenticated route answers 401 |
+| `prunable()` | The idle tokens, for `model:prune` |
+
 ---
 
 <a name="user-traits"></a>
