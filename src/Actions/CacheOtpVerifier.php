@@ -11,7 +11,7 @@ use SensitiveParameter;
  * OTP verifier implementation using the system cache.
  *
  * A code passes once and is dead after twice `otp.max_guesses` wrong guesses.
- * The routes give one address `otp.max_guesses` of them, so nobody burns the
+ * The routes give one address `otp.max_guesses` per code, so nobody burns the
  * code of somebody else alone. Both rules rest on one cache write each, never
  * on a read followed by a write, so requests racing on one code cannot pass it
  * twice or guess past the limit where the store increments and adds atomically
@@ -34,6 +34,19 @@ class CacheOtpVerifier implements VerifiesOtpCodes
     public static function key(string $recipient): string
     {
         return 'otp_' . (str_contains($recipient, '@') ? hash('sha256', $recipient) : $recipient);
+    }
+
+    /**
+     * The cache key of the random id of a recipient's latest send, which names its guess limit.
+     *
+     * It outlives a used code on purpose: the limiter shows its count, and one
+     * that restarted with the use would tell a stranger that an account exists.
+     *
+     * @param  string  $recipient  A phone number in E.164 format or a lower-cased email address.
+     */
+    public static function sendKey(string $recipient): string
+    {
+        return self::key($recipient) . '_send';
     }
 
     /**
@@ -70,7 +83,10 @@ class CacheOtpVerifier implements VerifiesOtpCodes
             return false;
         }
 
-        Cache::forget($key);
+        // 3. A code sent since the read above is another one, and stays.
+        if (Cache::get($key) === $storedCode) {
+            Cache::forget($key);
+        }
 
         return true;
     }

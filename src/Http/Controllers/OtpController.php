@@ -14,6 +14,7 @@ use AnilcanCakir\MagicStarter\Http\Requests\VerifyOtpRequest;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
 /**
  * Handle OTP send and verify operations.
@@ -35,6 +36,7 @@ class OtpController
         $recipient = $request->recipient();
         $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
 
+        Cache::put(CacheOtpVerifier::sendKey($recipient), Str::random(40), CacheOtpVerifier::TTL_SECONDS);
         Cache::put(CacheOtpVerifier::key($recipient), $code, CacheOtpVerifier::TTL_SECONDS);
 
         if ($request->recipientField() === 'email') {
