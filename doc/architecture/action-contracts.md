@@ -96,7 +96,9 @@ $this->app->bind(Contracts\AcceptsTeamInvitations::class, Actions\AcceptTeamInvi
 $this->app->bind(Contracts\UpdatesTeamMemberRoles::class, Actions\UpdateTeamMemberRole::class);
 $this->app->bind(Contracts\CreatesGuestUsers::class,      Actions\CreateGuestUser::class);
 $this->app->bind(Contracts\SendsOtpCodes::class,          Actions\LogOtpProvider::class);
+$this->app->bind(Contracts\SendsEmailOtpCodes::class,     Actions\SendEmailOtpCode::class);
 $this->app->bind(Contracts\VerifiesOtpCodes::class,       Actions\CacheOtpVerifier::class);
+$this->app->bind(Contracts\ResolvesOtpUsers::class,       Actions\ResolveOtpUser::class);
 $this->app->bind(Contracts\EnablesTwoFactorAuthentication::class,  Actions\EnableTwoFactorAuthentication::class);
 $this->app->bind(Contracts\ConfirmsTwoFactorAuthentication::class, Actions\ConfirmTwoFactorAuthentication::class);
 $this->app->bind(Contracts\DisablesTwoFactorAuthentication::class, Actions\DisableTwoFactorAuthentication::class);
@@ -536,9 +538,8 @@ plain-text codes to be displayed once to the user.
 
 ### <a name="otp--phone-verification"></a>OTP / Phone Verification
 
-These contracts are **intentionally thin stubs** in the default package: the default
-implementations log to disk or use a cache. Production deployments must override both contracts with
-real SMS/OTP-service integrations.
+The contracts behind one-time codes by phone and by email. Only `SendsOtpCodes` must be replaced for
+production: its default logs the code and sends nothing.
 
 #### `SendsOtpCodes`
 
@@ -550,26 +551,60 @@ public function send(string $phone, string $code): void;
 ```
 
 Delivers `$code` to `$phone` (E.164 format). Override with Twilio, Vonage, AWS SNS, or any other
-SMS gateway.
+SMS gateway. It never receives an email address.
+
+---
+
+#### `SendsEmailOtpCodes`
+
+Namespace: `AnilcanCakir\MagicStarter\Contracts\SendsEmailOtpCodes`
+Default action: `Actions\SendEmailOtpCode` _(queues `EmailOtpNotification`)_
+
+```php
+public function send(string $email, string $code): void;
+```
+
+Mails `$code` to `$email` (lower case). It is called for every requested address, whether or not an
+account holds it. The default mail is translated, rendered in the request's language, and its queue
+payload is encrypted.
 
 ---
 
 #### `VerifiesOtpCodes`
 
 Namespace: `AnilcanCakir\MagicStarter\Contracts\VerifiesOtpCodes`
-Default action: `Actions\CacheOtpVerifier` _(cache-backed, suitable for single-server setups)_
+Default action: `Actions\CacheOtpVerifier` _(cache-backed)_
 
 ```php
-public function verify(string $phone, string $code): bool;
+public function verify(string $recipient, string $code): bool;
 ```
 
-Returns `true` when `$code` is the valid, unexpired code for `$phone`. The default implementation
-stores codes in the Laravel cache. Override for distributed environments or third-party OTP
-verification services.
+Returns `true` when `$code` is the valid, unexpired code for `$recipient`, a phone number or a
+lower-cased email address. The default reads the code from the Laravel cache (several servers need a
+shared store with atomic increments, such as Redis, Memcached or the database; the file store has
+none), passes it once, and refuses it after twice `otp.max_guesses` wrong guesses. The routes give one
+IP `otp.max_guesses` of them. A replacement, such as a third-party verification service, has to bound
+the guesses across IPs itself.
 
 > [!NOTE]
 > Phone numbers must always be passed in **E.164 format** (e.g. `+14155552671`). Use the
 > `E164Phone` validation rule in form requests to enforce this before the contract is called.
+
+---
+
+#### `ResolvesOtpUsers`
+
+Namespace: `AnilcanCakir\MagicStarter\Contracts\ResolvesOtpUsers`
+Default action: `Actions\ResolveOtpUser`
+
+```php
+public function resolve(string $field, string $recipient, ?string $name, Request $request): ?Model;
+```
+
+Decides who a verified code signs in as. `$field` is `email` or `phone`. The default returns the holder,
+claims an account whose email was never verified, creates one when `otp.registration` is on, and returns
+`null` otherwise. It throws `Actions\Exceptions\OtpSignInRefused` for an account a code must not hand over.
+See [Unverified Accounts](../basics/authentication.md#otp-unverified-accounts).
 
 ---
 

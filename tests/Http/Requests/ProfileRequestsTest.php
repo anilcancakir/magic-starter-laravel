@@ -119,16 +119,17 @@ final class ProfileRequestsTest extends TestCase
         ]);
     }
 
-    public function test_update_profile_missing_name_returns_422(): void
+    public function test_update_profile_without_a_name_updates_the_rest(): void
     {
         $user = $this->createAuthenticatedUser();
 
         $this->actingAs($user)
             ->putJson('/user/profile', [
-                'phone' => '+1234567890',
+                'timezone' => 'Europe/Istanbul',
             ])
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors(['name']);
+            ->assertOk()
+            ->assertJsonPath('data.name', 'Test User')
+            ->assertJsonPath('data.timezone', 'Europe/Istanbul');
     }
 
     public function test_update_profile_name_too_short_returns_422(): void

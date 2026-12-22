@@ -2,12 +2,15 @@
 
 namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Actions\CacheOtpVerifier;
+use AnilcanCakir\MagicStarter\Actions\Exceptions\OtpSignInRefused;
+use AnilcanCakir\MagicStarter\Contracts\ResolvesOtpUsers;
+use AnilcanCakir\MagicStarter\Contracts\SendsEmailOtpCodes;
 use AnilcanCakir\MagicStarter\Contracts\SendsOtpCodes;
 use AnilcanCakir\MagicStarter\Contracts\VerifiesOtpCodes;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
 use AnilcanCakir\MagicStarter\Http\Requests\SendOtpRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\VerifyOtpRequest;
-use AnilcanCakir\MagicStarter\MagicStarter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
 
@@ -19,19 +22,25 @@ class OtpController
     use AuthenticatesUsers;
 
     /**
-     * Send an OTP code to the provided phone number.
+     * Send an OTP code to the provided phone number or email address.
+     *
+     * The answer never tells whether an account holds the recipient.
      *
      * @param  SendOtpRequest  $request  The validated OTP send request.
      * @return JsonResponse 200 with success message.
      */
     public function send(SendOtpRequest $request): JsonResponse
     {
-        $phone = $request->validated('phone');
+        $recipient = $request->recipient();
         $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
 
-        Cache::put('otp_' . $phone, $code, 300); // 5 minutes TTL
+        Cache::put(CacheOtpVerifier::key($recipient), $code, CacheOtpVerifier::TTL_SECONDS);
 
-        app(SendsOtpCodes::class)->send($phone, $code);
+        if ($request->recipientField() === 'email') {
+            app(SendsEmailOtpCodes::class)->send($recipient, $code);
+        } else {
+            app(SendsOtpCodes::class)->send($recipient, $code);
+        }
 
         return response()->json([
             'message' => __('magic-starter::auth.otp.sent'),
@@ -39,33 +48,45 @@ class OtpController
     }
 
     /**
-     * Verify the provided OTP code and authenticate the user.
+     * Verify the provided OTP code and sign its recipient in.
+     *
+     * An account with a confirmed second factor gets the two-factor challenge
+     * instead of a token, as on a password sign-in.
      *
      * @param  VerifyOtpRequest  $request  The validated OTP verify request.
-     * @return JsonResponse 200 with user and token, 401 on invalid OTP, 404 if user not found.
+     * @return JsonResponse 200 with user and token or a two-factor challenge, 401 on an invalid OTP, 404 if nobody
+     *                      holds the recipient, 409 if the account holding it cannot be handed over by a code.
      */
     public function verify(VerifyOtpRequest $request): JsonResponse
     {
-        $phone = $request->validated('phone');
-        $code = $request->validated('code');
+        $recipient = $request->recipient();
 
-        $isValid = app(VerifiesOtpCodes::class)->verify($phone, $code);
-
-        if (! $isValid) {
+        if (! app(VerifiesOtpCodes::class)->verify($recipient, $request->validated('code'))) {
             return response()->json([
                 'message' => __('magic-starter::auth.otp.invalid'),
             ], 401);
         }
 
-        $userModel = MagicStarter::userModel();
-        $user = $userModel::query()->where('phone', $phone)->first();
+        try {
+            $user = app(ResolvesOtpUsers::class)->resolve(
+                $request->recipientField(),
+                $recipient,
+                $request->validated('name'),
+                $request,
+            );
+        } catch (OtpSignInRefused $refusal) {
+            return response()->json([
+                'message' => $refusal->getMessage(),
+                'code' => $refusal->code(),
+            ], 409);
+        }
 
-        if (! $user) {
+        if ($user === null) {
             return response()->json([
                 'message' => __('magic-starter::auth.otp.user_not_found'),
             ], 404);
         }
 
-        return $this->authenticatedResponse($user, $request, $this->createAuthToken($user, $request, storeDeviceInfo: true));
+        return $this->signInResponse($user, $request);
     }
 }

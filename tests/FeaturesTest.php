@@ -240,6 +240,19 @@ class FeaturesTest extends TestCase
         $this->assertTrue(Features::hasPhoneOtpFeatures());
     }
 
+    public function test_the_email_otp_feature_is_off_until_it_is_listed(): void
+    {
+        config(['magic-starter.features' => [Features::phoneOtp()]]);
+
+        $this->assertSame('email-otp', Features::emailOtp());
+        $this->assertFalse(Features::hasEmailOtpFeatures());
+
+        config(['magic-starter.features' => [Features::emailOtp()]]);
+
+        $this->assertTrue(Features::hasEmailOtpFeatures());
+        $this->assertFalse(Features::hasPhoneOtpFeatures());
+    }
+
     public function test_email_identity_returns_true_by_default(): void
     {
         $this->assertTrue(Features::emailIdentity());

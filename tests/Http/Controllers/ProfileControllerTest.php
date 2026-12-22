@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Contracts\UpdatesUserPasswords;
 use AnilcanCakir\MagicStarter\Contracts\UpdatesUserProfiles;
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Controllers\ProfileController;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
@@ -108,6 +109,87 @@ final class ProfileControllerTest extends TestCase
         \call_user_func('app', 'router')->put('/user/profile', [ProfileController::class, 'update']);
         \call_user_func('app', 'router')->put('/user/password', [ProfileController::class, 'updatePassword']);
         \call_user_func('app', 'router')->delete('/user', [ProfileController::class, 'destroy']);
+    }
+
+    /**
+     * A code sent to a phone signs in as the account that holds it, so a second
+     * holder would receive the first one's sign-ins, or lose its own.
+     */
+    public function test_update_profile_refuses_a_phone_another_account_signs_in_with(): void
+    {
+        \call_user_func('config', [
+            'magic-starter.features' => [
+                Features::extendedProfile(),
+                Features::phoneOtp(),
+            ],
+        ]);
+        ProfileControllerTestUser::query()->create([
+            'name' => 'Holder',
+            'email' => 'holder@example.com',
+            'phone' => '+15551000000',
+        ]);
+        $user = ProfileControllerTestUser::query()->create([
+            'name' => 'Other',
+            'email' => 'other@example.com',
+            'phone' => '+15552000000',
+        ]);
+        $this->actingAs($user);
+
+        $this->putJson('/user/profile', ['phone' => '+15551000000'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('phone');
+        $this->putJson('/user/profile', ['phone' => '+15552000000'])->assertOk();
+
+        $this->assertSame('+15552000000', $user->fresh()->phone);
+    }
+
+    /**
+     * Two accounts may share a number from before the rule, and a client sends
+     * the stored phone along with the field that changed.
+     */
+    public function test_update_profile_saves_the_rest_for_accounts_that_already_share_a_phone(): void
+    {
+        \call_user_func('config', [
+            'magic-starter.features' => [
+                Features::extendedProfile(),
+                Features::phoneOtp(),
+            ],
+        ]);
+        $attributes = [
+            'name' => 'Old Name',
+            'phone' => '+15551000000',
+        ];
+        ProfileControllerTestUser::query()->create([...$attributes, 'email' => 'holder@example.com']);
+        $user = ProfileControllerTestUser::query()->create([...$attributes, 'email' => 'other@example.com']);
+
+        $this->actingAs($user)
+            ->putJson('/user/profile', ['name' => 'New Name', 'phone' => '+15551000000'])
+            ->assertOk();
+
+        $this->assertSame('New Name', $user->fresh()->name);
+    }
+
+    public function test_update_profile_keeps_a_shared_contact_phone_where_no_phone_signs_in(): void
+    {
+        \call_user_func('config', [
+            'magic-starter.features' => [
+                Features::extendedProfile(),
+            ],
+        ]);
+        ProfileControllerTestUser::query()->create([
+            'name' => 'Holder',
+            'email' => 'holder@example.com',
+            'phone' => '+15551000000',
+        ]);
+        $user = ProfileControllerTestUser::query()->create([
+            'name' => 'Other',
+            'email' => 'other@example.com',
+        ]);
+        $this->actingAs($user);
+
+        $this->putJson('/user/profile', ['phone' => '+15551000000'])->assertOk();
+
+        $this->assertSame('+15551000000', $user->fresh()->phone);
     }
 
     public function test_update_profile_updates_authenticated_user_using_contract_action(): void

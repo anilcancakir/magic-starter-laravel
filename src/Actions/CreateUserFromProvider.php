@@ -2,19 +2,17 @@
 
 namespace AnilcanCakir\MagicStarter\Actions;
 
+use AnilcanCakir\MagicStarter\Actions\Concerns\BuildsPasswordlessAccounts;
 use AnilcanCakir\MagicStarter\Contracts\ConnectsSocialAccounts;
 use AnilcanCakir\MagicStarter\Contracts\CreatesUsersFromProvider;
-use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
-use AnilcanCakir\MagicStarter\Support\RequestLocaleDetector;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Str;
 
 /**
  * Default action creating the account a new provider identity signs in as.
@@ -26,6 +24,8 @@ use Illuminate\Support\Str;
  */
 class CreateUserFromProvider implements CreatesUsersFromProvider
 {
+    use BuildsPasswordlessAccounts;
+
     public function __construct(
         protected ConnectsSocialAccounts $connector,
     ) {}
@@ -49,7 +49,14 @@ class CreateUserFromProvider implements CreatesUsersFromProvider
             //    rather than taken from input, so it is force-filled past a
             //    consumer model's `$fillable`, which rarely lists `email_verified_at`.
             $userModel = MagicStarter::userModel();
-            $user = $userModel::query()->forceCreate($this->attributesFor($identity, $request));
+            //    A provider may send no name at all: Apple does so only on the
+            //    first authorisation.
+            $user = $userModel::query()->forceCreate($this->passwordlessAttributes(
+                $identity->name,
+                $identity->email,
+                $identity->emailVerified,
+                $request,
+            ));
 
             // 2. Link the identity. The unique (provider, provider_user_id) index
             //    is what stops a concurrent first sign-in from linking twice.
@@ -69,56 +76,5 @@ class CreateUserFromProvider implements CreatesUsersFromProvider
 
             return $user;
         });
-    }
-
-    /**
-     * Build the new user's attributes.
-     *
-     * Locale and timezone are written only when the feature that ships their
-     * column is on, matching `CreateUser`.
-     *
-     * @return array<string, mixed>
-     */
-    private function attributesFor(VerifiedIdentity $identity, Request $request): array
-    {
-        $defaults = config('magic-starter.defaults', []);
-
-        $attributes = [
-            'name' => $this->nameFor($identity),
-            'email' => $identity->email,
-            'password' => null,
-            'email_verified_at' => $identity->emailVerified ? now() : null,
-        ];
-
-        if (Features::hasExtendedProfileFeatures()) {
-            $attributes['locale'] = RequestLocaleDetector::detectLocale($request)
-                ?? ($defaults['locale'] ?? 'en');
-        }
-
-        if (Features::hasTimezoneOrExtendedProfileFeatures()) {
-            $attributes['timezone'] = RequestLocaleDetector::detectTimezone($request)
-                ?? ($defaults['timezone'] ?? 'UTC');
-        }
-
-        return $attributes;
-    }
-
-    /**
-     * The provider's name, else the address's local part.
-     *
-     * Apple sends the name only on the first authorisation and some providers
-     * never do, while the `name` column is required.
-     */
-    private function nameFor(VerifiedIdentity $identity): string
-    {
-        $name = trim((string) $identity->name);
-
-        if ($name !== '') {
-            return $name;
-        }
-
-        $localPart = Str::before((string) $identity->email, '@');
-
-        return $localPart !== '' ? $localPart : 'User';
     }
 }

@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Integration tests for Guest to Registered conversion.
@@ -236,6 +237,60 @@ class GuestConversionTest extends TestCase
         $fresh = $user->fresh();
         $this->assertFalse((bool) $fresh->is_guest, 'Regular user must not become a guest');
         $this->assertSame('Jane Doe', $fresh->name);
+    }
+
+    public function test_one_field_is_updated_without_the_name(): void
+    {
+        /** @var ConcreteUser $user */
+        $user = ConcreteUser::create([
+            'name' => 'John Doe',
+            'email' => 'john@example.com',
+            'is_guest' => false,
+        ]);
+
+        $this->actingAs($user)
+            ->putJson('/user/profile', [
+                'timezone' => 'Europe/Istanbul',
+            ])
+            ->assertOk();
+
+        $fresh = $user->fresh();
+        $this->assertSame('Europe/Istanbul', $fresh->timezone);
+        $this->assertSame('John Doe', $fresh->name);
+        $this->assertSame('john@example.com', $fresh->email);
+    }
+
+    #[DataProvider('emptyNames')]
+    public function test_a_name_is_never_cleared(bool $isGuest, ?string $name): void
+    {
+        /** @var ConcreteUser $user */
+        $user = ConcreteUser::create([
+            'name' => 'John Doe',
+            'is_guest' => $isGuest,
+        ]);
+
+        $this->actingAs($user)
+            ->putJson('/user/profile', [
+                'name' => $name,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['name']);
+
+        $this->assertSame('John Doe', $user->fresh()->name);
+    }
+
+    /**
+     * @return array<string, array{bool, string|null}>
+     */
+    public static function emptyNames(): array
+    {
+        return [
+            'null' => [false, null],
+            'empty' => [false, ''],
+            'blank' => [false, '   '],
+            'guest, null' => [true, null],
+            'guest, empty' => [true, ''],
+        ];
     }
 
     /**

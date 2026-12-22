@@ -129,7 +129,7 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
         });
 
         Route::prefix('auth')->middleware(['throttle:magic-starter-otp'])->group(function (): void {
-            if (Features::hasPhoneOtpFeatures()) {
+            if (Features::hasPhoneOtpFeatures() || Features::hasEmailOtpFeatures()) {
                 Route::post('otp/send', [OtpController::class, 'send']);
                 Route::post('otp/verify', [OtpController::class, 'verify']);
             }

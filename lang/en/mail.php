@@ -25,4 +25,16 @@ return [
         'action' => 'Verify Email',
     ],
 
+    /*
+     * The one-time code mail. It goes to an address that may hold no account, so
+     * it promises none, and the subject stays free of the code because mail logs
+     * keep subjects.
+     */
+    'otp' => [
+        'subject' => 'Your sign-in code',
+        'code' => 'Your sign-in code is **:code**.',
+        'expires' => 'The code works once and expires in :minutes minutes.',
+        'discard' => 'If you did not ask for this code, you can ignore this email. Do not share the code with anyone.',
+    ],
+
 ];

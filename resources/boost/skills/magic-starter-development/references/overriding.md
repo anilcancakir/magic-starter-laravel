@@ -54,7 +54,9 @@ Most apps override nothing. Extend a model with your domain relations (a `Team` 
 | `RevokesApiTokens` | `RevokeApiTokens` | `revoke(Authenticatable $user, ?string $tokenId = null): void` |
 | `CreatesGuestUsers` | `CreateGuestUser` | `create(array $input): Authenticatable` |
 | `SendsOtpCodes` | `LogOtpProvider` | `send(string $phone, string $code): void` |
-| `VerifiesOtpCodes` | `CacheOtpVerifier` | `verify(string $phone, string $code): bool` |
+| `SendsEmailOtpCodes` | `SendEmailOtpCode` | `send(string $email, string $code): void` |
+| `VerifiesOtpCodes` | `CacheOtpVerifier` | `verify(string $recipient, string $code): bool` |
+| `ResolvesOtpUsers` | `ResolveOtpUser` | `resolve(string $field, string $recipient, ?string $name, Request $request): ?Model` |
 | `EnablesTwoFactorAuthentication` | `EnableTwoFactorAuthentication` | `enable(mixed $user): array` |
 | `ConfirmsTwoFactorAuthentication` | `ConfirmTwoFactorAuthentication` | `confirm(mixed $user, string $code): void` |
 | `DisablesTwoFactorAuthentication` | `DisableTwoFactorAuthentication` | `disable(mixed $user): void` |

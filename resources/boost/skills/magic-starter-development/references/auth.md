@@ -6,7 +6,9 @@
 - `src/Actions/CreateGuestUser.php`: guest sign-in keyed by `device_id`
 - `src/Actions/CreateUserFromProvider.php`: social sign-up
 - `src/Actions/LogOtpProvider.php`: the default OTP sender (it only logs; replace it in production)
-- `src/Actions/CacheOtpVerifier.php`: the OTP verifier, a one-time cache pull
+- `src/Actions/SendEmailOtpCode.php`: the default email OTP sender (queues `EmailOtpNotification`)
+- `src/Actions/CacheOtpVerifier.php`: the OTP verifier, single use with a guess limit
+- `src/Actions/ResolveOtpUser.php`: who a verified code signs in as, and the account it creates
 - `src/Http/Controllers/Concerns/AuthenticatesUsers.php`: token creation and the response shape
 - `src/Http/Requests/LoginRequest.php`, `RegisterRequest.php`: rules that follow the identity strategy
 - `src/Actions/IssueDeviceCode.php`, `ExchangeDeviceCode.php`, `ApproveDeviceCode.php`: the `device-code` sign-in (contracts `IssuesDeviceCodes`, `ExchangesDeviceCodes`, `ApprovesDeviceCodes`)
@@ -50,14 +52,16 @@
 - The approver endpoints answer one 404 `invalid_code` for every code that cannot be decided, 422 `code_must_be_typed` for `entry: link` from another network, 423 `step_up_required` for confirmed 2FA without a proof, 403 `forbidden` for a guest, a token that cannot `*` or one older than `device_code.max_token_age`, and 429 `too_many_attempts` from `magic-starter-device-approve`. Never log a `user_code` or `device_code`.
 - The host sets `MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI` (issuing throws without it) and schedules `model:prune --model="AnilcanCakir\MagicStarter\Models\DeviceCode"`; the package schedules neither.
 
-### The OTP flow uses two contracts
+### The OTP flow serves two channels through four contracts
 
-- `SendsOtpCodes` is bound to `LogOtpProvider`, which writes the code with `Log::info()` and does nothing else; bind your own for real SMS or push delivery.
-- `VerifiesOtpCodes` is bound to `CacheOtpVerifier`, which calls `Cache::pull('otp_' . $phone)`: the first read consumes the code, so a code works once.
-- The verifier sets no TTL; the code lives as long as whoever cached it decided.
+- `POST auth/otp/send` and `auth/otp/verify` take exactly one of `phone` (`phone-otp`) and `email` (`email-otp`); with `phone-otp` alone an `email` beside the phone is ignored.
+- `SendsOtpCodes` is bound to `LogOtpProvider`, which writes the code with `Log::info()` and does nothing else; bind your own for SMS. It never gets an email: `SendsEmailOtpCodes` does, and its default queues a translated mail with an encrypted payload.
+- `VerifiesOtpCodes` serves both, with the phone or the lower-cased email as its first argument. `CacheOtpVerifier` passes a code once and refuses it after twice `otp.max_guesses` wrong guesses (the routes give one IP `otp.max_guesses`); a replacement bounds the guesses itself. `CacheOtpVerifier::key()` names the cache entry and `TTL_SECONDS` its life.
+- `ResolvesOtpUsers` decides the account. `otp.registration` (default off) creates a passwordless one for an unknown recipient as a social sign-up does; off, the answer is 404. An account whose email was never verified is claimed as `ResolveSocialUser` claims it; 409 `email_unconfirmed` when it holds a confirmed provider link, belongs to a guest, stores another address than the code went to (an accent-blind MySQL collation), or is an unverified account of a model without `MustVerifyEmail`. A replacement compares the stored address itself, and refuses with `new OtpSignInRefused('code', 'message')`.
+- The `magic-starter-otp` limiter also limits sends per recipient across addresses: `otp.max_sends` per `otp.send_window_minutes`, `otp.resend_seconds` apart; one IP gets half of them, rounded up, and `otp.max_sends_per_ip` over all recipients.
 
 ### The auth response (`AuthenticatesUsers`)
 
 - `createAuthToken()` calls `$user->createToken('auth_token')`; the optional `name`, `abilities` and `minutes` arguments (used by the device-code mint) override the name, the `['*']` abilities and the lifetime. When `token_expiration_minutes` (or `remember_me_expiration_minutes` for a `remember_me` sign-in) is a positive number, the token gets that expiry; then `ip_address` and `user_agent` are force-filled onto the package's `PersonalAccessToken`, which carries those columns.
 - `authenticatedResponse()` sets the user resolver on both the injected `$request` and `app('request')`, so a nested resource (`TeamResource`, for example) can call `$request->user()` before Sanctum's middleware has run.
-- The envelope is `{data: {user, token}, message}`, plus `data.deletion_cancelled: true` when the sign-in cancelled a scheduled account deletion. On a password login, a social sign-in or a sign-in handoff, a user with confirmed two-factor gets `{two_factor: true, two_factor_token}` instead (see `two-factor.md`); registration, guest sign-in and `POST auth/otp/verify` issue the token directly.
+- The envelope is `{data: {user, token}, message}`, plus `data.deletion_cancelled: true` when the sign-in cancelled a scheduled account deletion. On a password login, a one-time code, a social sign-in or a sign-in handoff, a user with confirmed two-factor gets `{two_factor: true, two_factor_token}` instead (see `two-factor.md`); registration and guest sign-in issue the token directly.

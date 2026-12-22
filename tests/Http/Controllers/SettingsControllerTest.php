@@ -98,6 +98,8 @@ class SettingsControllerTest extends TestCase
             ->assertJsonPath('features.email_verification', false)
             ->assertJsonPath('features.guest_auth', false)
             ->assertJsonPath('features.phone_otp', false)
+            ->assertJsonPath('features.email_otp', false)
+            ->assertJsonPath('features.otp_registration', false)
             ->assertJsonPath('features.newsletter', false)
             ->assertJsonPath('features.extended_profile', false)
             ->assertJsonPath('features.two_factor_authentication', false)
@@ -132,6 +134,35 @@ class SettingsControllerTest extends TestCase
         ]);
 
         $this->getJson('/settings')->assertOk()->assertJsonPath('features.releases', true);
+    }
+
+    /**
+     * A client offers "continue with email" and a name field only when the server accepts them.
+     */
+    public function test_settings_reflects_the_email_code_and_its_registration(): void
+    {
+        config([
+            'magic-starter.features' => [
+                Features::emailOtp(),
+            ],
+        ]);
+
+        $this->getJson('/settings')
+            ->assertOk()
+            ->assertJsonPath('features.email_otp', true)
+            ->assertJsonPath('features.phone_otp', false)
+            ->assertJsonPath('features.otp_registration', false);
+
+        config(['magic-starter.otp.registration' => true]);
+
+        $this->getJson('/settings')->assertOk()->assertJsonPath('features.otp_registration', true);
+    }
+
+    public function test_settings_reports_no_code_registration_without_a_code_channel(): void
+    {
+        config(['magic-starter.otp.registration' => true]);
+
+        $this->getJson('/settings')->assertOk()->assertJsonPath('features.otp_registration', false);
     }
 
     /**

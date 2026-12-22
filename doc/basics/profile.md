@@ -59,15 +59,17 @@ Updates the authenticated user's profile information.
 
 | Field | Type | Rules |
 |-------|------|-------|
-| `name` | string | Required (nullable for guests), min:2, max:255 |
+| `name` | string | Optional, but never empty when sent; min:2, max:255 |
 | `email` | string | Nullable, valid email, max:255, unique per user table |
-| `phone` | string | Nullable, max:20, E.164 format (requires `extended-profile` feature) |
+| `phone` | string | Nullable, max:20, E.164 format (requires `extended-profile` feature). With `phone-otp` or `auth.phone` on, 422 when another account holds a number that is new to this one |
 | `timezone` | string | Nullable, valid IANA timezone (requires `extended-profile` or `timezones` feature) |
 | `locale` | string | Nullable, must be in `magic-starter.supported_locales` (requires `extended-profile` feature) |
 
 Guest users may additionally pass `password` and `password_confirmation` to upgrade their account in a single call. The password must be at least 8 characters with letters, numbers, and mixed case. When a guest provides an email/phone and a password, they are automatically converted to a full user (`is_guest` becomes `false`). The conversion dispatches `AnilcanCakir\MagicStarter\Events\GuestConverted` once, after the transaction commits, from this endpoint or from a guest setting a first password; listen to it for anything a host does for a new registered account, such as a welcome message.
 
-When the email changes and the `email-verification` feature is enabled, `email_verified_at` is reset to `null` and a new verification notification is sent.
+When the email changes and the `email-verification` feature is enabled, `email_verified_at` is reset to `null` and a new verification notification is sent. With `email-otp` on and `email-verification` off it is reset too, without the notification: a sign-in by code proves the new address.
+
+A field that is not sent keeps its value, so one field can be updated alone.
 
 ### Request Example
 
@@ -368,6 +370,8 @@ This endpoint intentionally does not require authentication. It only exposes all
         "email_verification": true,
         "guest_auth": false,
         "phone_otp": false,
+        "email_otp": false,
+        "otp_registration": false,
         "newsletter": true,
         "extended_profile": true,
         "two_factor_authentication": true,
