@@ -135,6 +135,19 @@ class StepUpTest extends TestCase
         $this->assertNotNull($user->fresh()->two_factor_confirmed_at);
     }
 
+    public function test_a_password_sent_as_an_array_is_refused_like_a_wrong_one(): void
+    {
+        $user = $this->makePasswordUser(twoFactor: true);
+
+        $this->sendAs($user, 'DELETE', '/user', [
+            'password' => [self::PASSWORD],
+        ])
+            ->assertStatus(422)
+            ->assertJsonCount(1, 'errors.password');
+
+        $this->assertNull($user->fresh()->deletion_scheduled_at);
+    }
+
     public function test_a_password_user_with_a_wrong_password_is_refused(): void
     {
         $user = $this->makePasswordUser(twoFactor: true);

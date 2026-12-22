@@ -167,6 +167,8 @@ The route prefix is read from `config('magic-starter.route_prefix')` (default: `
 | `magic-starter-releases` | 60 / minute | `ip` |
 | `magic-starter-push-test` | 5 / minute | `user.id` or `ip` |
 
+The request field in a key counts as empty unless it is a string: a limiter runs before validation. `email` is lowercased and trimmed first, so every spelling of one address shares a bucket.
+
 The support routes carry their own limiters, described with the [support desk](../basics/support.md).
 
 The `magic-starter-otp` limiter is a single named limiter that branches internally on whether the request path contains `otp/send`. The recipient is the phone, or the email in lower case.
