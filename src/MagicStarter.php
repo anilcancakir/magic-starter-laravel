@@ -30,6 +30,13 @@ class MagicStarter
     public const DEFAULT_EXTERNAL_ID_PREFIX = 'user_';
 
     /**
+     * Stands on a token another session opened, through a handoff or a device
+     * code, beside its other abilities, and grants nothing. The identity limiter
+     * counts such tokens together, because one session can open any number.
+     */
+    public const OPENED_SESSION_ABILITY = 'magic-starter:opened-session';
+
+    /**
      * Indicates whether package routes should be ignored.
      */
     protected static bool $ignoreRoutes = false;

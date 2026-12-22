@@ -39,4 +39,4 @@ When the user has confirmed two-factor, a password login, a one-time code, a soc
 - `two_factor.geoip_db_path` (default `null`) points at a MaxMind database that `SessionLocation` reads to show a location on the sessions list; null turns that off and nothing else breaks.
 - Keep `challenge_token_ttl` long enough for the user to switch to the authenticator app and short enough to limit exposure.
 - Make and read a `two_factor_token` with `Support\TwoFactorChallengeToken`; the endpoint and its limiter both use it.
-- A route of your own that asks for the password or a code takes `throttle:magic-starter-identity-check`, one budget over all of them (10 a minute and 30 an hour per session, 100 an hour per account; the sessions a handoff opened count as one).
+- A route of your own that asks for the password or a code takes `throttle:magic-starter-identity-check` after its `auth` middleware, one budget over all of them (10 a minute and 30 an hour per session, 100 an hour per account; the sessions a handoff or a device code opened count as one).

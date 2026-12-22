@@ -1272,27 +1272,23 @@ class MagicStarterServiceProvider extends ServiceProvider
         return (($challenge['handoff'] ?? false) === true ? 'handoff|' : '') . $challenge['user_id'];
     }
 
-    /**
-     * Whether the request is for the package's native social token route and proves no bearer: only a connect does.
-     */
-    private function isSocialSignIn(Request $request): bool
+    private function isSocialTokenRoute(Request $request): bool
     {
-        return is_a((string) $request->route()?->getControllerClass(), Http\Controllers\SocialTokenController::class, true)
-            && $request->input('intent') !== Social\SocialFlowStore::INTENT_CONNECT;
+        return is_a((string) $request->route()?->getControllerClass(), Http\Controllers\SocialTokenController::class, true);
     }
 
     /**
      * The session the caller is on, among those of its account.
      *
-     * A session can open any number of others through a handoff, so all of those count as one.
+     * A session can open any number of others through a handoff or a device code, so all of those count as one.
      */
     private function sessionKey(Request $request, Authenticatable $caller): string
     {
         $token = method_exists($caller, 'currentAccessToken') ? $caller->currentAccessToken() : null;
 
         if ($token instanceof Model) {
-            return in_array(Http\Controllers\HandoffController::TOKEN_ABILITY, (array) $token->getAttribute('abilities'), true)
-                ? 'handoff'
+            return in_array(MagicStarter::OPENED_SESSION_ABILITY, (array) $token->getAttribute('abilities'), true)
+                ? 'opened'
                 : 'token|' . $token->getKey();
         }
 
@@ -1512,12 +1508,19 @@ class MagicStarterServiceProvider extends ServiceProvider
 
         // A signed-in request that proves who is asking, by a password or a code.
         // Every such route shares the budgets. The one of the session comes first
-        // and is the smaller, and the sessions a handoff opened share one, so
+        // and is the smaller, and the sessions another session opened share one, so
         // whoever holds a session cannot use up what the owner needs to end it.
         RateLimiter::for('magic-starter-identity-check', function ($request) {
-            $caller = Auth::guard('sanctum')->user() ?? $request->user();
+            $social = $this->isSocialTokenRoute($request);
 
-            if ($caller === null || $this->isSocialSignIn($request)) {
+            // The caller the route let in is the one whose proof is checked. The
+            // social token route has no guard of its own and reads the bearer.
+            $caller = $social
+                ? Auth::guard('sanctum')->user()
+                : $request->user() ?? Auth::guard('sanctum')->user();
+
+            // On that route only a connect proves a bearer.
+            if ($caller === null || ($social && $request->input('intent') !== Social\SocialFlowStore::INTENT_CONNECT)) {
                 return Limit::none();
             }
 
@@ -1528,11 +1531,18 @@ class MagicStarterServiceProvider extends ServiceProvider
                 Limit::perHour(30)->by('session-hour|' . $session),
             ];
 
-            // The package refuses a token without the required ability before it
-            // checks a proof, so such a token must not spend what the account has.
-            return Http\Middleware\RequireTokenAbility::allows($caller)
-                ? [...$limits, Limit::perHour(100)->by('account-hour|' . $account)]
-                : $limits;
+            // A token without the required ability is refused before a proof is
+            // checked, where the route asks for the ability, so there it must not
+            // spend what the account has.
+            $asksForAbility = $social || in_array(
+                Http\Middleware\RequireTokenAbility::class,
+                $request->route()?->gatherMiddleware() ?? [],
+                true,
+            );
+
+            return $asksForAbility && ! Http\Middleware\RequireTokenAbility::allows($caller)
+                ? $limits
+                : [...$limits, Limit::perHour(100)->by('account-hour|' . $account)];
         });
 
         // Public settings

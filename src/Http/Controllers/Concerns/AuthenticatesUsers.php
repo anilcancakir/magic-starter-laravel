@@ -4,7 +4,6 @@ namespace AnilcanCakir\MagicStarter\Http\Controllers\Concerns;
 
 use AnilcanCakir\MagicStarter\Contracts\CancelsUserDeletion;
 use AnilcanCakir\MagicStarter\Features;
-use AnilcanCakir\MagicStarter\Http\Controllers\HandoffController;
 use AnilcanCakir\MagicStarter\Http\Resources\UserResource;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Social\StepUpConfirmations;
@@ -267,13 +266,13 @@ trait AuthenticatesUsers
     }
 
     /**
-     * The abilities of a sign-in's token: all of them, and for a handoff the mark of where it came from.
+     * The abilities of a sign-in's token: all of them, and for a handoff the mark that another session opened it.
      *
      * @return list<string>
      */
     protected function signInAbilities(bool $handoff): array
     {
-        return $handoff ? ['*', HandoffController::TOKEN_ABILITY] : ['*'];
+        return $handoff ? ['*', MagicStarter::OPENED_SESSION_ABILITY] : ['*'];
     }
 
     /**

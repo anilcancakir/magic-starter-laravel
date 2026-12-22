@@ -354,6 +354,7 @@ class DeviceCodeTvTest extends TestCase
         $this->assertSame('Watchools (tvOS)', $token->name);
         $this->assertSame([
             'app',
+            MagicStarter::OPENED_SESSION_ABILITY,
         ], $token->abilities);
         $this->assertTrue($token->expires_at->equalTo(now()->addMinutes(129600)));
         $this->assertSame('198.51.100.4', $token->ip_address);
@@ -412,6 +413,7 @@ class DeviceCodeTvTest extends TestCase
 
         $this->assertSame([
             'device',
+            MagicStarter::OPENED_SESSION_ABILITY,
         ], Sanctum::personalAccessTokenModel()::findToken($plain)?->abilities);
 
         $this->withToken($plain)->getJson('/auth/device/BCDF-GHJK')->assertForbidden();
@@ -427,6 +429,7 @@ class DeviceCodeTvTest extends TestCase
 
         $this->assertSame([
             'app',
+            MagicStarter::OPENED_SESSION_ABILITY,
         ], Sanctum::personalAccessTokenModel()::findToken($plain)?->abilities);
     }
 
@@ -444,6 +447,7 @@ class DeviceCodeTvTest extends TestCase
         $this->assertSame([
             'tv',
             'read',
+            MagicStarter::OPENED_SESSION_ABILITY,
         ], Sanctum::personalAccessTokenModel()::findToken($plain)?->abilities);
     }
 

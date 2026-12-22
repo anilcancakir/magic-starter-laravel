@@ -2,7 +2,6 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Http;
 
-use AnilcanCakir\MagicStarter\Http\Controllers\HandoffController;
 use AnilcanCakir\MagicStarter\Http\Requests\Concerns\ConfirmsIdentity;
 use AnilcanCakir\MagicStarter\Http\Requests\ConfirmTwoFactorRequest;
 use AnilcanCakir\MagicStarter\MagicStarter;
@@ -15,6 +14,8 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Routing\Route;
+use Illuminate\Session\ArraySessionHandler;
+use Illuminate\Session\Store;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -177,19 +178,35 @@ final class IdentityCheckLimitTest extends TestCase
     }
 
     /**
-     * One session can mint any number of others through a handoff, so those share what one session has.
+     * One session can open any number of others through a handoff or a device code, so those share what one has, and
+     * the owner's own session is left with enough of the account's to end them.
      */
-    public function test_the_sessions_a_handoff_opened_share_one_budget(): void
+    public function test_the_sessions_another_session_opened_share_one_budget(): void
     {
         $ada = $this->makeUser('ada@example.com');
-        $handedOff = fn (): string => $ada->createToken('device', ['*', HandoffController::TOKEN_ABILITY])->plainTextToken;
+        $opened = fn (string $ability): string => $ada
+            ->createToken('device', [$ability, MagicStarter::OPENED_SESSION_ABILITY])
+            ->plainTextToken;
+        $stolen = $this->signIn($ada);
 
-        foreach (range(1, 10) as $ignored) {
-            $this->attempt($handedOff(), '/two-factor-recovery-codes/show')->assertUnprocessable();
+        foreach (range(1, 3) as $ignored) {
+            foreach (range(1, 10) as $attempt) {
+                $this->attempt($stolen, '/two-factor-recovery-codes/show')->assertUnprocessable();
+                $this->attempt($opened($attempt % 2 === 0 ? '*' : 'device'), '/two-factor-recovery-codes/show')
+                    ->assertUnprocessable();
+            }
+            $this->attempt($opened('*'), '/two-factor-recovery-codes/show')->assertTooManyRequests();
+            $this->travel(61)->seconds();
         }
+        $this->attempt($opened('*'), '/two-factor-recovery-codes/show')->assertTooManyRequests();
+        $this->attempt($opened('device'), '/two-factor-recovery-codes/show')->assertTooManyRequests();
 
-        $this->attempt($handedOff(), '/two-factor-recovery-codes/show')->assertTooManyRequests();
-        $this->attempt($this->signIn($ada), '/two-factor-recovery-codes/show')->assertUnprocessable();
+        $own = $this->signIn($ada);
+        Auth::forgetGuards();
+        $this->withToken($own)
+            ->deleteJson('/sessions/other', ['password' => 'Password-123'])
+            ->assertSuccessful();
+        $this->assertSame(1, $ada->tokens()->count());
     }
 
     /**
@@ -198,13 +215,19 @@ final class IdentityCheckLimitTest extends TestCase
     #[TestWith(['host/{provider}/check', 'sanctum', null])]
     #[TestWith(['host/check', 'sanctum', 'app'])]
     #[TestWith(['host/check', 'web', null])]
+    #[TestWith(['host/check', 'staff', null])]
     public function test_a_route_of_the_app_is_limited_for_every_caller(string $uri, string $guard, ?string $ability): void
     {
-        config(['magic-starter.required_ability' => $ability]);
+        config([
+            'magic-starter.required_ability' => $ability,
+            'auth.guards.staff' => ['driver' => 'session', 'provider' => 'users'],
+        ]);
         Routes::post($uri, fn (): Response => response()->noContent())
             ->middleware(["auth:{$guard}", 'throttle:magic-starter-identity-check']);
         $ada = $this->makeUser('ada@example.com');
-        $guard === 'web' ? $this->actingAs($ada, 'web') : $this->withToken($ada->createToken('partner', ['read'])->plainTextToken);
+        $guard === 'sanctum'
+            ? $this->withToken($ada->createToken('partner', ['read'])->plainTextToken)
+            : $this->actingAs($ada, $guard);
         $path = str_replace('{provider}', 'google', $uri);
 
         foreach (range(1, 10) as $ignored) {
@@ -215,23 +238,68 @@ final class IdentityCheckLimitTest extends TestCase
     }
 
     /**
-     * Such a token is refused before anything is checked, so it must not spend what the account has.
+     * The password checked is the one of the caller the route let in, so a bearer beside it pays for nothing.
      */
-    public function test_a_token_without_the_required_ability_spends_only_its_own_budget(): void
+    public function test_a_bearer_of_another_account_does_not_pay_for_the_caller_of_the_route(): void
+    {
+        config(['auth.guards.staff' => ['driver' => 'session', 'provider' => 'users']]);
+        Routes::post('host/check', fn (): Response => response()->noContent())
+            ->middleware(['auth:staff', 'throttle:magic-starter-identity-check']);
+        $ada = $this->makeUser('ada@example.com');
+        $grace = $this->makeUser('grace@example.com');
+        $check = function () use ($ada, $grace): TestResponse {
+            Auth::forgetGuards();
+
+            return $this->actingAs($ada, 'staff')->withToken($this->signIn($grace))->postJson('host/check');
+        };
+
+        foreach (range(1, 10) as $ignored) {
+            $check()->assertNoContent();
+        }
+
+        $check()->assertTooManyRequests();
+    }
+
+    public function test_two_cookie_sessions_of_an_account_have_a_budget_each(): void
     {
         $ada = $this->makeUser('ada@example.com');
-        config(['magic-starter.required_ability' => 'app']);
-        $limits = function (string $token): array {
-            Auth::forgetGuards();
+        $key = function (string $id) use ($ada): string {
+            $session = new Store('session', new ArraySessionHandler(10), str_repeat($id, 40));
             $request = Request::create('/two-factor-recovery-codes/show', 'POST');
+            $request->setLaravelSession($session);
+            $request->setUserResolver(fn (): IdentityCheckLimitTestUser => $ada);
+
+            return Arr::wrap(call_user_func(RateLimiter::limiter('magic-starter-identity-check'), $request))[0]->key;
+        };
+
+        $this->assertSame($key('a'), $key('a'));
+        $this->assertNotSame($key('a'), $key('b'));
+    }
+
+    /**
+     * The package refuses such a token before anything is checked, so it must not spend what the account has. A route
+     * that does not refuse it checks the proof, so there it does.
+     */
+    public function test_a_token_without_the_required_ability_spends_the_account_only_where_it_is_let_in(): void
+    {
+        Routes::post('host/check', fn (): Response => response()->noContent())->middleware('auth:sanctum');
+        $ada = $this->makeUser('ada@example.com');
+        config(['magic-starter.required_ability' => 'app']);
+        $limits = function (string $token, string $path): array {
+            Auth::forgetGuards();
+            $request = Request::create($path, 'POST');
             $request->headers->set('Authorization', "Bearer {$token}");
+            $route = Routes::getRoutes()->match($request);
+            $request->setRouteResolver(fn (): Route => $route);
             $this->app->instance('request', $request);
 
             return Arr::wrap(call_user_func(RateLimiter::limiter('magic-starter-identity-check'), $request));
         };
+        $partner = $ada->createToken('partner', ['read'])->plainTextToken;
 
-        $this->assertCount(2, $limits($ada->createToken('partner', ['read'])->plainTextToken));
-        $this->assertCount(3, $limits($ada->createToken('phone', ['app'])->plainTextToken));
+        $this->assertCount(2, $limits($partner, '/two-factor-recovery-codes/show'));
+        $this->assertCount(3, $limits($partner, '/host/check'));
+        $this->assertCount(3, $limits($ada->createToken('phone', ['app'])->plainTextToken, '/two-factor-recovery-codes/show'));
     }
 
     public function test_only_a_social_connect_counts_on_the_native_token_route(): void
