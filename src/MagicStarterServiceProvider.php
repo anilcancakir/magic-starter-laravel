@@ -1229,17 +1229,18 @@ class MagicStarterServiceProvider extends ServiceProvider
     }
 
     /**
-     * The part of the guess limit's key that names the recipient and its current code.
+     * The part of the guess limit's key that names the recipient and the latest send to it.
      *
-     * With no code cached the recipient alone is counted, so guessing at nothing
-     * stays limited. The difference tells nothing about accounts, and it stays
-     * that way only while `OtpController::send()` caches a code for every
-     * recipient, whether or not an account holds it.
+     * With no send in the life of a code the recipient alone is counted, so
+     * guessing at nothing stays limited. The count shows that a code was sent,
+     * as the send limit does, but not whether it was used or an account holds
+     * the recipient: `OtpController::send()` caches an id for every recipient,
+     * and nothing deletes it when the code is used.
      */
     private function otpGuessKey(string $recipientKey): string
     {
         // 1. The bare recipient, spelled as `recipient()` on the requests spells
-        //    it, or the code would not be found.
+        //    it, or the id of the send would not be found.
         $recipient = Str::after($recipientKey, '|');
 
         // 2. Validation has not run yet, and a phone is a cache key as typed (an
@@ -1248,12 +1249,10 @@ class MagicStarterServiceProvider extends ServiceProvider
             return $recipientKey;
         }
 
-        // 3. The code itself stays out of the key.
-        $storedCode = Cache::get(Actions\CacheOtpVerifier::key($recipient));
+        // 3. A random id rather than the code, which is gone once it is used.
+        $sendId = Cache::get(Actions\CacheOtpVerifier::sendKey($recipient));
 
-        return is_string($storedCode)
-            ? $recipientKey . '|' . Actions\CacheOtpVerifier::attempt($recipient, $storedCode)
-            : $recipientKey;
+        return is_string($sendId) ? $recipientKey . '|' . $sendId : $recipientKey;
     }
 
     /**
@@ -1350,8 +1349,8 @@ class MagicStarterServiceProvider extends ServiceProvider
 
             // 1. One address may not spray guesses over many recipients, nor
             //    spend the guesses of one code: `CacheOtpVerifier` allows twice
-            //    as many across addresses. The second limit counts per code, so
-            //    whoever mistyped can ask for a new one and use it.
+            //    as many across addresses. The second limit restarts with every
+            //    send, so whoever mistyped can ask for a new code and use it.
             if (! $request->is('*otp/send*')) {
                 return [
                     Limit::perMinute(30)->by('otp-verify-ip|' . $address),

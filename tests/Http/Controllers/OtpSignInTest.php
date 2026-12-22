@@ -708,7 +708,7 @@ final class OtpSignInTest extends TestCase
     }
 
     /**
-     * The count follows the stored code, so it must run the same for a recipient
+     * The count restarts with every send, so it must run the same for a recipient
      * nobody holds, or the refusals would tell which addresses have an account.
      */
     public function test_the_guess_count_does_not_tell_whether_an_account_exists(): void
@@ -727,6 +727,39 @@ final class OtpSignInTest extends TestCase
             [401, 200, 401, 401, 401, 401, 401, 429, 200, 401, 401, 401, 401, 401, 429],
             array_column($known, 'status'),
         );
+    }
+
+    /**
+     * Only an account, or one the sign-in creates, uses a code, so a count that
+     * restarts with the use would tell a stranger that the address has one.
+     */
+    #[DataProvider('recipients')]
+    public function test_the_guess_count_does_not_tell_that_a_code_was_used(string $field, string $recipient): void
+    {
+        $this->makeUser([
+            'email_verified_at' => now(),
+            'phone' => self::PHONE,
+        ]);
+        $this->freezeSecond();
+        $this->requestCode([$field => $recipient])->assertOk();
+        $code = $this->outbox->codes[$recipient];
+        $stranger = fn (): TestResponse => $this->submitCode(
+            [$field => $recipient, 'code' => $this->wrong($code)],
+            address: '203.0.113.7',
+        );
+
+        $remaining = [
+            $stranger()->headers->get('X-RateLimit-Remaining'),
+            $stranger()->headers->get('X-RateLimit-Remaining'),
+        ];
+        $this->submitCode([$field => $recipient, 'code' => $code], address: '203.0.113.8')->assertOk();
+
+        foreach (range(1, 3) as $ignored) {
+            $remaining[] = $stranger()->assertUnauthorized()->headers->get('X-RateLimit-Remaining');
+        }
+
+        $this->assertSame(['4', '3', '2', '1', '0'], $remaining);
+        $stranger()->assertTooManyRequests();
     }
 
     public function test_two_addresses_do_not_share_a_guess_count(): void

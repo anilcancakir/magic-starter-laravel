@@ -37,17 +37,16 @@ class CacheOtpVerifier implements VerifiesOtpCodes
     }
 
     /**
-     * The name guesses at one stored code are counted under, without showing the code.
+     * The cache key of the random id of a recipient's latest send, which names its guess limit.
      *
-     * The `magic-starter-otp` limiter counts by it as well, so both counts start
-     * again with a newly sent code.
+     * It outlives a used code on purpose: the limiter shows its count, and one
+     * that restarted with the use would tell a stranger that an account exists.
      *
      * @param  string  $recipient  A phone number in E.164 format or a lower-cased email address.
-     * @param  string  $storedCode  The code cached for the recipient, not the one a request guessed.
      */
-    public static function attempt(string $recipient, #[SensitiveParameter] string $storedCode): string
+    public static function sendKey(string $recipient): string
     {
-        return hash('sha256', $recipient . '|' . $storedCode);
+        return self::key($recipient) . '_send';
     }
 
     /**
@@ -68,7 +67,7 @@ class CacheOtpVerifier implements VerifiesOtpCodes
 
         // 1. Take a guess before comparing, so parallel guesses share one count.
         //    It is counted per code: a newly sent one starts from zero.
-        $attempt = self::attempt($recipient, $storedCode);
+        $attempt = hash('sha256', $recipient . '|' . $storedCode);
         $guesses = RateLimiter::hit('otp_guesses_' . $attempt, self::TTL_SECONDS);
 
         if ($guesses > 2 * (int) config('magic-starter.otp.max_guesses', 5)) {

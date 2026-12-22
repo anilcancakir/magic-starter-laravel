@@ -130,22 +130,25 @@ final class RateLimiterAddressKeyTest extends TestCase
     }
 
     /**
-     * A limiter key can end up in a log or a cache listing, so it names the code by a hash.
+     * A limiter key can end up in a log or a cache listing, so the code has no
+     * part in it, not even as a hash of six digits.
      */
-    public function test_the_otp_guess_key_follows_the_stored_code_without_showing_it(): void
+    public function test_the_otp_guess_key_follows_the_send_and_not_the_code(): void
     {
         $guessKey = fn (): string => $this->keysFor('magic-starter-otp', 'POST', '/auth/otp/verify', '203.0.113.7')[1];
 
-        $without = $guessKey();
         Cache::put(CacheOtpVerifier::key('+905550000000'), '482913', 300);
+        $without = $guessKey();
+        Cache::put(CacheOtpVerifier::sendKey('+905550000000'), 'first-send', 300);
         $first = $guessKey();
-        Cache::put(CacheOtpVerifier::key('+905550000000'), '739164', 300);
-        $second = $guessKey();
+        Cache::forget(CacheOtpVerifier::key('+905550000000'));
+        $used = $guessKey();
+        Cache::put(CacheOtpVerifier::sendKey('+905550000000'), 'second-send', 300);
 
         $this->assertSame('203.0.113.7|verify|phone|+905550000000', $without);
-        $this->assertCount(3, array_unique([$without, $first, $second]));
-        $this->assertStringNotContainsString('482913', $first);
-        $this->assertStringNotContainsString('739164', $second);
+        $this->assertSame($without . '|first-send', $first);
+        $this->assertSame($first, $used);
+        $this->assertSame($without . '|second-send', $guessKey());
     }
 
     /**

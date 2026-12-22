@@ -37,7 +37,7 @@ Every path sits under `{prefix}`, the `route_prefix` config value (`api/v1` by d
 | `POST {prefix}/auth/guest` | none | `guest-auth` | 10 a minute per IP and device ID |
 | `POST {prefix}/auth/guest/claim` | `auth:sanctum` | `guest-auth` | 10 a minute per IP |
 | `POST {prefix}/auth/otp/send` | none | `phone-otp` or `email-otp` | 30 per 15 minutes per IP, 3 of them to one recipient; one per 30 seconds and 5 per 15 minutes per recipient |
-| `POST {prefix}/auth/otp/verify` | none | `phone-otp` or `email-otp` | 30 a minute per IP; 5 guesses in 5 minutes per IP and recipient; 10 wrong guesses per code |
+| `POST {prefix}/auth/otp/verify` | none | `phone-otp` or `email-otp` | 30 a minute per IP; 5 guesses per IP for each code sent; 10 wrong guesses per code |
 | `POST {prefix}/auth/two-factor-challenge` | none | `two-factor-authentication` | 5 a minute per IP and challenge token |
 | `PUT {prefix}/user/current-team` | `auth:sanctum` | `teams` | none |
 
@@ -594,7 +594,7 @@ Verifies the code and signs in the user who holds the phone number or the email 
 
 **Middleware:** `throttle:magic-starter-otp`
 
-**Rate Limit:** 30 requests per minute per IP, and `otp.max_guesses` (5) per IP for each code sent. While the recipient has no live code, that second limit counts per IP + recipient over 5 minutes. A refusal is a `429` with `Retry-After` in seconds.
+**Rate Limit:** 30 requests per minute per IP, and `otp.max_guesses` (5) per IP for each code sent, counted on after the code is used. When no code went to the recipient in the last 5 minutes, that second limit counts per IP + recipient over 5 minutes. A refusal is a `429` with `Retry-After` in seconds.
 
 #### Request Body
 
