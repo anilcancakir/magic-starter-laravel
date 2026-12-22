@@ -114,6 +114,8 @@ Provide either `email` or `phone` -- at least one is required.
 
 `remember_me: true` gives the token the `remember_me_expiration_minutes` lifetime instead of `token_expiration_minutes`; when that is `null` the token falls back to `token_expiration_minutes`. When both are `null` the token does not expire unless `sanctum.expiration` says so. See [Configuration](../getting-started/configuration.md).
 
+With `token_idle_minutes` set, a token of any age that went unused for longer than that answers 401 as well. See [Idle Tokens](../getting-started/configuration.md#idle-tokens).
+
 ### Success Response (200)
 
 ```json
@@ -710,6 +712,22 @@ A guest session is not converted by the sign-in: post its token to [`auth/guest/
 
 An email code proves the mailbox, but the account on that address may have been registered by somebody else. When the user model implements `MustVerifyEmail` and the address was never verified, the sign-in claims the account the way a [social sign-in](social-login.md#claiming-an-unverified-account) does: the password is removed, the remember token rotated, the phone removed when `phone-otp` is on, every token, approved device code and provisional provider link deleted, and the address marked verified.
 
+The rest of the row, and whatever was saved in your own tables, stays. Often the first registrant and the person with the code are the same: they signed up with a password and never verified the address. The package cannot tell, so set the rows aside rather than delete them, or require a verified address before sensitive data is saved. `AnilcanCakir\MagicStarter\Events\UnverifiedAccountClaimed` is the point to set them aside: it is dispatched synchronously inside the claim's transaction, before the address is marked verified, with `$event->via` set to `otp`.
+
+```php
+use AnilcanCakir\MagicStarter\Events\UnverifiedAccountClaimed;
+use Illuminate\Support\Facades\Event;
+
+// `set_aside_at` is a column of your own; the app lists only rows where it is null.
+Event::listen(UnverifiedAccountClaimed::class, function (UnverifiedAccountClaimed $event): void {
+    Bookmark::query()
+        ->where('user_id', $event->user->getAuthIdentifier())
+        ->update(['set_aside_at' => now()]);
+});
+```
+
+A listener that throws rolls the claim back and the sign-in answers 500. The code is spent by then, so the person asks for a new one. What rolls back, how to change the user in the listener, and why a password reset does not dispatch the event are described under [Data the first registrant saved](social-login.md#claimed-account-data).
+
 An account with confirmed two-factor is not claimed and meets the challenge. The sign-in is refused with `409 email_unconfirmed` when a provider already proved another owner for the account, when a guest account holds the address, and when the code went to a lookalike of the stored address, which a MySQL collation calls equal (`gmàil.com` and `gmail.com`). A user model that does not implement `MustVerifyEmail` cannot be claimed: its account signs in by an email code only while `email_verified_at` is set. With `email-otp` on, changing the address through `PUT user/profile` clears that column, with or without `email-verification`. A phone has no verified state, so a phone code signs in the account as it is.
 
 <a name="otp-confirm-identity"></a>
@@ -877,7 +895,7 @@ Authorization is enforced via the `switchTo` Gate -- the user must be permitted 
 | Treating a `200` from login as signed in | When the answer carries `"two_factor": true` it holds a `two_factor_token`, not a Sanctum token. Post it to the two-factor challenge. |
 | Letting the reset link open the backend host | Set `MAGIC_STARTER_FRONTEND_URL`; the link is built from `frontend_url`. |
 | Sending the guest token as the bearer on `auth/guest/claim` | Authenticate as the target account and put the guest session's token in the body. |
-| Queueing a listener for `GuestClaimed` | The event runs inside the claim's transaction. Keep the listener synchronous and let it throw to undo the claim. |
+| Queueing a listener for `GuestClaimed` or `UnverifiedAccountClaimed` | The event runs inside the claim's transaction. Keep the listener synchronous and let it throw to undo the claim. |
 | Expecting `auth.phone` or `auth.email` to switch on OTP | They only name the identifiers of the password login and registration. One-time codes need the `phone-otp` or `email-otp` feature. |
 | Binding `SendsOtpCodes` to deliver email codes | It only ever receives phone numbers. Bind `SendsEmailOtpCodes` to replace the package's mail. |
 | Retrying login in a loop | The limiter allows 5 attempts a minute per IP and email, then answers `429`. |
