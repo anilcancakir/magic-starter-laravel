@@ -275,7 +275,10 @@ final class IdentityCheckLimitTest extends TestCase
             );
         };
         $ada = $this->makeUser('ada@example.com');
-        $staff = (new class extends Authenticatable {})->forceFill(['id' => $ada->getKey()]);
+        $staff = (new class extends Authenticatable
+        {
+            protected $keyType = 'string';
+        })->forceFill(['id' => $ada->getKey()]);
 
         $this->assertCount(3, $keys($ada));
         $this->assertSame([], array_intersect($keys($ada), $keys($staff)));
