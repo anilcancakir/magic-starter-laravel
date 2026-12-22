@@ -178,7 +178,7 @@ class ResolveSocialUser implements ResolvesSocialUsers
             }
 
             // 3. Nothing the pre-registrant set may outlive the claim.
-            $severed = $this->dropPreRegistrantAccess($user, $this->unconfirmedLinks);
+            $severed = $this->dropPreRegistrantAccess($user, $this->unconfirmedLinks, $identity->provider);
 
             // 4. The identity is the owner's now, proven by its provider.
             $this->connector->connect($user, $identity, ownerConfirmed: true);

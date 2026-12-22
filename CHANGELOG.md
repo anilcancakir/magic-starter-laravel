@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **An app can clear its own data when a mailbox owner claims an unverified account.** A sign-in by an emailed code or a provider-verified identity that takes over an account whose address was never verified now dispatches `UnverifiedAccountClaimed`, with the `$user` and `$via` (`otp` or the provider's name). It runs synchronously inside the claim's transaction, after the first registrant's password, tokens and other ways in are gone and before the address is marked verified; a listener that throws rolls the claim back, and a queued listener is not supported. Before, the claimant was handed whatever the first registrant had saved in the app's tables, with no point to remove it. Without a listener nothing changes. (`src/Events/UnverifiedAccountClaimed.php`, `src/Actions/Concerns/ClaimsUnverifiedAccounts.php`, `src/Actions/ResolveOtpUser.php`, `src/Actions/ResolveSocialUser.php`, `doc/basics/social-login.md`, `doc/basics/authentication.md`)
+
 ### Fixed
 
 - **The admin panel page no longer says that a panel discovers a resource built on `MagicStarterResource`.** The base class turns Filament's discovery off, so such a resource stayed out of the panel without an error. The page and the skill now say to register it on the plugin or, in a panel that calls `discoverResources()`, to set `$isDiscovered = true` on it. (`doc/basics/admin-panel.md`, `resources/boost/skills/magic-starter-development/references/admin-panel.md`)

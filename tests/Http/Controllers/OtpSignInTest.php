@@ -9,6 +9,7 @@ use AnilcanCakir\MagicStarter\Contracts\SendsEmailOtpCodes;
 use AnilcanCakir\MagicStarter\Contracts\SendsOtpCodes;
 use AnilcanCakir\MagicStarter\Contracts\UpdatesUserProfiles;
 use AnilcanCakir\MagicStarter\Contracts\VerifiesOtpCodes;
+use AnilcanCakir\MagicStarter\Events\UnverifiedAccountClaimed;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\SocialAccount;
@@ -36,6 +37,7 @@ use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\HasApiTokens;
 use Laravel\Sanctum\SanctumServiceProvider;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 
 /**
  * One-time codes over both channels, through the package's own throttled routes.
@@ -400,6 +402,134 @@ final class OtpSignInTest extends TestCase
         $this->assertSame(['auth_token'], DB::table('personal_access_tokens')->pluck('name')->all());
         $this->assertSame(0, SocialAccount::query()->count());
         Event::assertDispatchedTimes(Verified::class, 1);
+    }
+
+    public function test_a_claim_hands_the_account_to_a_listener_once_every_way_in_is_gone(): void
+    {
+        $user = $this->makeUser([
+            'phone' => self::PHONE,
+            'remember_token' => 'pre-registrant',
+        ]);
+        $user->createToken('pre-registrant');
+        $seen = [];
+        $outside = DB::transactionLevel();
+        Event::listen(UnverifiedAccountClaimed::class, function (UnverifiedAccountClaimed $event) use (&$seen): void {
+            $row = DB::table('users')->where('id', $event->user->getAuthIdentifier())->sole();
+            $seen[] = [
+                'via' => $event->via,
+                'email' => $row->email,
+                'password' => $row->password,
+                'phone' => $row->phone,
+                'verified' => $row->email_verified_at,
+                'tokens' => DB::table('personal_access_tokens')->count(),
+                'level' => DB::transactionLevel(),
+            ];
+        });
+        Event::listen(Verified::class, function () use (&$seen): void {
+            $seen[] = 'verified';
+        });
+
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]])
+            ->assertOk()
+            ->assertJsonPath('data.user.id', $user->getKey());
+
+        $this->assertSame(
+            [
+                [
+                    'via' => 'otp',
+                    'email' => self::EMAIL,
+                    'password' => null,
+                    'phone' => null,
+                    'verified' => null,
+                    'tokens' => 0,
+                    'level' => $outside + 1,
+                ],
+                'verified',
+            ],
+            $seen,
+        );
+    }
+
+    public function test_a_listener_that_throws_leaves_the_account_as_it_was(): void
+    {
+        $user = $this->makeUser([
+            'phone' => self::PHONE,
+            'remember_token' => 'pre-registrant',
+        ]);
+        $user->createToken('pre-registrant');
+        $before = DB::table('users')->sole();
+        Event::listen(UnverifiedAccountClaimed::class, function (): void {
+            throw new RuntimeException('The listener failed.');
+        });
+
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]])
+            ->assertInternalServerError();
+
+        $this->assertEquals($before, DB::table('users')->sole());
+        $this->assertNotNull($before->password);
+        $this->assertNull($before->email_verified_at);
+        $this->assertSame(['pre-registrant'], DB::table('personal_access_tokens')->pluck('name')->all());
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $attributes  The account on the address, or null for none.
+     */
+    #[DataProvider('signInsThatClaimNothing')]
+    public function test_a_sign_in_that_claims_nothing_dispatches_no_claim(?array $attributes, int $status): void
+    {
+        config([
+            'magic-starter.features' => [...$this->features(), Features::twoFactorAuthentication()],
+            'magic-starter.otp.registration' => true,
+        ]);
+        Event::fake([
+            UnverifiedAccountClaimed::class,
+        ]);
+
+        if ($attributes !== null) {
+            $this->makeUser($attributes);
+        }
+
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]])
+            ->assertStatus($status);
+
+        Event::assertNotDispatched(UnverifiedAccountClaimed::class);
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>|null, int}>
+     */
+    public static function signInsThatClaimNothing(): array
+    {
+        return [
+            'a settled account' => [['email_verified_at' => '2026-12-01 00:00:00'], 200],
+            'a confirmed second factor' => [
+                ['two_factor_secret' => 'secret', 'two_factor_confirmed_at' => '2026-12-01 00:00:00'],
+                200,
+            ],
+            'a refused guest' => [['is_guest' => true], 409],
+            'a new account' => [null, 200],
+        ];
+    }
+
+    public function test_a_claim_without_a_listener_keeps_the_other_columns(): void
+    {
+        $user = $this->makeUser([
+            'name' => 'Typed by the first registrant',
+            'locale' => 'tr',
+            'timezone' => 'Europe/Istanbul',
+        ]);
+
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]])->assertOk();
+
+        $claimed = $user->fresh();
+        $this->assertNotNull($claimed->email_verified_at);
+        $this->assertSame('Typed by the first registrant', $claimed->name);
+        $this->assertSame('tr', $claimed->locale);
+        $this->assertSame('Europe/Istanbul', $claimed->timezone);
     }
 
     public function test_a_verified_account_keeps_its_password_and_sessions(): void

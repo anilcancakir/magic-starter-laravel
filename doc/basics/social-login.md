@@ -360,6 +360,24 @@ When the user model implements `MustVerifyEmail`, the account's address is still
 
 Apple grants of the deleted links are revoked after the commit. The owner keeps the account's teams and data, and can set a password from the profile.
 
+That data is what the first registrant saved. When your app must not hand it over, listen for `AnilcanCakir\MagicStarter\Events\UnverifiedAccountClaimed` and delete or move your own rows. An [emailed one-time code](authentication.md#otp-unverified-accounts) that claims an account dispatches it too; `$event->via` is `otp` there and the provider's name (`google`) here.
+
+```php
+use AnilcanCakir\MagicStarter\Events\UnverifiedAccountClaimed;
+use Illuminate\Support\Facades\Event;
+
+Event::listen(UnverifiedAccountClaimed::class, function (UnverifiedAccountClaimed $event): void {
+    Bookmark::query()
+        ->where('user_id', $event->user->getAuthIdentifier())
+        ->delete();
+});
+```
+
+It fires once per claim, after the password, the tokens and the provisional links are gone and before the address is marked verified, so a listener for `Verified` no longer sees the deleted rows. `$event->user` carries the claimant's own address, and its row is locked. A sign-in that claims nothing dispatches nothing.
+
+> [!WARNING]
+> The event is dispatched synchronously, inside the claim's transaction, and a queued listener is not supported. A listener that throws rolls the claim back and fails the sign-in: the account keeps its password, tokens and unverified address.
+
 > [!NOTE]
 > The sign-in is still refused with `social_email_taken` when the account's address is verified, when the user model does not implement `MustVerifyEmail`, when the provider does not vouch for the email (Microsoft), when the stored address is only a lookalike of the vouched one (MySQL's default collation holds `gmàil.com` equal to `gmail.com`), when the account holds a confirmed link (a provider already proved an owner, so the address was verified once and has since changed), and when `Features::twoFactorAuthentication()` is on and the account confirmed a second factor: a sign-in never skips it, and a password reset by the same mailbox owner would still meet the challenge. With the package's trait a guest counts as verified and is never claimed.
 

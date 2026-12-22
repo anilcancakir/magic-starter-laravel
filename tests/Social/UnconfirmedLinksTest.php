@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Contracts\ConnectsSocialAccounts;
 use AnilcanCakir\MagicStarter\Contracts\CreatesUsersFromProvider;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesSocialUsers;
 use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
+use AnilcanCakir\MagicStarter\Events\UnverifiedAccountClaimed;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Controllers\EmailVerificationController;
 use AnilcanCakir\MagicStarter\Http\Controllers\PasswordResetController;
@@ -31,6 +32,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
@@ -292,6 +294,111 @@ class UnconfirmedLinksTest extends TestCase
 
         $this->assertSame($user->getKey(), $resolved->getAuthIdentifier());
         $this->assertSame(1, SocialAccount::query()->count());
+    }
+
+    /**
+     * The second sign-in answers through the link the claim wrote, so it hands
+     * nothing over and dispatches nothing.
+     */
+    public function test_a_claim_hands_the_account_to_a_listener_once_every_way_in_is_gone(): void
+    {
+        $user = $this->makeUser();
+        $this->link($user, 'microsoft', 'm-1', false);
+        $user->createToken('pre-registrant-phone');
+        $seen = [];
+        $outside = DB::transactionLevel();
+        Event::listen(UnverifiedAccountClaimed::class, function (UnverifiedAccountClaimed $event) use (&$seen): void {
+            $row = DB::table('users')->where('id', $event->user->getAuthIdentifier())->sole();
+            $seen[] = [
+                'via' => $event->via,
+                'password' => $row->password,
+                'verified' => $row->email_verified_at,
+                'links' => DB::table('social_accounts')->count(),
+                'tokens' => DB::table('personal_access_tokens')->count(),
+                'level' => DB::transactionLevel(),
+            ];
+        });
+
+        $this->resolve($this->google());
+        $this->resolve($this->google());
+
+        $this->assertSame(
+            [
+                [
+                    'via' => 'google',
+                    'password' => null,
+                    'verified' => null,
+                    'links' => 0,
+                    'tokens' => 0,
+                    'level' => $outside + 1,
+                ],
+            ],
+            $seen,
+        );
+    }
+
+    /**
+     * The provider grants are revoked over the network after the commit, so a
+     * claim that rolls back must not have revoked one.
+     */
+    public function test_a_listener_that_throws_leaves_the_account_as_it_was(): void
+    {
+        $this->configureApple();
+        $history = [];
+        $stack = HandlerStack::create(new MockHandler([new Response(200)]));
+        $stack->push(Middleware::history($history));
+        $this->app->make(AppleProviderFactory::class)->setHttpClient(new Client(['handler' => $stack]));
+        $user = $this->makeUser();
+        $this->link($user, 'apple', 'a-1', false, [
+            'client_id' => 'com.example.app',
+            'refresh_token' => 'stored-refresh-token',
+        ]);
+        $user->createToken('pre-registrant-phone');
+        $before = DB::table('users')->sole();
+        Event::listen(UnverifiedAccountClaimed::class, function (): void {
+            throw new RuntimeException('The listener failed.');
+        });
+
+        try {
+            $this->resolve($this->google());
+            $this->fail('The listener failure should have propagated.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('The listener failed.', $exception->getMessage());
+        }
+
+        $this->assertEquals($before, DB::table('users')->sole());
+        $this->assertNotNull($before->password);
+        $this->assertNull($before->email_verified_at);
+        $this->assertSame(1, DB::table('personal_access_tokens')->count());
+        $this->assertSame('a-1', SocialAccount::query()->sole()->provider_user_id);
+        $this->assertSame([], $history);
+    }
+
+    public function test_a_sign_in_that_claims_nothing_dispatches_no_claim(): void
+    {
+        Event::fake([
+            UnverifiedAccountClaimed::class,
+        ]);
+
+        // A new account, whose address its provider did not vouch for.
+        $user = $this->signUpUnverified();
+
+        // A settled account refuses an identity it does not know.
+        $user->forceFill([
+            'email_verified_at' => now(),
+        ])->save();
+        $this->refusalOf(fn () => $this->resolve($this->google()));
+
+        // A confirmed link refuses the claim, though the address is unverified.
+        SocialAccount::query()->update([
+            'owner_confirmed' => true,
+        ]);
+        $user->forceFill([
+            'email_verified_at' => null,
+        ])->save();
+        $this->refusalOf(fn () => $this->resolve($this->google()));
+
+        Event::assertNotDispatched(UnverifiedAccountClaimed::class);
     }
 
     /**
