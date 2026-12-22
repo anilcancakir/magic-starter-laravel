@@ -222,7 +222,7 @@ class GuestClaimTest extends TestCase
         ]);
     }
 
-    private function conversationOf(string $userId, string|int $teamId): SupportConversation
+    private function conversationOf(string $userId, string|int|null $teamId): SupportConversation
     {
         return SupportConversation::create([
             'user_id' => $userId,
@@ -302,6 +302,22 @@ class GuestClaimTest extends TestCase
         $this->assertSame((string) $accountTeam->getKey(), (string) $moved->team_id);
         $this->assertSame($stranger['user']->getKey(), (string) $untouched->refresh()->user_id);
         $this->assertSame((string) $guestTeam->getKey(), (string) $untouched->team_id);
+    }
+
+    public function test_a_claim_moves_conversations_on_an_install_without_the_teams_tables(): void
+    {
+        $guest = $this->startGuestSession();
+        $account = $this->registeredAccount();
+        $moved = $this->conversationOf($guest['user_id'], null);
+        Schema::drop('team_user');
+        Schema::drop('teams');
+
+        $this->withToken($account['token'])
+            ->postJson('/auth/guest/claim', ['guest_token' => $guest['token']])
+            ->assertOk()
+            ->assertJsonPath('data.claimed', true);
+
+        $this->assertSame($account['user']->getKey(), (string) $moved->refresh()->user_id);
     }
 
     /**

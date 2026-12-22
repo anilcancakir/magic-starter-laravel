@@ -12,6 +12,7 @@ use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Foundation\Auth\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -312,9 +313,28 @@ class UserResourceTest extends TestCase
         $this->assertNull($resource['deletion_scheduled_at']);
     }
 
+    public function test_has_password_is_published_for_a_user_without_the_social_trait(): void
+    {
+        config(['magic-starter.features' => []]);
+
+        $user = (new User)->forceFill([
+            'id' => (string) Str::uuid(),
+            'name' => 'Code Sign-in',
+        ]);
+
+        $resource = (new UserResource($user))->resolve(Request::create('/'));
+        $this->assertFalse($resource['has_password']);
+        $this->assertArrayNotHasKey('social_accounts', $resource);
+
+        $user->forceFill(['password' => 'hashed-secret']);
+
+        $resource = (new UserResource($user))->resolve(Request::create('/'));
+        $this->assertTrue($resource['has_password']);
+    }
+
     /**
-     * An application that has not added the trait to its user model still
-     * serialises: the three fields are left out rather than failing the call.
+     * A resource over a model that cannot authenticate and lacks the trait
+     * still serialises: the three fields are left out rather than failing the call.
      */
     public function test_social_fields_are_absent_without_the_trait(): void
     {

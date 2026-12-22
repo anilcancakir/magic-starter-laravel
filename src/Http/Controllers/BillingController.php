@@ -22,6 +22,7 @@ use AnilcanCakir\MagicStarter\Support\BillingEventRecorder;
 use AnilcanCakir\MagicStarter\Support\BillingLog;
 use AnilcanCakir\MagicStarter\Support\CampaignFeed;
 use AnilcanCakir\MagicStarter\Support\JsonObject;
+use AnilcanCakir\MagicStarter\Support\OwnedTeams;
 use AnilcanCakir\MagicStarter\Support\PriceTable;
 use AnilcanCakir\MagicStarter\Support\ReadsBillableAttributes;
 use AnilcanCakir\MagicStarter\Support\StripeBillingState;
@@ -2050,7 +2051,7 @@ class BillingController
      */
     protected function otherStoreFundedBillable(Authenticatable $user, Model $billable): ?Model
     {
-        if (! method_exists($user, 'ownedTeams')) {
+        if (! OwnedTeams::installedFor($user)) {
             return null;
         }
 

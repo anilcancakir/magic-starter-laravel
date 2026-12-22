@@ -24,7 +24,7 @@ Sign in with Google, Apple, GitHub and Microsoft through a backend-hosted browse
 <a name="quick-reference"></a>
 ## Quick Reference
 
-Enable `Features::socialLogin()`; no route below exists while it is off. `{prefix}` is the `route_prefix` config value.
+Enable `Features::socialLogin()`; while it is off, no route below exists but `POST {prefix}/user/password/set`. `{prefix}` is the `route_prefix` config value.
 
 | Endpoint | Auth | Does |
 |:---------|:-----|:-----|
@@ -46,7 +46,7 @@ Social login signs users in with Google, Apple, GitHub and Microsoft. There are 
 
 Every flow ends the way a password sign-in does: a Sanctum token response, or a [two-factor challenge](authentication.md#two-factor-challenge) when the account confirmed 2FA. Throughout this document `{prefix}` is `config('magic-starter.route_prefix')`.
 
-**Feature:** `Features::socialLogin()`. No route in this document is registered while the feature is off.
+**Feature:** `Features::socialLogin()`. While it is off, no route in this document is registered except [Set a Password](#set-a-password).
 
 > [!WARNING]
 > A provider access token is never accepted. Asking a provider who owns an access token says nothing about which client it was issued to, so any app the user had signed in to could replay it here. The package accepts an ID token checked against your configured audiences, or an authorization code redeemed with your own client secret.
@@ -334,7 +334,7 @@ Further rules:
 - Microsoft emails are never treated as verified.
 - One account links at most one identity per provider, and an identity belongs to one account (`social_account_taken`).
 - Apple refresh tokens are stored encrypted, and revoked at Apple on disconnect and on account deletion.
-- The user resource gains `has_password`, `social_accounts` (`provider`, `email_at_link`, `created_at`, `revoked_at`) and `deletion_scheduled_at`, so a client can offer "set a password" instead of "change password".
+- The user resource gains `social_accounts` (`provider`, `email_at_link`, `created_at`, `revoked_at`) and `deletion_scheduled_at`. `has_password` is published for every account, with or without social login, so a client can offer "set a password" instead of "change password".
 
 <a name="provisional-links"></a>
 ### Provisional links
@@ -419,7 +419,7 @@ A link the provider revoked no longer counts as a sign-in method.
 <a name="set-a-password"></a>
 ## Set a Password
 
-A social-only account has no current password to change, so it sets its first one here.
+A social-only account has no current password to change, so it sets its first one here. The route is registered without the social-login feature too, because a guest has no password either. An account a [one-time code created](./authentication.md#otp-account-creation) with neither two-factor nor a linked provider has no proof to send, and is answered 422 `step_up_required`: with an email it sets its first password through the password reset mail.
 
 **Endpoint:** `POST {prefix}/user/password/set`
 

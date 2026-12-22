@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Events\GuestConverted;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
@@ -19,6 +20,7 @@ use GuzzleHttp\Psr7\Response;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\HasApiTokens;
@@ -82,6 +84,8 @@ class SocialAccountControllerTest extends TestCase
             $table->string('name');
             $table->string('email')->unique()->nullable();
             $table->string('password')->nullable();
+            $table->boolean('is_guest')->default(false);
+            $table->string('device_id')->nullable();
             $table->timestamps();
         });
 
@@ -318,6 +322,37 @@ class SocialAccountControllerTest extends TestCase
         ])->assertUnprocessable()->assertJsonPath('code', 'password_already_set');
 
         $this->assertTrue(Hash::check('NewPassword123', (string) $user->fresh()?->getAuthPassword()));
+    }
+
+    public function test_a_guest_with_an_email_that_sets_a_password_becomes_an_account(): void
+    {
+        Event::fake([GuestConverted::class]);
+        $user = $this->actingAsUser(password: null);
+        $user->forceFill(['is_guest' => true, 'device_id' => 'device-1'])->save();
+
+        $this->postJson('/user/password/set', [
+            'password' => 'NewPassword123',
+            'password_confirmation' => 'NewPassword123',
+        ])->assertOk();
+
+        $user->refresh();
+        $this->assertFalse((bool) $user->is_guest);
+        $this->assertNull($user->device_id);
+        Event::assertDispatched(GuestConverted::class);
+    }
+
+    public function test_a_guest_without_an_address_that_sets_a_password_stays_a_guest(): void
+    {
+        $user = $this->actingAsUser(password: null);
+        $user->forceFill(['is_guest' => true, 'device_id' => 'device-1', 'email' => null])->save();
+
+        $this->postJson('/user/password/set', [
+            'password' => 'NewPassword123',
+            'password_confirmation' => 'NewPassword123',
+        ])->assertOk();
+
+        $this->assertTrue((bool) $user->refresh()->is_guest);
+        $this->assertSame('device-1', $user->device_id);
     }
 
     public function test_setting_a_password_needs_a_matching_confirmation_and_the_package_rules(): void

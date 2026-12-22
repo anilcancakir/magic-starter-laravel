@@ -164,6 +164,18 @@ class DeleteUserTest extends TestCase
         $this->assertInstanceOf(DeleteUser::class, $this->app->make(DeletesUsers::class));
     }
 
+    public function test_a_user_is_deleted_on_an_install_without_the_teams_tables(): void
+    {
+        $user = $this->createUser('No Teams');
+        config(['magic-starter.features' => []]);
+        Schema::drop('team_user');
+        Schema::drop('teams');
+
+        $this->app->make(DeletesUsers::class)->delete($user);
+
+        $this->assertDatabaseMissing('users', ['id' => $user->getKey()]);
+    }
+
     /**
      * A team someone else belongs to is never deleted with its owner, and the
      * refusal changes nothing at all: not the user, not the team, not a token.

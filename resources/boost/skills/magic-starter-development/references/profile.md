@@ -16,7 +16,7 @@
 
 ### Guest conversion
 
-A guest becomes a registered account when it has an email or a phone and a password. `UpdateUserProfile` and `UpdateUserPassword` both check this after they save and promote the user (`is_guest` false, `device_id` released) and dispatch `GuestConverted`. `UpdateUserPassword` skips the `current_password` check for a guest that has no password yet.
+A guest becomes a registered account when it has an email or a phone and a password. `UpdateUserProfile`, `UpdateUserPassword` and `SetUserPassword` check this after they save and promote the user (`is_guest` false, `device_id` released) and dispatch `GuestConverted`. `UpdateUserPassword` skips the `current_password` check for a guest that has no password yet.
 
 ### Profile photos
 

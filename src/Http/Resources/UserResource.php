@@ -4,6 +4,8 @@ namespace AnilcanCakir\MagicStarter\Http\Resources;
 
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Support\UserPassword;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -35,8 +37,8 @@ class UserResource extends JsonResource
      */
     private function packageFields(): array
     {
-        // The three sign-in fields ride on `HasSocialAccounts`: a user model
-        // without it keeps serialising, minus them.
+        // The social fields ride on `HasSocialAccounts`: a user model without
+        // it keeps serialising, minus them.
         $hasSocialAccounts = method_exists($this->resource, 'socialAccounts');
 
         return [
@@ -52,8 +54,8 @@ class UserResource extends JsonResource
             'two_factor_enabled' => method_exists($this->resource, 'hasEnabledTwoFactorAuthentication') &&
                 $this->resource->hasEnabledTwoFactorAuthentication(),
             'has_password' => $this->when(
-                $hasSocialAccounts,
-                fn () => $this->hasPassword(),
+                $this->resource instanceof Authenticatable,
+                fn () => UserPassword::isSet($this->resource),
             ),
             'social_accounts' => $this->when(
                 Features::hasSocialLoginFeatures() && $hasSocialAccounts,

@@ -84,7 +84,7 @@ class DeleteUser implements DeletesUsers
             }
 
             // 3. Memberships of other people's teams; those teams stay.
-            if (method_exists($user, 'teams')) {
+            if (method_exists($user, 'teams') && OwnedTeams::installedFor($user)) {
                 $user->teams()->detach();
             }
 
