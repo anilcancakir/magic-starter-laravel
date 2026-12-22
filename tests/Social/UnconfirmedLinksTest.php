@@ -181,7 +181,7 @@ class UnconfirmedLinksTest extends TestCase
         $this->assertSame(0, SocialAccount::query()->count());
     }
 
-    public function test_a_confirmed_link_and_its_tokens_survive_a_password_reset(): void
+    public function test_a_confirmed_link_survives_a_password_reset_that_signs_every_device_out(): void
     {
         $user = $this->makeUser();
         $this->link($user, 'google', 'g-1', true);
@@ -190,7 +190,7 @@ class UnconfirmedLinksTest extends TestCase
         $this->resetPassword($user)->assertOk();
 
         $this->assertSame('g-1', SocialAccount::query()->sole()->provider_user_id);
-        $this->assertSame(1, DB::table('personal_access_tokens')->count());
+        $this->assertSame(0, DB::table('personal_access_tokens')->count());
     }
 
     public function test_a_confirmed_link_and_its_tokens_survive_email_verification(): void

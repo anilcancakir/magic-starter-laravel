@@ -11,6 +11,7 @@ use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteTeam;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteTeamUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 
@@ -151,6 +152,43 @@ class GuestLifecycleTest extends TestCase
     // ------------------------------------------------------------------
     // Tests
     // ------------------------------------------------------------------
+
+    /**
+     * The device id asks for no credential, so it must not open the account
+     * the guest became while the request ran, nor end that account's sessions.
+     */
+    public function test_a_guest_sign_in_running_while_the_guest_registers_is_refused(): void
+    {
+        $auth = $this->guestLogin();
+        GuestLifecycleTestUser::retrieved(function () use ($auth): void {
+            DB::table('users')->where('id', $auth['user_id'])->update([
+                'is_guest' => false,
+                'device_id' => null,
+                'email' => 'ada@example.com',
+                'password' => 'hashed',
+            ]);
+        });
+
+        $this->postJson('/auth/guest', ['device_id' => 'lifecycle-device-001'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['device_id']);
+
+        $this->assertSame(1, DB::table('personal_access_tokens')->count());
+        $this->withToken($auth['token'])->getJson('/auth/user')->assertOk();
+        $this->postJson('/auth/guest', ['device_id' => 'lifecycle-device-001'])->assertCreated();
+    }
+
+    public function test_a_guest_sign_in_running_while_the_guest_is_deleted_is_refused(): void
+    {
+        $auth = $this->guestLogin();
+        GuestLifecycleTestUser::retrieved(function () use ($auth): void {
+            DB::table('users')->where('id', $auth['user_id'])->delete();
+        });
+
+        $this->postJson('/auth/guest', ['device_id' => 'lifecycle-device-001'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['device_id']);
+    }
 
     /**
      * Test 1: Guest token works on GET auth/user.

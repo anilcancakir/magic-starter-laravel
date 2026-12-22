@@ -401,7 +401,7 @@ A listener that throws rolls the claim back, so the account keeps its password, 
 | Native token endpoint | The Google ID token or the Apple nonce. The client asks the SDK for a new ID token, with a new nonce for Apple. |
 | Emailed code | The code. The person asks for a new one. |
 
-A **password reset** by the mailbox owner is not a claim and does not dispatch the event. It replaces the password, rotates the remember token and deletes the [provisional links](#provisional-links); the tokens go only when there was such a link. To treat the data the same way there, listen for Laravel's `Illuminate\Auth\Events\PasswordReset` and act only while `$event->user->hasVerifiedEmail()` is false. The reset does not verify the address, so the check holds again on the next reset, and a later provider or emailed-code sign-in still claims the account and removes the password just set. That event runs after the new password is saved and outside a transaction, so a listener that throws does not undo the reset.
+A **password reset** by the mailbox owner is not a claim and does not dispatch the event. It replaces the password, rotates the remember token, revokes every token, and deletes the approved device codes and the [provisional links](#provisional-links). To treat the data the same way there, listen for Laravel's `Illuminate\Auth\Events\PasswordReset` and act only while `$event->user->hasVerifiedEmail()` is false. The reset does not verify the address, so the check holds again on the next reset, and a later provider or emailed-code sign-in still claims the account and removes the password just set. That event runs after the new password is saved and outside a transaction, so a listener that throws does not undo the reset.
 
 ---
 
@@ -534,6 +534,7 @@ The route has no prefix and no middleware. The JWS signature is the only credent
 |-------|--------|
 | `consent-revoked` | The link is kept with `revoked_at` set and signs nobody in. The stored refresh token is dropped and the user's sessions are revoked. The next sign-in with the same subject reactivates it. |
 | `account-deleted` | As `consent-revoked`, and when Apple was the user's last way in (no password, no other active link) an orphan deletion is scheduled. |
+| Either, when the link was removed while the notification was processed | Nothing. The account is not signed out and no deletion is scheduled. |
 | `email-enabled`, `email-disabled` | `email_at_link` is updated to the relay address. |
 
 ---

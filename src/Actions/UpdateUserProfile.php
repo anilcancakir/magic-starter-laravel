@@ -12,6 +12,7 @@ use DateTimeZone;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -118,27 +119,13 @@ class UpdateUserProfile implements UpdatesUserProfiles
         }
         unset($validated['password_confirmation']);
 
-        // 3. Capture original email before update — needed for change detection.
-        $originalEmail = $user->email;
-        $emailChanged = isset($validated['email']) && $validated['email'] !== $originalEmail;
-
-        SignInStamp::guard($user, function () use ($user, $validated, $emailChanged): void {
-            // 3a. Update the user with validated attributes.
-            $user->update($validated);
-
-            // 3b. A new address is not proven yet. With `email-otp` this holds without
-            //     `email-verification` too: an emailed code signs in to a verified
-            //     account as it is, so one left verified would let its registrant wait
-            //     in it for the owner of the address.
-            if ($emailChanged
-                && (Features::hasEmailOtpFeatures()
-                    || (Features::hasEmailVerificationFeatures() && $user instanceof MustVerifyEmail))
-            ) {
-                // forceFill: the stub user does not mass-assign this column, and a
-                // dropped reset would leave a new address marked verified.
-                $user->forceFill(['email_verified_at' => null])->save();
-            }
-        });
+        // 3. Write on the locked row, never through `$user`: another request may
+        //    have verified or changed the address since it was loaded, and a reset
+        //    that looks like no change against the old values is not saved.
+        $emailChanged = SignInStamp::guard(
+            $user,
+            fn (Model&Authenticatable $locked): bool => $this->write($locked, $user, $validated),
+        );
 
         if ($emailChanged && Features::hasEmailVerificationFeatures() && $user instanceof MustVerifyEmail) {
             $user->sendEmailVerificationNotification();
@@ -146,5 +133,45 @@ class UpdateUserProfile implements UpdatesUserProfiles
 
         // 4. Check if guest user now qualifies for conversion.
         $this->promoteQualifyingGuest($user->fresh());
+    }
+
+    /**
+     * Save the input on the locked row, and leave `$user` as if it had been saved itself.
+     *
+     * @param  array<string, mixed>  $validated
+     * @return bool Whether the account has a new address.
+     */
+    private function write(Model&Authenticatable $locked, Authenticatable $user, array $validated): bool
+    {
+        // 1. An override may have set more on the user before it called this action.
+        $locked->setRawAttributes([
+            ...$locked->getAttributes(),
+            ...$user->getDirty(),
+        ]);
+        $locked->fill($validated);
+
+        $emailChanged = isset($validated['email']) && $locked->isDirty('email');
+
+        // 2. A new address is not proven yet. With `email-otp` this holds without
+        //    `email-verification` too: an emailed code signs in to a verified
+        //    account as it is, so one left verified would let its registrant wait
+        //    in it for the owner of the address.
+        if ($emailChanged
+            && (Features::hasEmailOtpFeatures()
+                || (Features::hasEmailVerificationFeatures() && $locked instanceof MustVerifyEmail))
+        ) {
+            // forceFill: the stub user does not mass-assign this column, and a
+            // dropped reset would leave a new address marked verified.
+            $locked->forceFill(['email_verified_at' => null]);
+        }
+
+        $locked->save();
+
+        // 3. The caller goes on with `$user`, and may ask it what changed.
+        $user->setRawAttributes($locked->getAttributes());
+        $user->syncChanges();
+        $user->syncOriginal();
+
+        return $emailChanged;
     }
 }

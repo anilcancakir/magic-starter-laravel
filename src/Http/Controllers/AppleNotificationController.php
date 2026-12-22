@@ -62,11 +62,11 @@ class AppleNotificationController
 
         // 3. Apply atomically, releasing the claim on failure so the retry is not a no-op.
         try {
-            DB::transaction(fn () => $this->apply(
+            $this->apply(
                 $notification['type'],
                 $notification['subject'],
                 $notification['email'],
-            ));
+            );
         } catch (Throwable $exception) {
             $verifier->release($notification['jti']);
 
@@ -78,6 +78,11 @@ class AppleNotificationController
 
     /**
      * Apply a verified event to the Apple link it names, if this deployment holds one.
+     *
+     * One transaction, which locks the user before the link as a claim, a
+     * connect and a disconnect do. A mailbox owner may have claimed the account
+     * and removed the link since it was found; the notification is then about
+     * the registrant and must not sign the owner out or schedule their deletion.
      */
     protected function apply(?string $type, ?string $subject, ?string $email): void
     {
@@ -85,23 +90,36 @@ class AppleNotificationController
             return;
         }
 
-        $account = MagicStarter::socialAccountModel()::query()
+        $links = MagicStarter::socialAccountModel()::query()
             ->where('provider', 'apple')
-            ->where('provider_user_id', $subject)
-            ->first();
+            ->where('provider_user_id', $subject);
 
-        if ($account === null) {
+        // Read outside the transaction, to know whose row to lock before the link's.
+        $userId = $links->clone()->value('user_id');
+
+        if ($userId === null) {
             return;
         }
 
-        match ($type) {
-            'consent-revoked' => $this->revoke($account),
-            'account-deleted' => $this->forget($account),
-            'email-enabled', 'email-disabled' => $email === null
-                ? null
-                : $account->forceFill(['email_at_link' => $email])->save(),
-            default => null,
-        };
+        DB::transaction(function () use ($links, $userId, $type, $email): void {
+            $user = MagicStarter::userModel()::query()->whereKey($userId)->lockForUpdate()->first();
+            $account = $links->where('user_id', $userId)->lockForUpdate()->first();
+
+            if ($account === null) {
+                return;
+            }
+
+            $account->setRelation('user', $user);
+
+            match ($type) {
+                'consent-revoked' => $this->revoke($account),
+                'account-deleted' => $this->forget($account),
+                'email-enabled', 'email-disabled' => $email === null
+                    ? null
+                    : $account->forceFill(['email_at_link' => $email])->save(),
+                default => null,
+            };
+        });
     }
 
     /**

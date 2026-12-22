@@ -369,6 +369,8 @@ Sends a password reset email. Always returns 200 regardless of whether the email
 
 Resets the user's password using the token from the email.
 
+A reset signs the account out everywhere: every API token is revoked, an approved [device code](device-code-sign-in.md) that was not exchanged yet is deleted, and every sign-in still under way ends. The person signs in again on each device with the new password. A password change by a signed-in user leaves the other sessions alone.
+
 **Endpoint:** `POST {prefix}/auth/reset-password`
 
 **Middleware:** `throttle:magic-starter-auth-password-reset`
@@ -461,6 +463,8 @@ Creates or retrieves a guest user identified by a device ID, and issues a Sanctu
 ```
 
 When a returning guest authenticates (same `device_id`), all previous tokens are revoked before issuing a new one to prevent session buildup.
+
+When the guest registers or is deleted while the request runs, the answer is `422` on `device_id` and no session changes. Send the request again: the `device_id` is free by then and opens a new guest.
 
 A `device_id` only ever matches a row that is still a guest. An account that was promoted out of a guest session, a guest that was claimed by the endpoint below, or a guest that [signed out](#logout), releases the identifier, so a later call with that same `device_id` opens a NEW guest row (201) rather than returning the old one. Nothing reads `device_id` on a registered account, so releasing it costs that account nothing, and it is what stops an identifier that travels in a request body with no credential beside it from reopening somebody's promoted account.
 

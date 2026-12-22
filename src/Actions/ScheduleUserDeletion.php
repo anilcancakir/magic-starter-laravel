@@ -48,9 +48,11 @@ use RuntimeException;
  * With `account_deletion.billing` set to `release`, the user's own subscription
  * is no longer a refusal either: {@see ReleasesUserBilling} ends the card rail's
  * subscriptions and reports a store's, and the report is what this returns. That
- * is a remote call, so it runs after the refusals (a refused request cancels
- * nothing) and before the lock transaction, which therefore never waits on
- * Stripe. A caller that wraps this action in a transaction of its own (the Apple
+ * is a remote call, so it runs after the refusals and before the lock
+ * transaction, which therefore never waits on Stripe. A request refused before
+ * it cancels nothing. One whose account is claimed or reset while the rail is
+ * being called is refused by the lock, and what was cancelled stays cancelled.
+ * A caller that wraps this action in a transaction of its own (the Apple
  * notification handler does, to apply a notification atomically) holds that one
  * open across the call; a failure then rolls the whole notification back, and
  * the provider's redelivery is processed.
@@ -102,19 +104,24 @@ class ScheduleUserDeletion implements SchedulesUserDeletion
         //    locking it would strand it signed out forever.
         $this->ensureDeletionColumns($user);
 
-        // 2. Refuse what only the user can resolve, while they still can.
+        // 2. Refuse what only the user can resolve, while they still can, and then
+        //    a request whose account was claimed or reset since it loaded it.
         if (! $orphan) {
             $this->refuseUnlessDeletable($user);
+            SignInStamp::guard($user, static fn (): null => null);
         }
 
-        // 3. End what bills the user, after every refusal so a refused request
-        //    cancels nothing, and before the lock so no transaction waits on a rail.
+        // 3. End what bills the user, after the refusals so a request already
+        //    refused cancels nothing, and before the lock so no transaction waits
+        //    on a rail.
         $released = $this->releaseBilling($user);
 
         // 4. Lock and stamp atomically: a stamp without the lock would leave
         //    live tokens on an account that is going away. A person's own request
-        //    is held to the account it loaded; a provider's notification has no
-        //    session a claim could have ended.
+        //    is held to the account it loaded once more, since a claim may have
+        //    landed during step 3. A provider's notification acts on a link, which
+        //    a claim can remove just as well, so the caller has to hold the user's
+        //    lock and find the link still there before it schedules an orphan.
         $lock = function () use ($user, $orphan): void {
             $user->tokens()->delete();
 

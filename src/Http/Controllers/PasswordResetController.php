@@ -2,8 +2,12 @@
 
 namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Contracts\RevokesApiTokens;
+use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Requests\ForgotPasswordRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\ResetPasswordRequest;
+use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Social\UnconfirmedLinks;
 use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use Illuminate\Auth\AuthenticationException;
@@ -39,8 +43,8 @@ class PasswordResetController
     /**
      * Reset the user's password.
      *
-     * A completed reset proves control of the mailbox, so it also severs the
-     * provider links that mailbox's owner never confirmed.
+     * A completed reset proves control of the mailbox, so it signs every device
+     * out and severs the provider links that mailbox's owner never confirmed.
      */
     public function reset(ResetPasswordRequest $request, UnconfirmedLinks $unconfirmedLinks): JsonResponse
     {
@@ -56,6 +60,18 @@ class PasswordResetController
                         ])->setRememberToken(Str::random(60));
 
                         $user->save();
+
+                        // An approval nobody polled yet would still sign its device in.
+                        if (Features::hasDeviceCodeFeatures()) {
+                            DeviceCode::query()
+                                ->where('user_id', $user->getKey())
+                                ->where('status', DeviceCodeStatus::APPROVED)
+                                ->delete();
+                        }
+
+                        if ($user instanceof Authenticatable && method_exists($user, 'tokens')) {
+                            app(RevokesApiTokens::class)->revoke($user);
+                        }
                     });
 
                     event(new PasswordReset($user));

@@ -51,19 +51,6 @@ class PushDeviceController
         // A claim that lands while this runs deletes the account's devices, and
         // this one must not come back after it.
         SignInStamp::guard($request->user(), function (Model $user) use ($attributes, $subscriptionId): void {
-            // A subscription id names one physical device, and OneSignal delivers
-            // to whoever currently holds it. A row of another user's under the
-            // same id is a stale claim left by that device moving to this
-            // caller, so it can no longer vouch for anybody: removing it can
-            // only take away a claim a crafted id has no right to, which fails
-            // safe.
-            if ($subscriptionId !== null) {
-                PushDevice::query()
-                    ->where('subscription_id', $subscriptionId)
-                    ->where('user_id', '!=', $user->getKey())
-                    ->delete();
-            }
-
             PushDevice::query()->updateOrCreate(
                 [
                     'user_id' => $user->getKey(),
@@ -82,6 +69,10 @@ class PushDeviceController
                 ],
             );
         });
+
+        if ($subscriptionId !== null) {
+            $this->releaseFromOthers($request->user(), $subscriptionId);
+        }
 
         return response()->noContent();
     }
@@ -110,6 +101,30 @@ class PushDeviceController
         PushDevice::release($request->user(), $validated['subscription_id']);
 
         return response()->noContent();
+    }
+
+    /**
+     * Remove the rows other users hold for the subscription the caller reported.
+     *
+     * A subscription id names one physical device, and OneSignal delivers to
+     * whoever currently holds it. A row of another user's under the same id is
+     * a stale claim left by that device moving to this caller, so it can no
+     * longer vouch for anybody: removing it can only take away a claim a
+     * crafted id has no right to, which fails safe.
+     *
+     * Call it with no transaction open. Those rows belong to accounts the
+     * caller holds no lock on, so each is deleted by its key in a statement of
+     * its own, which never holds one row while it waits for another. Two users
+     * reporting one device at the same moment may remove each other's row, and
+     * the next report writes it again.
+     */
+    private function releaseFromOthers(Model $user, string $subscriptionId): void
+    {
+        PushDevice::query()
+            ->where('subscription_id', $subscriptionId)
+            ->where('user_id', '!=', $user->getKey())
+            ->pluck('id')
+            ->each(static fn (string|int $id) => PushDevice::query()->whereKey($id)->delete());
     }
 
     /**

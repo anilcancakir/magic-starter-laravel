@@ -29,7 +29,13 @@
 - `CreateGuestUser` writes `email: null`, `password: null` and `is_guest: true`.
 - It looks for a user that is still a guest with that `device_id` and returns it, so repeating the call does not create a duplicate. With no such guest it frees the `device_id` from any promoted account that still holds it and creates a new guest, because the device id is an anonymous key that must stop opening an account once it has credentials.
 - A guest becomes a registered account through `UpdatesUserProfiles`, `UpdatesUserPasswords` or `SetsUserPasswords` once it has an email or a phone plus a password (see `profile.md`), not through `CreatesUsers`. Guard every email and password read with a null check.
+- `POST auth/guest` answers 422 on `device_id` when the guest registered or was deleted while the request ran; the client sends it again and gets a new guest.
 - `POST auth/guest/claim` (`ClaimsGuestAccounts`) moves a guest session's rows into an existing account the caller signs in to.
+
+### A password reset signs every device out
+
+- `POST auth/reset-password` replaces the password, rotates the remember token, deletes approved device codes and revokes every API token (`RevokesApiTokens`) in one transaction, then fires `PasswordReset` and deletes the provisional provider links. The client signs in again with the new password.
+- `PUT user/password` by a signed-in user revokes nothing.
 
 ### One verification mail per registration, guarded by object identity
 

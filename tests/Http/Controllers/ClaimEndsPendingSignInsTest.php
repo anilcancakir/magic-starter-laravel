@@ -10,6 +10,7 @@ use AnilcanCakir\MagicStarter\Contracts\DisablesTwoFactorAuthentication;
 use AnilcanCakir\MagicStarter\Contracts\DisconnectsSocialAccounts;
 use AnilcanCakir\MagicStarter\Contracts\EnablesTwoFactorAuthentication;
 use AnilcanCakir\MagicStarter\Contracts\GeneratesNewRecoveryCodes;
+use AnilcanCakir\MagicStarter\Contracts\ReleasesUserBilling;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesOtpUsers;
 use AnilcanCakir\MagicStarter\Contracts\SchedulesUserDeletion;
 use AnilcanCakir\MagicStarter\Contracts\SendsEmailOtpCodes;
@@ -39,6 +40,7 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -318,6 +320,60 @@ final class ClaimEndsPendingSignInsTest extends TestCase
         $this->resetPassword($user)->assertOk();
 
         $this->exchangeHandoff($code)->assertUnprocessable()->assertJsonPath('code', 'handoff_expired');
+    }
+
+    /**
+     * No provider link is involved: every reset ends every session.
+     */
+    public function test_a_password_reset_signs_every_device_out(): void
+    {
+        $user = $this->makeUser();
+        $bearer = $this->bearer($user);
+        $bystander = $this->bearer($this->makeUser(['email' => 'grace@example.com']));
+        $this->getJson('/auth/user', $bearer)->assertOk();
+        $resets = 0;
+        Event::listen(PasswordReset::class, function () use (&$resets): void {
+            $resets++;
+        });
+
+        $this->resetPassword($user)->assertOk()->assertExactJson([
+            'data' => null,
+            'message' => __('passwords.reset'),
+        ]);
+
+        $this->assertSame(1, $resets);
+        $this->signedOut()->getJson('/auth/user', $bearer)->assertUnauthorized();
+        $this->signedOut()->getJson('/auth/user', $bystander)->assertOk();
+    }
+
+    public function test_a_password_reset_ends_an_approved_device_code(): void
+    {
+        $user = $this->makeUser();
+        $bystander = $this->makeUser(['email' => 'grace@example.com']);
+        $this->approveDevice($user, 'BCDFGHJK');
+        $this->approveDevice($bystander, 'LMNPQRST');
+
+        $this->resetPassword($user)->assertOk();
+
+        $this->postJson('/auth/device/token', ['device_code' => 'BCDFGHJK'])
+            ->assertBadRequest()
+            ->assertJsonPath('error', 'expired_token');
+        $this->assertNobodyIsSignedIn();
+        $this->postJson('/auth/device/token', ['device_code' => 'LMNPQRST'])->assertOk();
+    }
+
+    public function test_a_deletion_the_claim_already_ended_cancels_no_subscription(): void
+    {
+        config(['magic-starter.account_deletion.billing' => 'release']);
+        $billing = $this->createMock(ReleasesUserBilling::class);
+        $billing->expects($this->never())->method('release');
+        $this->app->instance(ReleasesUserBilling::class, $billing);
+        $loaded = ClaimEndsPendingSignInsUser::query()->findOrFail($this->makeUser()->getKey());
+        $this->claim();
+
+        $this->expectException(AuthenticationException::class);
+
+        app(SchedulesUserDeletion::class)->schedule($loaded);
     }
 
     public function test_a_challenge_from_before_the_upgrade_passes_until_it_expires(): void
@@ -698,6 +754,21 @@ final class ClaimEndsPendingSignInsTest extends TestCase
             'password' => 'New-Password-123',
             'password_confirmation' => 'New-Password-123',
         ]);
+    }
+
+    /**
+     * An approved device whose device code is its user code, not polled yet.
+     */
+    private function approveDevice(ClaimEndsPendingSignInsUser $user, string $code): void
+    {
+        DeviceCode::query()->create([
+            'user_code' => $code,
+            'device_code_hash' => hash('sha256', $code),
+            'interval' => 5,
+            'expires_at' => now()->addMinutes(5),
+        ]);
+
+        $this->assertNull(app(ApprovesDeviceCodes::class)->approve($user, $code, true, null));
     }
 
     private function linkAccount(ClaimEndsPendingSignInsUser $user, string $provider, bool $confirmed): void

@@ -6,8 +6,10 @@ use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\MustVerifyEmail;
+use Closure;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\DB;
@@ -267,6 +269,87 @@ final class EmailVerificationControllerTest extends TestCase
         });
     }
 
+    public function test_verify_marks_no_address_the_link_was_not_mailed_to(): void
+    {
+        $user = $this->unverifiedUser('old@example.test');
+        $this->beforeTheRowIsLocked(fn () => DB::table('users')->update(['email' => 'new@example.test']));
+
+        $this->getJson($this->verificationUrl($user, 'old@example.test'))
+            ->assertStatus(403)
+            ->assertJsonPath('message', 'Invalid verification link.');
+
+        $stored = $user->fresh();
+        $this->assertSame('new@example.test', $stored?->email);
+        $this->assertNull($stored->email_verified_at);
+    }
+
+    public function test_verify_answers_already_verified_when_another_request_was_first(): void
+    {
+        $verified = 0;
+        Event::listen(Verified::class, function () use (&$verified): void {
+            $verified++;
+        });
+        $user = $this->unverifiedUser('twice@example.test');
+        $this->beforeTheRowIsLocked(fn () => DB::table('users')->update(['email_verified_at' => now()]));
+
+        $this->getJson($this->verificationUrl($user, 'twice@example.test'))
+            ->assertStatus(200)
+            ->assertJsonPath('message', 'Email already verified.');
+
+        $this->assertSame(0, $verified);
+    }
+
+    /**
+     * A listener may send a mail or queue a job that reads the row.
+     */
+    public function test_verify_fires_the_event_after_the_commit(): void
+    {
+        $levels = [];
+        Event::listen(Verified::class, function () use (&$levels): void {
+            $levels[] = DB::transactionLevel();
+        });
+
+        $this->getJson($this->verificationUrl($this->unverifiedUser('late@example.test'), 'late@example.test'))
+            ->assertStatus(200);
+
+        $this->assertSame([0], $levels);
+    }
+
+    /**
+     * Commit another request's write at the last moment this one leaves room for it: when it reads
+     * the user outside a transaction, else when its transaction begins.
+     */
+    private function beforeTheRowIsLocked(Closure $write): void
+    {
+        $written = false;
+        $once = function () use (&$written, $write): void {
+            if (! $written) {
+                $written = true;
+                $write();
+            }
+        };
+
+        EmailVerificationTestUser::retrieved(fn () => DB::transactionLevel() > 0 ? null : $once());
+        Event::listen(TransactionBeginning::class, $once);
+    }
+
+    private function unverifiedUser(string $email): EmailVerificationTestUser
+    {
+        return EmailVerificationTestUser::query()->create([
+            'name' => 'Unverified User',
+            'email' => $email,
+            'email_verified_at' => null,
+        ]);
+    }
+
+    private function verificationUrl(EmailVerificationTestUser $user, string $email): string
+    {
+        return URL::temporarySignedRoute('verification.verify', now()->addMinutes(60), [
+            'id' => $user->getKey(),
+            'hash' => sha1($email),
+        ]);
+    }
+
     public function test_routes_not_registered_when_feature_disabled(): void
     {
         // Verify the feature gate returns false when features config is empty.
@@ -278,6 +361,9 @@ final class EmailVerificationControllerTest extends TestCase
 
 /**
  * @internal Test-only user stub for email verification tests.
+ *
+ * @property string|null $email
+ * @property \Illuminate\Support\Carbon|null $email_verified_at
  */
 final class EmailVerificationTestUser extends Authenticatable
 {

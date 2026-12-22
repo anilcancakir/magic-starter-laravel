@@ -152,7 +152,7 @@ The `device_code` is the device's secret and leaves only through this answer; th
 | `authorization_pending` | Nobody has decided the code yet; poll again after `interval`. |
 | `slow_down` | The poll came more than a second before `interval` had passed; the interval grew by `slow_down_step`, so wait the longer time. The limiter answers the same code with HTTP 429. |
 | `access_denied` | The approver refused the code. |
-| `expired_token` | The code is unknown, past `expires_in`, or already traded for its token. |
+| `expired_token` | The code is unknown, past `expires_in`, already traded for its token, or was approved before the approver's password was reset or their account [claimed](social-login.md#claiming-an-unverified-account). |
 
 An unknown, expired and spent code all answer `expired_token`, and so does a `device_code` that is missing, not a string or longer than 255 characters: the poll has no field errors and is no oracle for which codes exist. After a mint every later poll answers `expired_token`.
 

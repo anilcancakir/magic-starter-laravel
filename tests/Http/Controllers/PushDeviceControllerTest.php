@@ -10,10 +10,12 @@ use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasNotifications;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Routing\RouteCollection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 
@@ -201,6 +203,29 @@ final class PushDeviceControllerTest extends TestCase
         $device = PushDevice::query()->sole();
         $this->assertSame((string) $userB->getKey(), (string) $device->user_id);
         $this->assertFalse(PushDevice::query()->where('user_id', $userA->getKey())->exists());
+    }
+
+    /**
+     * Another user's row locked until the report commits could wait on that
+     * user's claim, or on their own report, while that waits on this one.
+     */
+    public function test_a_previous_owners_row_is_released_outside_the_reports_transaction(): void
+    {
+        $userA = $this->createUser('a@example.test');
+        $userB = $this->createUser('b@example.test');
+        $this->report($userA, $this->snapshot($userA, subscriptionId: 'shared-sub'))->assertNoContent();
+        $previous = PushDevice::query()->sole()->getKey();
+        $deletes = [];
+        DB::listen(function (QueryExecuted $query) use (&$deletes): void {
+            if (str_starts_with($query->sql, 'delete from "push_devices"')) {
+                $deletes[] = [DB::transactionLevel(), $query->bindings];
+            }
+        });
+
+        $this->report($userB, $this->snapshot($userB, subscriptionId: 'shared-sub'))->assertNoContent();
+
+        $this->assertSame([[0, [$previous]]], $deletes);
+        $this->assertSame($userB->getKey(), PushDevice::query()->sole()->user_id);
     }
 
     public function test_release_removes_only_the_named_device_of_the_caller(): void
