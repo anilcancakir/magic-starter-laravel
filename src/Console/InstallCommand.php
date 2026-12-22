@@ -31,7 +31,7 @@ class InstallCommand extends Command
      */
     protected $signature = 'magic-starter:install
         {--all : Install all features without prompting}
-        {--features=* : Features to install (teams, profile-photos, sessions, social-login, newsletter-subscription, analytics-preference, extended-profile, notifications, email-verification, guest-auth, phone-otp, timezones, billing, audit, ai-runs, ai-prompts)}
+        {--features=* : Features to install (teams, profile-photos, sessions, social-login, newsletter-subscription, analytics-preference, extended-profile, notifications, email-verification, guest-auth, phone-otp, email-otp, timezones, billing, audit, ai-runs, ai-prompts)}
         {--uuid : Use UUID primary keys}
         {--no-uuid : Use auto-incrementing integer primary keys}
         {--route-prefix= : Route prefix for package routes}
@@ -59,6 +59,7 @@ class InstallCommand extends Command
         'guest-auth' => 'Guest authentication (anonymous users)',
         'device-code' => 'Device-code sign-in (TVs approve through a signed-in session)',
         'phone-otp' => 'Phone OTP verification',
+        'email-otp' => 'Email OTP verification',
         'email-verification' => 'Email verification (send/verify email address)',
         'timezones' => 'Timezone list (paginated, searchable)',
         'billing' => 'Billing entitlement (provider-neutral plan provenance)',
@@ -84,6 +85,7 @@ class InstallCommand extends Command
         'guest-auth' => 'guestAuth',
         'device-code' => 'deviceCode',
         'phone-otp' => 'phoneOtp',
+        'email-otp' => 'emailOtp',
         'email-verification' => 'emailVerification',
         'timezones' => 'timezones',
         'billing' => 'billing',
@@ -138,6 +140,9 @@ class InstallCommand extends Command
         ],
         'phone-otp' => [
             'add_guest_and_phone_fields_to_users_table.php',
+        ],
+        'email-otp' => [
+            'make_password_nullable_on_users_table.php',
         ],
         'device-code' => [
             'create_device_codes_table.php',

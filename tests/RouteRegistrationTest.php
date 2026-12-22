@@ -242,6 +242,16 @@ final class RouteRegistrationTest extends TestCase
         $this->assertRouteMissing('POST', '/auth/otp/verify');
     }
 
+    public function test_the_otp_routes_are_registered_for_the_email_channel_alone(): void
+    {
+        $this->bootRoutesWithConfig([
+            'email-otp',
+        ]);
+
+        $this->assertRouteExists('POST', '/auth/otp/send');
+        $this->assertRouteExists('POST', '/auth/otp/verify');
+    }
+
     public function test_email_verification_routes_registered_when_feature_enabled(): void
     {
         $this->bootRoutesWithConfig([

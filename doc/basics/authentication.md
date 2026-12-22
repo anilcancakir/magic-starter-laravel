@@ -1,6 +1,6 @@
 # Authentication
 
-The Sanctum token endpoints for signing in, registering, signing out, resetting a password, guest sessions, phone OTP and the two-factor challenge.
+The Sanctum token endpoints for signing in, registering, signing out, resetting a password, guest sessions, one-time codes by phone or email and the two-factor challenge.
 
 - [Quick Reference](#quick-reference)
 - [Introduction](#introduction)
@@ -12,7 +12,9 @@ The Sanctum token endpoints for signing in, registering, signing out, resetting 
 - [Social Login](#social-login)
 - [Password Reset](#password-reset)
 - [Guest Authentication](#guest-authentication)
-- [Phone OTP](#phone-otp)
+- [One-Time Codes](#one-time-codes)
+  - [Account Creation](#otp-account-creation)
+  - [Unverified Accounts](#otp-unverified-accounts)
 - [Two-Factor Challenge](#two-factor-challenge)
 - [Switch Team](#switch-team)
 - [Gotchas](#gotchas)
@@ -33,8 +35,8 @@ Every path sits under `{prefix}`, the `route_prefix` config value (`api/v1` by d
 | `POST {prefix}/auth/reset-password` | none | | 3 a minute per IP and email |
 | `POST {prefix}/auth/guest` | none | `guest-auth` | 10 a minute per IP and device ID |
 | `POST {prefix}/auth/guest/claim` | `auth:sanctum` | `guest-auth` | 10 a minute per IP |
-| `POST {prefix}/auth/otp/send` | none | `phone-otp` | 2 a minute per IP and phone |
-| `POST {prefix}/auth/otp/verify` | none | `phone-otp` | 5 a minute per IP and phone |
+| `POST {prefix}/auth/otp/send` | none | `phone-otp` or `email-otp` | 30 per 15 minutes per IP, 3 of them to one recipient; one per 30 seconds and 5 per 15 minutes per recipient |
+| `POST {prefix}/auth/otp/verify` | none | `phone-otp` or `email-otp` | 30 a minute per IP; 5 guesses in 5 minutes per IP and recipient; 10 wrong guesses per code |
 | `POST {prefix}/auth/two-factor-challenge` | none | `two-factor-authentication` | 5 a minute per IP and challenge token |
 | `PUT {prefix}/user/current-team` | `auth:sanctum` | `teams` | none |
 
@@ -540,35 +542,38 @@ Event::listen(GuestClaimed::class, function (GuestClaimed $event): void {
 
 ---
 
-<a name="phone-otp"></a>
-## Phone OTP
+<a name="one-time-codes"></a>
+## One-Time Codes
 
-A two-step phone-based authentication flow: send a 6-digit OTP code to a phone number, then verify the code to receive an auth token. The OTP is cached for 5 minutes.
+A two-step sign-in without a password: send a 6-digit code to a phone number or an email address, then verify the code to receive an auth token. A code lives 5 minutes, works once, and is dead after 5 wrong guesses. A new code replaces the previous one.
 
 > [!NOTE]
-> These endpoints are only available when the `phone-otp` feature is enabled in `config('magic-starter.features')`.
+> The endpoints exist when `phone-otp` or `email-otp` is in `config('magic-starter.features')`. `phone` is accepted only with `phone-otp` on, `email` only with `email-otp` on.
 
 ### Send OTP
 
-Sends a 6-digit OTP code to the provided phone number. The actual delivery mechanism is delegated to the `SendsOtpCodes` contract, which you must bind in your application.
+Sends a 6-digit code to the recipient. The answer is the same whether or not an account holds the phone or the email. A phone code goes through the `SendsOtpCodes` contract, which you must bind in your application; an email code goes through `SendsEmailOtpCodes`, whose default queues a mail in the request's language, so a queue worker has to run.
 
 **Endpoint:** `POST {prefix}/auth/otp/send`
 
 **Middleware:** `throttle:magic-starter-otp`
 
-**Rate Limit:** 2 requests per minute, keyed by IP + phone.
+**Rate Limit:** 30 codes per 15 minutes from one IP, at most 3 of them to one recipient. Whatever the IP, one recipient gets one code per 30 seconds and 5 per 15 minutes. The `otp` config block holds the numbers. A refusal is a `429` with `Retry-After` in seconds.
 
 #### Request Body
 
 ```json
 {
-  "phone": "+905551234567"
+  "email": "jane@example.com"
 }
 ```
 
 | Field   | Type   | Rules                           |
 |---------|--------|---------------------------------|
-| `phone` | string | Required. E.164 format.         |
+| `phone` | string | E.164 format. Exactly one of `phone` and `email` is required; both together answer `422`. |
+| `email` | string | Valid email, at most 255 characters, lower-cased by the server. |
+
+With `phone-otp` alone, `phone` is required and an `email` beside it is ignored.
 
 #### Success Response (200)
 
@@ -580,33 +585,37 @@ Sends a 6-digit OTP code to the provided phone number. The actual delivery mecha
 
 ### Verify OTP
 
-Verifies the OTP code and authenticates the user associated with the phone number. The verification logic is delegated to the `VerifiesOtpCodes` contract.
+Verifies the code and signs in the user who holds the phone number or the email address. The verification logic is delegated to the `VerifiesOtpCodes` contract.
 
 **Endpoint:** `POST {prefix}/auth/otp/verify`
 
 **Middleware:** `throttle:magic-starter-otp`
 
-**Rate Limit:** 5 requests per minute, keyed by IP + phone.
+**Rate Limit:** 30 requests per minute per IP, and `otp.max_guesses` (5) in 5 minutes per IP + recipient.
 
 #### Request Body
 
 ```json
 {
-  "phone": "+905551234567",
-  "code": "123456"
+  "email": "jane@example.com",
+  "code": "123456",
+  "name": "Jane Doe"
 }
 ```
 
 | Field   | Type   | Rules                              |
 |---------|--------|------------------------------------|
-| `phone` | string | Required. E.164 format.            |
+| `phone` or `email` | string | The recipient the code was sent to, under the rules above. |
 | `code`  | string | Required. Exactly 6 characters.    |
+| `name`  | string | Optional, at most 255 characters. Read only when the code creates an account. |
 
 #### Success Response (200)
 
-Same shape as the [Login](#login) success response.
+Same shape as the [Login](#login) success response, also when the code created the account. An account with confirmed two-factor authentication gets the [two-factor challenge](#two-factor-challenge) answer instead of a token.
 
 #### Error Response (401)
+
+Returned for a wrong, expired, spent or dead code alike. After 10 wrong guesses only a new code helps; one IP gets a `429` after 5.
 
 ```json
 {
@@ -616,13 +625,46 @@ Same shape as the [Login](#login) success response.
 
 #### Error Response (404)
 
-Returned when the OTP is valid but no user exists with the given phone number.
+Returned when the code is right, nobody holds the recipient, and `otp.registration` is off.
 
 ```json
 {
   "message": "User not found"
 }
 ```
+
+#### Error Response (409)
+
+Returned when the code is right but the account holding the email must not be handed over by a code, see [Unverified Accounts](#otp-unverified-accounts).
+
+```json
+{
+  "message": "An account holds this email address without having confirmed it. Sign in another way or reset your password.",
+  "code": "email_unconfirmed"
+}
+```
+
+<a name="otp-account-creation"></a>
+### Account Creation
+
+Set `otp.registration` (`MAGIC_STARTER_OTP_REGISTRATION=true`) and a right code for an unknown recipient creates the account instead of answering `404`. It follows a social sign-up:
+
+- the account has no password, and an email code marks the address verified;
+- the name is the sent `name`, else the part of the email before the `@`, else `User`;
+- locale and timezone come from the `Accept-Language` and `X-Timezone` headers, then from `defaults`;
+- `Registered` fires, and `Verified` for an email.
+
+A guest session is not converted by the sign-in: post its token to [`auth/guest/claim`](#guest-authentication) afterwards, as after any other sign-in.
+
+> [!NOTE]
+> `users.password` must be nullable, and `users.email` too for an account created from a phone. `magic-starter:install --features=email-otp` publishes the migration for the password. An app that uncomments the feature by hand, and selected none of `social-login`, `phone-otp` and `guest-auth`, has to copy the package's `database/migrations/make_password_nullable_on_users_table.php` into its own migrations.
+
+<a name="otp-unverified-accounts"></a>
+### Unverified Accounts
+
+An email code proves the mailbox, but the account on that address may have been registered by somebody else. When the user model implements `MustVerifyEmail` and the address was never verified, the sign-in claims the account the way a [social sign-in](social-login.md#claiming-an-unverified-account) does: the password is removed, the remember token rotated, the phone removed when `phone-otp` is on, every token, approved device code and provisional provider link deleted, and the address marked verified.
+
+An account with confirmed two-factor is not claimed and meets the challenge. The sign-in is refused with `409 email_unconfirmed` when a provider already proved another owner for the account, when a guest account holds the address, and when the code went to a lookalike of the stored address, which a MySQL collation calls equal (`gmàil.com` and `gmail.com`). A user model that does not implement `MustVerifyEmail` cannot be claimed: its account signs in by an email code only while `email_verified_at` is set. With `email-otp` on, changing the address through `PUT user/profile` clears that column, with or without `email-verification`. A phone has no verified state, so a phone code signs in the account as it is.
 
 ---
 
@@ -773,7 +815,8 @@ Authorization is enforced via the `switchTo` Gate -- the user must be permitted 
 | Letting the reset link open the backend host | Set `MAGIC_STARTER_FRONTEND_URL`; the link is built from `frontend_url`. |
 | Sending the guest token as the bearer on `auth/guest/claim` | Authenticate as the target account and put the guest session's token in the body. |
 | Queueing a listener for `GuestClaimed` | The event runs inside the claim's transaction. Keep the listener synchronous and let it throw to undo the claim. |
-| Expecting `auth.phone` to switch on OTP | It only lets a phone number sign in. The OTP endpoints need the `phone-otp` feature as well. |
+| Expecting `auth.phone` or `auth.email` to switch on OTP | They only name the identifiers of the password login and registration. One-time codes need the `phone-otp` or `email-otp` feature. |
+| Binding `SendsOtpCodes` to deliver email codes | It only ever receives phone numbers. Bind `SendsEmailOtpCodes` to replace the package's mail. |
 | Retrying login in a loop | The limiter allows 5 attempts a minute per IP and email, then answers `429`. |
 
 <a name="related-documentation"></a>

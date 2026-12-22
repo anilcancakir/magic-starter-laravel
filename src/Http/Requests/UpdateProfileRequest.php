@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Http\Requests;
 
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Requests\Concerns\NormalizesEmailInput;
 use AnilcanCakir\MagicStarter\Rules\E164Phone;
 use DateTimeZone;
@@ -34,7 +35,8 @@ class UpdateProfileRequest extends FormRequest
 
         $rules = [
             'name' => [
-                $isGuest ? 'nullable' : 'required',
+                'sometimes',
+                'required',
                 'string',
                 'min:2',
                 'max:255',
@@ -50,6 +52,10 @@ class UpdateProfileRequest extends FormRequest
                 'string',
                 'max:20',
                 new E164Phone,
+                // Only a new number: accounts that already share one can save the rest.
+                ...Features::phoneSignsIn() && $this->input('phone') !== $user?->getAttribute('phone')
+                    ? [Rule::unique($userTable, 'phone')]
+                    : [],
             ],
             'timezone' => [
                 'nullable',

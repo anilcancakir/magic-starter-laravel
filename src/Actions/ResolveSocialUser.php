@@ -2,13 +2,11 @@
 
 namespace AnilcanCakir\MagicStarter\Actions;
 
+use AnilcanCakir\MagicStarter\Actions\Concerns\ClaimsUnverifiedAccounts;
 use AnilcanCakir\MagicStarter\Contracts\ConnectsSocialAccounts;
 use AnilcanCakir\MagicStarter\Contracts\CreatesUsersFromProvider;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesSocialUsers;
-use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
-use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
-use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
 use AnilcanCakir\MagicStarter\Social\UnconfirmedLinks;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
@@ -19,7 +17,6 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 /**
  * Default action deciding which user a verified provider identity signs in as.
@@ -43,6 +40,8 @@ use Illuminate\Support\Str;
  */
 class ResolveSocialUser implements ResolvesSocialUsers
 {
+    use ClaimsUnverifiedAccounts;
+
     public function __construct(
         protected CreatesUsersFromProvider $creator,
         protected ConnectsSocialAccounts $connector,
@@ -176,37 +175,8 @@ class ResolveSocialUser implements ResolvesSocialUsers
                 return $this->linkedUser($identity) ?? throw new SocialSignInRefused('social_email_taken');
             }
 
-            // 3. Nothing the pre-registrant set may outlive the claim: the
-            //    password, the remember token, the phone an OTP sign-in finds
-            //    the account by, an approved device code still waiting to be
-            //    exchanged, the provisional links (which would also hold the
-            //    provider's one slot) and every token. The tokens go last: an
-            //    exchange holding a device code's lock mints while this claim
-            //    waits to delete the code, and only a later delete sees it.
-            $user->forceFill([
-                'password' => null,
-            ])->setRememberToken(Str::random(60));
-
-            if (Features::hasPhoneOtpFeatures()) {
-                $user->forceFill([
-                    'phone' => null,
-                ]);
-            }
-
-            $user->save();
-
-            if (Features::hasDeviceCodeFeatures()) {
-                DeviceCode::query()
-                    ->where('user_id', $user->getKey())
-                    ->where('status', DeviceCodeStatus::APPROVED)
-                    ->delete();
-            }
-
-            $severed = $this->unconfirmedLinks->detach($user);
-
-            if (method_exists($user, 'tokens')) {
-                $user->tokens()->delete();
-            }
+            // 3. Nothing the pre-registrant set may outlive the claim.
+            $severed = $this->dropPreRegistrantAccess($user, $this->unconfirmedLinks);
 
             // 4. The identity is the owner's now, proven by its provider.
             $this->connector->connect($user, $identity, ownerConfirmed: true);
@@ -246,26 +216,5 @@ class ResolveSocialUser implements ResolvesSocialUsers
             && ! $holder->hasVerifiedEmail()
             && ! $this->guardedBySecondFactor($holder)
             && ! $this->holdsConfirmedLink($holder);
-    }
-
-    /**
-     * Whether a provider already proved an owner for the holder.
-     */
-    private function holdsConfirmedLink(Model $holder): bool
-    {
-        return MagicStarter::socialAccountModel()::query()
-            ->where('user_id', (string) $holder->getKey())
-            ->where('owner_confirmed', true)
-            ->exists();
-    }
-
-    /**
-     * Whether the holder confirmed a second factor, as the sign-in response reads it.
-     */
-    private function guardedBySecondFactor(Model $holder): bool
-    {
-        return Features::hasTwoFactorAuthenticationFeatures()
-            && method_exists($holder, 'hasEnabledTwoFactorAuthentication')
-            && $holder->hasEnabledTwoFactorAuthentication();
     }
 }

@@ -24,14 +24,17 @@ return [
     'invalid_social_token' => 'Geçersiz erişim anahtarı veya sağlayıcı',
 
     /*
-     * The phone one-time-code pair. `user_not_found` is reached only after the
-     * code verified, so it tells somebody who proved they hold the number that
-     * no account carries it.
+     * One-time codes, by phone or by email. `user_not_found` is reached only
+     * after the code verified, so it tells somebody who proved they hold the
+     * number or the mailbox that no account carries it. `email_unconfirmed` is
+     * reached the same way; see the English file.
      */
     'otp' => [
         'sent' => 'Doğrulama kodu gönderildi',
         'invalid' => 'Doğrulama kodu geçersiz veya süresi dolmuş',
         'user_not_found' => 'Kullanıcı bulunamadı',
+        'email_unconfirmed' => 'Bu e-posta adresi, adresi doğrulanmamış bir hesapta kayıtlı. '
+            . 'Başka bir yöntemle giriş yapın veya şifrenizi sıfırlayın.',
     ],
 
     /*

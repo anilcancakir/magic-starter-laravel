@@ -32,14 +32,18 @@ return [
     'invalid_social_token' => 'Invalid token or provider',
 
     /*
-     * The phone one-time-code pair. `user_not_found` is reached only AFTER the
-     * code verified, so it is not an enumeration leak: it tells somebody who
-     * proved they hold the number that no account carries it.
+     * One-time codes, by phone or by email. `user_not_found` is reached only
+     * AFTER the code verified, so it is not an enumeration leak: it tells
+     * somebody who proved they hold the number or the mailbox that no account
+     * carries it. `email_unconfirmed` is reached the same way, for an account
+     * that holds the address and cannot be handed over by a code alone.
      */
     'otp' => [
         'sent' => 'OTP sent successfully',
         'invalid' => 'Invalid or expired OTP',
         'user_not_found' => 'User not found',
+        'email_unconfirmed' => 'An account holds this email address without having confirmed it. '
+            . 'Sign in another way or reset your password.',
     ],
 
     /*

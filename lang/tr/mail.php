@@ -25,4 +25,16 @@ return [
         'action' => 'E-postanızı doğrulayın',
     ],
 
+    /*
+     * The one-time code mail. It goes to an address that may hold no account, so
+     * it promises none, and the subject stays free of the code because mail logs
+     * keep subjects.
+     */
+    'otp' => [
+        'subject' => 'Giriş kodunuz',
+        'code' => 'Giriş kodunuz: **:code**',
+        'expires' => 'Kod yalnızca bir kez kullanılabilir ve :minutes dakika içinde geçerliliğini yitirir.',
+        'discard' => 'Bu kodu siz istemediyseniz bu e-postayı yok sayabilirsiniz. Kodu kimseyle paylaşmayın.',
+    ],
+
 ];

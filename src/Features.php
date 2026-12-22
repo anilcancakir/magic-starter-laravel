@@ -138,6 +138,14 @@ class Features
     }
 
     /**
+     * Enable the email OTP feature: sign-in with a one-time code mailed to the address.
+     */
+    public static function emailOtp(): string
+    {
+        return 'email-otp';
+    }
+
+    /**
      * Enable the timezones feature.
      */
     public static function timezones(): string
@@ -378,6 +386,25 @@ class Features
     }
 
     /**
+     * Determine whether the email OTP feature is enabled.
+     */
+    public static function hasEmailOtpFeatures(): bool
+    {
+        return static::enabled(static::emailOtp());
+    }
+
+    /**
+     * Determine whether a verified code for an unknown recipient creates an account.
+     *
+     * `otp.registration` alone turns nothing on: without a code channel there is no code to verify.
+     */
+    public static function hasOtpRegistration(): bool
+    {
+        return (static::hasPhoneOtpFeatures() || static::hasEmailOtpFeatures())
+            && (bool) Config::get('magic-starter.otp.registration', false);
+    }
+
+    /**
      * Determine whether the timezones feature is enabled.
      */
     public static function hasTimezoneFeatures(): bool
@@ -500,6 +527,16 @@ class Features
     public static function phoneIdentity(): bool
     {
         return Config::get('magic-starter.auth.phone', false);
+    }
+
+    /**
+     * Determine whether a phone number signs an account in, by password or by a one-time code.
+     *
+     * One number must then belong to one account: the sign-in looks its account up by it.
+     */
+    public static function phoneSignsIn(): bool
+    {
+        return static::phoneIdentity() || static::hasPhoneOtpFeatures();
     }
 
     /**
