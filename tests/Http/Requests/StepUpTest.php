@@ -143,7 +143,7 @@ class StepUpTest extends TestCase
             'password' => [self::PASSWORD],
         ])
             ->assertStatus(422)
-            ->assertJsonValidationErrors(['password']);
+            ->assertJsonCount(1, 'errors.password');
 
         $this->assertNull($user->fresh()->deletion_scheduled_at);
     }
@@ -164,6 +164,18 @@ class StepUpTest extends TestCase
     // ---------------------------------------------------------------------
     // A guest without a password: unchanged bypass
     // ---------------------------------------------------------------------
+
+    public function test_a_guest_without_a_password_deletes_without_proof(): void
+    {
+        $user = StepUpTestUser::query()->create([
+            'name' => 'Guest',
+            'is_guest' => true,
+        ]);
+
+        $this->sendAs($user, 'DELETE', '/user')->assertStatus(202);
+
+        $this->assertNotNull($user->fresh()->deletion_scheduled_at);
+    }
 
     public function test_a_guest_without_a_password_sets_a_password_without_a_current_one(): void
     {

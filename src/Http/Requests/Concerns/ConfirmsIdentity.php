@@ -84,8 +84,13 @@ trait ConfirmsIdentity
             $hash = (string) $this->confirmingUser()?->getAuthPassword();
             $password = $this->input($passwordField);
 
-            // The after hook also runs once the `string` rule has failed.
-            if (! is_string($password) || ! Hash::check($password, $hash)) {
+            // The after hook runs even when a rule failed, and `required` and
+            // `string` have then reported this field already.
+            if (! is_string($password)) {
+                return;
+            }
+
+            if (! Hash::check($password, $hash)) {
                 $validator->errors()->add($passwordField, $mismatchMessage);
             }
 

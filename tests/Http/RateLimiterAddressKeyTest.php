@@ -112,7 +112,13 @@ final class RateLimiterAddressKeyTest extends TestCase
      */
     public function test_every_spelling_of_one_email_shares_a_bucket(): void
     {
-        foreach (['magic-starter-auth-login' => '/auth/login', 'magic-starter-auth-password-reset' => '/auth/forgot-password'] as $name => $path) {
+        $limiters = [
+            'magic-starter-auth-login' => '/auth/login',
+            'magic-starter-auth-password-reset' => '/auth/forgot-password',
+            'magic-starter-support-public' => '/support/public',
+        ];
+
+        foreach ($limiters as $name => $path) {
             $this->assertSame(
                 $this->keysFor($name, 'POST', $path, '203.0.113.7'),
                 $this->keysFor($name, 'POST', $path, '203.0.113.7', input: ['email' => ' A@Example.TEST ']),
