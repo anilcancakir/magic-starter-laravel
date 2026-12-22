@@ -176,6 +176,7 @@ Every key available in `config/magic-starter.php`:
 | `remember_me_expiration_minutes` | `null` | Lifetime in minutes that replaces `token_expiration_minutes` for a password sign-in that sent `remember_me: true` (including the 2FA challenge that finishes it); `null`, `0` or an empty value falls back to `token_expiration_minutes`. Set both keys, with this one at least as long as the other, and keep `sanctum.expiration` `null` or at least as long as this one (Sanctum's guard also ages a token by its creation time). With only this key set, a sign-in without `remember_me` gets a token that never expires |
 | `auth.email` | `true` | Whether email-based authentication is accepted for login and registration |
 | `auth.phone` | `false` | Whether phone-based authentication is accepted for login and registration |
+| `registration.requires_name` | `env('MAGIC_STARTER_REGISTRATION_REQUIRES_NAME', true)` | Whether `POST auth/register` refuses a request without a `name`, see [Registering Without a Name](../basics/authentication.md#registering-without-a-name) |
 | `otp.registration` | `env('MAGIC_STARTER_OTP_REGISTRATION', false)` | Whether a right one-time code for an unknown phone or email creates the account, see [Account Creation](../basics/authentication.md#otp-account-creation) |
 | `otp.max_sends` | `5` | Codes one recipient is sent per `otp.send_window_minutes`, whatever the IP; one IP gets half of them, rounded up |
 | `otp.max_sends_per_ip` | `30` | Codes one IP sends to all recipients together per `otp.send_window_minutes`. Raise it when many of your users share an IP |
@@ -526,6 +527,7 @@ All environment variables recognized by the package:
 | `MAGIC_STARTER_REMEMBER_ME_EXPIRATION` | `remember_me_expiration_minutes` | `null` | Lifetime in minutes of a token from a password sign-in with `remember_me: true` |
 | `MAGIC_STARTER_AUTH_EMAIL` | `auth.email` | `true` | Enable email-based authentication |
 | `MAGIC_STARTER_AUTH_PHONE` | `auth.phone` | `false` | Enable phone-based authentication |
+| `MAGIC_STARTER_REGISTRATION_REQUIRES_NAME` | `registration.requires_name` | `true` | Refuse a registration without a name |
 | `MAGIC_STARTER_OTP_REGISTRATION` | `otp.registration` | `false` | Create an account from a right one-time code |
 | `APP_NAME` | `two_factor.company_name` | `'Laravel'` | Company name in authenticator apps |
 | `CASHIER_PRICE_<KEY>` | `billing.products.<key>.refs.stripe_price` | `null` | Stripe price id of a product; `<KEY>` is the product key uppercased (`CASHIER_PRICE_PRO_MONTHLY`) |

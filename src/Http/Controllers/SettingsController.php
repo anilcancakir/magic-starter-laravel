@@ -27,6 +27,7 @@ class SettingsController
             'supported_locales' => Config::get('magic-starter.supported_locales', []),
             'features' => [
                 'registration' => true,
+                'registration_requires_name' => Features::registrationRequiresName(),
                 'teams' => Features::hasTeamFeatures(),
                 'social_login' => Features::hasSocialLoginFeatures(),
                 'email_verification' => Features::hasEmailVerificationFeatures(),

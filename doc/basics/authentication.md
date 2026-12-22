@@ -6,6 +6,7 @@ The Sanctum token endpoints for signing in, registering, signing out, resetting 
 - [Introduction](#introduction)
 - [Login](#login)
 - [Registration](#registration)
+  - [Registering Without a Name](#registering-without-a-name)
   - [Registering With an Invitation](#registering-with-an-invitation)
 - [Logout](#logout)
 - [Current User](#current-user)
@@ -196,7 +197,7 @@ Creates a new user account and returns an authenticated response with a Sanctum 
 
 | Field                   | Type    | Rules                                                                                     |
 |-------------------------|---------|-------------------------------------------------------------------------------------------|
-| `name`                  | string  | Required. Max 255 characters.                                                             |
+| `name`                  | string  | Required, or optional with `registration.requires_name` off (see [Registering Without a Name](#registering-without-a-name)). Max 255 characters. |
 | `email`                 | string  | Required (or `required_without:phone` in dual mode). Valid email. Unique in users table.   |
 | `phone`                 | string  | Required (or `required_without:email` in dual mode). E.164 format. Unique in users table.  |
 | `password`              | string  | Required. Min 8 chars, must contain letters, numbers, and mixed case. Must be confirmed.   |
@@ -225,6 +226,16 @@ The user resource shape is the same as described in [Login](#login).
 
 > [!NOTE]
 > When the `email-verification` feature is enabled and the user has an email address, a verification notification is automatically sent upon registration, except for an address proved by an invitation (below).
+
+<a name="registering-without-a-name"></a>
+### Registering Without a Name
+
+Set `registration.requires_name` to `false` (`MAGIC_STARTER_REGISTRATION_REQUIRES_NAME=false`) and a request that leaves `name` out registers the account. It is named as a [one-time code sign-up](#otp-account-creation) names one: the part of the email before the `@`, or `User` for an account with only a phone. A `name` that is sent is still validated and may not be empty.
+
+`GET {prefix}/settings` reports the setting as `features.registration_requires_name`, so the client knows whether to ask for a name.
+
+> [!NOTE]
+> The naming happens in the default `CreateUser` action. A `CreatesUsers` implementation of your own receives an input without the `name` key.
 
 ### Registering With an Invitation
 

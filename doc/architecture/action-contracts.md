@@ -162,6 +162,9 @@ its validation rules never let a client send one. A host `CreatesUsers` binding 
 handles `email_verified_at` itself should honour the same contract, or delegate to
 `Actions\CreateUser`.
 
+With `registration.requires_name` off, `$input` may have no `name` key. The default action then
+stores the part of the email before the `@`, or `User` without an email.
+
 ---
 
 #### `CreatesGuestUsers`
