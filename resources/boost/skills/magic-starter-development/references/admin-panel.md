@@ -97,7 +97,7 @@ Sign in asks for the API's TOTP code (or a recovery code) when the `twoFactorAut
 
 ## Adding an App Resource
 
-Extend `MagicStarterResource`, never Filament's `Resource` directly. It resolves the model at call time, skips policies (panel access is the gate) and is never auto-discovered.
+Extend `MagicStarterResource`, never Filament's `Resource` directly. It resolves the model at call time, skips policies (panel access is the gate) and is not auto-discovered by default.
 
 1. Implement `resolveModel()`, `form()`, `table()` and `getPages()`.
 2. Route every write through a package contract:
