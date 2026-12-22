@@ -79,6 +79,7 @@ Features follow a toggle pattern inspired by Jetstream. Enable features by addin
     \AnilcanCakir\MagicStarter\Features::emailVerification(),
     \AnilcanCakir\MagicStarter\Features::guestAuth(),
     \AnilcanCakir\MagicStarter\Features::phoneOtp(),
+    \AnilcanCakir\MagicStarter\Features::emailOtp(),
     \AnilcanCakir\MagicStarter\Features::timezones(),
 ],
 ```
@@ -102,6 +103,7 @@ The main features and their toggle methods:
 | `email-verification` | `Features::emailVerification()` | `Features::hasEmailVerificationFeatures()` | Email verification flow after registration |
 | `guest-auth` | `Features::guestAuth()` | `Features::hasGuestAuthFeatures()` | Anonymous guest user authentication |
 | `phone-otp` | `Features::phoneOtp()` | `Features::hasPhoneOtpFeatures()` | Phone-based OTP verification flow |
+| `email-otp` | `Features::emailOtp()` | `Features::hasEmailOtpFeatures()` | Sign-in with a one-time code mailed to the address ([details](../basics/authentication.md#one-time-codes)) |
 | `timezones` | `Features::timezones()` | `Features::hasTimezoneFeatures()` | Timezone detection and per-user timezone storage |
 | `releases` | `Features::releases()` | `Features::hasReleaseFeatures()` | Release notes staff curate and clients read from `GET releases` |
 | `campaigns` | `Features::campaigns()` | `Features::hasCampaignFeatures()` | Time-boxed Stripe promotion codes staff run from the admin panel, applied at checkout and served at `GET billing/campaign` (needs `billing`) |
@@ -130,6 +132,7 @@ Features::hasTwoFactorAuthenticationFeatures();      // bool
 Features::hasEmailVerificationFeatures();            // bool
 Features::hasGuestAuthFeatures();                    // bool
 Features::hasPhoneOtpFeatures();                     // bool
+Features::hasEmailOtpFeatures();                     // bool
 Features::hasTimezoneFeatures();                     // bool
 
 // Composite check: true when either timezones or extended profile is enabled
@@ -173,6 +176,11 @@ Every key available in `config/magic-starter.php`:
 | `remember_me_expiration_minutes` | `null` | Lifetime in minutes that replaces `token_expiration_minutes` for a password sign-in that sent `remember_me: true` (including the 2FA challenge that finishes it); `null`, `0` or an empty value falls back to `token_expiration_minutes`. Set both keys, with this one at least as long as the other, and keep `sanctum.expiration` `null` or at least as long as this one (Sanctum's guard also ages a token by its creation time). With only this key set, a sign-in without `remember_me` gets a token that never expires |
 | `auth.email` | `true` | Whether email-based authentication is accepted for login and registration |
 | `auth.phone` | `false` | Whether phone-based authentication is accepted for login and registration |
+| `otp.registration` | `env('MAGIC_STARTER_OTP_REGISTRATION', false)` | Whether a right one-time code for an unknown phone or email creates the account, see [Account Creation](../basics/authentication.md#otp-account-creation) |
+| `otp.max_sends` | `5` | Codes one recipient is sent per `otp.send_window_minutes`, whatever the IP |
+| `otp.send_window_minutes` | `15` | Minutes the send limit counts over |
+| `otp.resend_seconds` | `30` | Seconds one recipient waits between two codes |
+| `otp.max_guesses` | `5` | Wrong guesses after which a code is dead |
 | `two_factor.company_name` | `env('APP_NAME', 'Laravel')` | Company name displayed in authenticator apps (Google Authenticator, Authy, etc.) |
 | `two_factor.recovery_codes_count` | `8` | Number of recovery codes generated when a user enables 2FA |
 | `two_factor.geoip_db_path` | `null` | Absolute path to MaxMind GeoIP2 `.mmdb` database file; read only for the location shown in the sessions list, and `null` disables it |
@@ -517,6 +525,7 @@ All environment variables recognized by the package:
 | `MAGIC_STARTER_REMEMBER_ME_EXPIRATION` | `remember_me_expiration_minutes` | `null` | Lifetime in minutes of a token from a password sign-in with `remember_me: true` |
 | `MAGIC_STARTER_AUTH_EMAIL` | `auth.email` | `true` | Enable email-based authentication |
 | `MAGIC_STARTER_AUTH_PHONE` | `auth.phone` | `false` | Enable phone-based authentication |
+| `MAGIC_STARTER_OTP_REGISTRATION` | `otp.registration` | `false` | Create an account from a right one-time code |
 | `APP_NAME` | `two_factor.company_name` | `'Laravel'` | Company name in authenticator apps |
 | `CASHIER_PRICE_<KEY>` | `billing.products.<key>.refs.stripe_price` | `null` | Stripe price id of a product; `<KEY>` is the product key uppercased (`CASHIER_PRICE_PRO_MONTHLY`) |
 | `MAGIC_STARTER_BILLING_RECONCILE_CADENCE` | `billing.reconcile.cadence` | `'daily'` | How often `billing:reconcile` runs; `hourly` suits a store-heavy app |

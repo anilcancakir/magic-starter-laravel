@@ -42,7 +42,8 @@ class UpdateUserProfile implements UpdatesUserProfiles
         $userTable = (new (MagicStarter::userModel()))->getTable();
         $rules = [
             'name' => [
-                $isGuest ? 'nullable' : 'required',
+                'sometimes',
+                'required',
                 'string',
                 'min:2',
                 'max:255',
@@ -76,6 +77,7 @@ class UpdateUserProfile implements UpdatesUserProfiles
                 'string',
                 'max:20',
                 new E164Phone,
+                ...Features::phoneSignsIn() ? [Rule::unique($userTable, 'phone')->ignore($user->getAuthIdentifier())] : [],
             ];
             $rules['locale'] = [
                 'nullable',

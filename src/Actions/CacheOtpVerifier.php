@@ -4,25 +4,72 @@ namespace AnilcanCakir\MagicStarter\Actions;
 
 use AnilcanCakir\MagicStarter\Contracts\VerifiesOtpCodes;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\RateLimiter;
+use SensitiveParameter;
 
 /**
  * OTP verifier implementation using the system cache.
+ *
+ * A code passes once and is dead after `otp.max_guesses` wrong guesses. Both
+ * rules rest on one atomic cache write each, never on a read followed by a
+ * write, so requests racing on one code cannot pass it twice or guess past the
+ * limit.
  */
 class CacheOtpVerifier implements VerifiesOtpCodes
 {
     /**
-     * Verify an OTP code for a phone number.
+     * How long a sent code can be verified, in seconds.
+     */
+    public const TTL_SECONDS = 300;
+
+    /**
+     * The cache key a recipient's current code is stored under.
      *
-     * @param  string  $phone  The phone number in E.164 format.
+     * An email is hashed because it may be longer than a cache store's key.
+     *
+     * @param  string  $recipient  A phone number in E.164 format or a lower-cased email address.
+     */
+    public static function key(string $recipient): string
+    {
+        return 'otp_' . (str_contains($recipient, '@') ? hash('sha256', $recipient) : $recipient);
+    }
+
+    /**
+     * Verify an OTP code for a recipient.
+     *
+     * @param  string  $recipient  A phone number in E.164 format or a lower-cased email address.
      * @param  string  $code  The OTP code to verify.
      * @return bool True if verification succeeds, false otherwise.
      */
-    public function verify(string $phone, string $code): bool
+    public function verify(string $recipient, #[SensitiveParameter] string $code): bool
     {
-        // 1. Pull the code from cache to ensure it's consumed after one use.
-        $storedCode = Cache::pull('otp_' . $phone);
+        $key = self::key($recipient);
+        $storedCode = Cache::get($key);
 
-        // 2. Return comparison result.
-        return $storedCode !== null && $storedCode === $code;
+        if (! is_string($storedCode)) {
+            return false;
+        }
+
+        // 1. Take a guess before comparing, so parallel guesses share one count.
+        //    It is counted per code: a newly sent one starts from zero.
+        $attempt = hash('sha256', $recipient . '|' . $storedCode);
+        $guesses = RateLimiter::hit('otp_guesses_' . $attempt, self::TTL_SECONDS);
+
+        if ($guesses > (int) config('magic-starter.otp.max_guesses', 5)) {
+            return false;
+        }
+
+        if (! hash_equals($storedCode, $code)) {
+            return false;
+        }
+
+        // 2. Only one request can add the marker, so only one spends the code.
+        if (! Cache::add('otp_spent_' . $attempt, true, self::TTL_SECONDS)) {
+            return false;
+        }
+
+        Cache::forget($key);
+
+        return true;
     }
 }

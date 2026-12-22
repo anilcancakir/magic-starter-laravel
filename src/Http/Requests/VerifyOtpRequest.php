@@ -2,39 +2,31 @@
 
 namespace AnilcanCakir\MagicStarter\Http\Requests;
 
-use AnilcanCakir\MagicStarter\Rules\E164Phone;
-use Illuminate\Foundation\Http\FormRequest;
-
 /**
- * Validates a request to verify an OTP code.
+ * Validates a request to verify an OTP code for the recipient it was sent to.
  */
-class VerifyOtpRequest extends FormRequest
+class VerifyOtpRequest extends SendOtpRequest
 {
     /**
-     * Determine if the user is authorized to make this request.
-     */
-    public function authorize(): bool
-    {
-        return true;
-    }
-
-    /**
      * Get the validation rules that apply to the request.
+     *
+     * `name` is only read when the code creates an account.
      *
      * @return array<string, array<int, mixed>>
      */
     public function rules(): array
     {
         return [
-            'phone' => [
-                'required',
-                'string',
-                new E164Phone,
-            ],
+            ...parent::rules(),
             'code' => [
                 'required',
                 'string',
                 'size:6',
+            ],
+            'name' => [
+                'nullable',
+                'string',
+                'max:255',
             ],
         ];
     }

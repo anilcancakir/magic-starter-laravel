@@ -32,6 +32,8 @@ class SettingsController
                 'email_verification' => Features::hasEmailVerificationFeatures(),
                 'guest_auth' => Features::hasGuestAuthFeatures(),
                 'phone_otp' => Features::hasPhoneOtpFeatures(),
+                'email_otp' => Features::hasEmailOtpFeatures(),
+                'otp_registration' => Features::hasOtpRegistration(),
                 'newsletter' => Features::hasNewsletterSubscriptionFeatures(),
                 'extended_profile' => Features::hasExtendedProfileFeatures(),
                 'two_factor_authentication' => Features::hasTwoFactorAuthenticationFeatures(),

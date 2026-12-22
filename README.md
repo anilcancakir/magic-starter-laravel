@@ -82,6 +82,7 @@ Every feature is off until its key is in the `features` array of `config/magic-s
 | `onesignal` | The OneSignal push channel, and with `notifications` the device push-state routes | no, uncomment it |
 | `guest-auth` | Guest sign-in by device id and claiming a guest session into an account | yes |
 | `phone-otp` | Phone sign-in with a one-time code | yes |
+| `email-otp` | Email sign-in with a one-time code | yes |
 | `email-verification` | Signed verification links and resending them | yes |
 | `timezones` | A paginated, searchable timezone list | yes |
 | `billing` | Subscriptions on Stripe and the stores with one entitlement | yes |
@@ -96,9 +97,9 @@ Every feature is off until its key is in the `features` array of `config/magic-s
 
 ## Authentication
 
-Login, registration, forgot and reset password, logout and the current user; login and registration answer with a Sanctum token and the user. Sign-in works by email, by phone or by both, set by `magic-starter.auth.email` and `magic-starter.auth.phone`. `token_expiration_minutes` sets the token lifetime and `remember_me_expiration_minutes` the lifetime of a login sent with `remember_me: true`. Two-factor, phone OTP, guest sign-in and email verification sit behind their own toggles.
+Login, registration, forgot and reset password, logout and the current user; login and registration answer with a Sanctum token and the user. Sign-in works by email, by phone or by both, set by `magic-starter.auth.email` and `magic-starter.auth.phone`. `token_expiration_minutes` sets the token lifetime and `remember_me_expiration_minutes` the lifetime of a login sent with `remember_me: true`. Two-factor, one-time codes, guest sign-in and email verification sit behind their own toggles.
 
-Phone OTP ships with `LogOtpProvider`, which writes the code to the log and sends nothing: bind your own `SendsOtpCodes` before the feature reaches a real user. See [Authentication](https://anilcancakir.com/magic-starter-laravel/docs/basics/authentication) and [Two-factor authentication](https://anilcancakir.com/magic-starter-laravel/docs/basics/two-factor-authentication).
+One-time codes go to a phone (`phone-otp`), an email (`email-otp`) or both, are limited per recipient, and with `otp.registration` on also create the account. An email code is a translated, queued mail. A phone code ships with `LogOtpProvider`, which writes it to the log and sends nothing: bind your own `SendsOtpCodes` before the feature reaches a real user. See [Authentication](https://anilcancakir.com/magic-starter-laravel/docs/basics/authentication) and [Two-factor authentication](https://anilcancakir.com/magic-starter-laravel/docs/basics/two-factor-authentication).
 
 ## Social sign-in and sign-in handoff
 

@@ -51,6 +51,7 @@ return [
         // \AnilcanCakir\MagicStarter\Features::onesignal(),
         // \AnilcanCakir\MagicStarter\Features::guestAuth(),
         // \AnilcanCakir\MagicStarter\Features::phoneOtp(),
+        // \AnilcanCakir\MagicStarter\Features::emailOtp(),
         // \AnilcanCakir\MagicStarter\Features::emailVerification(),
         // \AnilcanCakir\MagicStarter\Features::timezones(),
         // \AnilcanCakir\MagicStarter\Features::billing(),
@@ -555,6 +556,34 @@ return [
     'auth' => [
         'email' => (bool) env('MAGIC_STARTER_AUTH_EMAIL', true),
         'phone' => (bool) env('MAGIC_STARTER_AUTH_PHONE', false),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | One-Time Codes
+    |--------------------------------------------------------------------------
+    |
+    | Settings of `POST auth/otp/send` and `POST auth/otp/verify`, shared by the
+    | `phone-otp` and `email-otp` features.
+    |
+    | With `registration` on, a right code for a phone or an email no account
+    | holds creates one, without a password, and signs it in. Off, it answers
+    | 404. `users.password` must be nullable, and so must `users.email` for an
+    | account created from a phone.
+    |
+    | A recipient is sent at most `max_sends` codes per `send_window_minutes`,
+    | `resend_seconds` apart, whatever address the requests come from. A code is
+    | dead after `max_guesses` wrong guesses. All four are positive whole
+    | numbers.
+    |
+    */
+
+    'otp' => [
+        'registration' => (bool) env('MAGIC_STARTER_OTP_REGISTRATION', false),
+        'max_sends' => 5,
+        'send_window_minutes' => 15,
+        'resend_seconds' => 30,
+        'max_guesses' => 5,
     ],
 
     /*

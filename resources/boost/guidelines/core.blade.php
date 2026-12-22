@@ -49,6 +49,7 @@ Each flag is a static method on `Features` returning its string; list it in `con
 | `Features::notifications()` | `'notifications'` | `Features::hasNotificationFeatures()` |
 | `Features::guestAuth()` | `'guest-auth'` | `Features::hasGuestAuthFeatures()` |
 | `Features::phoneOtp()` | `'phone-otp'` | `Features::hasPhoneOtpFeatures()` |
+| `Features::emailOtp()` | `'email-otp'` | `Features::hasEmailOtpFeatures()` |
 | `Features::emailVerification()` | `'email-verification'` | `Features::hasEmailVerificationFeatures()` |
 | `Features::newsletterSubscription()` | `'newsletter-subscription'` | `Features::hasNewsletterSubscriptionFeatures()` |
 | `Features::analyticsPreference()` | `'analytics-preference'` | `Features::hasAnalyticsPreferenceFeatures()` |
@@ -72,7 +73,7 @@ Each flag is a static method on `Features` returning its string; list it in `con
 - `CancelsUserDeletion`: `CancelUserDeletion`; `RevokesApiTokens`: `RevokeApiTokens`
 - `ReleasesUserBilling`: `ReleaseUserBilling`
 - `CreatesGuestUsers`: `CreateGuestUser`
-- `SendsOtpCodes`: `LogOtpProvider`; `VerifiesOtpCodes`: `CacheOtpVerifier`
+- `SendsOtpCodes`: `LogOtpProvider`; `SendsEmailOtpCodes`: `SendEmailOtpCode`; `VerifiesOtpCodes`: `CacheOtpVerifier`; `ResolvesOtpUsers`: `ResolveOtpUser`
 - `EnablesTwoFactorAuthentication`, `ConfirmsTwoFactorAuthentication`, `DisablesTwoFactorAuthentication`, `GeneratesNewRecoveryCodes`: the action of the same stem
 
 ### Admin Panel and Audit

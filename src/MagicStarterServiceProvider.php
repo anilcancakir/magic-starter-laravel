@@ -44,6 +44,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Str;
 use Laravel\Cashier\Cashier;
 use Laravel\Sanctum\Sanctum;
 use LogicException;
@@ -118,7 +119,9 @@ class MagicStarterServiceProvider extends ServiceProvider
         $this->app->bind(Contracts\ExchangesDeviceCodes::class, Actions\ExchangeDeviceCode::class);
         $this->app->bind(Contracts\ApprovesDeviceCodes::class, Actions\ApproveDeviceCode::class);
         $this->app->bind(Contracts\SendsOtpCodes::class, Actions\LogOtpProvider::class);
+        $this->app->bind(Contracts\SendsEmailOtpCodes::class, Actions\SendEmailOtpCode::class);
         $this->app->bind(Contracts\VerifiesOtpCodes::class, Actions\CacheOtpVerifier::class);
+        $this->app->bind(Contracts\ResolvesOtpUsers::class, Actions\ResolveOtpUser::class);
         $this->app->singleton(Support\TwoFactorAuthenticationProvider::class);
         // One instance, so the mail router and a transport further down its chain read the same class.
         $this->app->singleton(MailRoute::class);
@@ -1182,6 +1185,26 @@ class MagicStarterServiceProvider extends ServiceProvider
     }
 
     /**
+     * The recipient an OTP request names, spelled as the endpoints read it.
+     *
+     * The phone comes first: with the phone channel alone an email beside it is
+     * ignored, and reading that email here would let a made-up one open a fresh
+     * bucket for the same phone. Every other mix of the two is refused.
+     */
+    private function otpRecipientKey(Request $request): string
+    {
+        foreach (['phone', 'email'] as $field) {
+            $value = $request->input($field);
+
+            if (is_string($value) && trim($value) !== '') {
+                return Str::lower(trim($value));
+            }
+        }
+
+        return '';
+    }
+
+    /**
      * Configure named rate limiters for Magic Starter endpoints.
      */
     private function configureRateLimiting(): void
@@ -1266,14 +1289,28 @@ class MagicStarterServiceProvider extends ServiceProvider
             return Limit::perMinute(10)->by($this->addressKey($request) . '|' . $request->input('device_id', ''));
         });
 
-        // OTP endpoints - combined limiter for both send and verify
+        // OTP endpoints - combined limiter for both send and verify. A send is
+        // also limited per recipient whatever address asks, or many addresses
+        // could flood one phone or inbox. The limits are checked in order and
+        // each counts only what the ones before it let through, so a resend
+        // tapped too early costs neither of the other two budgets.
         RateLimiter::for('magic-starter-otp', function ($request) {
             $key = $this->addressKey($request);
+            $recipient = $this->otpRecipientKey($request);
+
             if ($request->is('*otp/send*')) {
-                return Limit::perMinute(2)->by($key . '|send|' . $request->input('phone', ''));
+                return [
+                    Limit::perSecond(1, (int) config('magic-starter.otp.resend_seconds', 30))
+                        ->by('otp-resend|' . $recipient),
+                    Limit::perMinute(2)->by($key . '|send|' . $recipient),
+                    Limit::perMinutes(
+                        (int) config('magic-starter.otp.send_window_minutes', 15),
+                        (int) config('magic-starter.otp.max_sends', 5),
+                    )->by('otp-window|' . $recipient),
+                ];
             }
 
-            return Limit::perMinute(5)->by($key . '|verify|' . $request->input('phone', ''));
+            return Limit::perMinute(5)->by($key . '|verify|' . $recipient);
         });
 
         // Public settings

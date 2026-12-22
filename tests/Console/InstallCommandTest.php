@@ -642,6 +642,25 @@ final class InstallCommandTest extends TestCase
         $this->assertTrue(basename($nullablePassword[0]) > basename($users[0]));
     }
 
+    /**
+     * An account created or claimed by an emailed code has no password either.
+     */
+    public function test_email_otp_feature_publishes_the_nullable_password_migration_and_turns_the_channel_on(): void
+    {
+        $this->artisan('magic-starter:install', [
+            '--features' => ['email-otp'],
+        ])->assertExitCode(0);
+
+        $this->assertCount(
+            1,
+            glob(database_path('migrations/*_make_password_nullable_on_users_table.php')) ?: [],
+        );
+        $this->assertMatchesRegularExpression(
+            '/^\s*\\\\?[\w\\\\]*Features::emailOtp\(\),/m',
+            (string) file_get_contents(config_path('magic-starter.php')),
+        );
+    }
+
     public function test_the_nullable_password_migration_relaxes_a_not_null_password_column(): void
     {
         Schema::dropIfExists('users');

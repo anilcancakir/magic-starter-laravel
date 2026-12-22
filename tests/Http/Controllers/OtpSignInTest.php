@@ -1,0 +1,813 @@
+<?php
+
+namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
+
+use AnilcanCakir\MagicStarter\Contracts\SendsEmailOtpCodes;
+use AnilcanCakir\MagicStarter\Contracts\SendsOtpCodes;
+use AnilcanCakir\MagicStarter\Contracts\VerifiesOtpCodes;
+use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Models\SocialAccount;
+use AnilcanCakir\MagicStarter\Tests\TestCase;
+use AnilcanCakir\MagicStarter\Traits\HasGuestSupport;
+use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
+use AnilcanCakir\MagicStarter\Traits\MustVerifyEmail as VerifiesEmail;
+use AnilcanCakir\MagicStarter\Traits\TwoFactorAuthenticatable;
+use Illuminate\Auth\Events\Registered;
+use Illuminate\Auth\Events\Verified;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Testing\TestResponse;
+use Laravel\Sanctum\HasApiTokens;
+use Laravel\Sanctum\SanctumServiceProvider;
+use PHPUnit\Framework\Attributes\DataProvider;
+
+/**
+ * One-time codes over both channels, through the package's own throttled routes.
+ *
+ * Every delivery is recorded by a bound sender, so a test reads the code the
+ * way its owner would. Each request comes from the address the test names,
+ * because the recipient limits have to hold across addresses.
+ */
+final class OtpSignInTest extends TestCase
+{
+    private const EMAIL = 'ada@example.com';
+
+    private const PHONE = '+14155552671';
+
+    private OtpSignInTestOutbox $outbox;
+
+    private int $address = 0;
+
+    /**
+     * @param  \Illuminate\Foundation\Application  $app
+     * @return array<int, class-string>
+     */
+    protected function getPackageProviders($app): array
+    {
+        return [
+            SanctumServiceProvider::class,
+            ...parent::getPackageProviders($app),
+        ];
+    }
+
+    protected function defineEnvironment($app): void
+    {
+        parent::defineEnvironment($app);
+
+        $app['config']->set('app.key', 'base64:' . base64_encode(str_repeat('k', 32)));
+        $app['config']->set('auth.providers.users.model', OtpSignInTestUser::class);
+        $app['config']->set('magic-starter.models.user', OtpSignInTestUser::class);
+        $app['config']->set('magic-starter.features', $this->features());
+    }
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        MagicStarter::useUserModel(OtpSignInTestUser::class);
+
+        $this->outbox = new OtpSignInTestOutbox;
+        $this->app->instance(SendsOtpCodes::class, $this->outbox);
+        $this->app->instance(SendsEmailOtpCodes::class, new class($this->outbox) implements SendsEmailOtpCodes
+        {
+            public function __construct(private OtpSignInTestOutbox $outbox) {}
+
+            public function send(string $email, string $code): void
+            {
+                $this->outbox->send($email, $code);
+            }
+        });
+
+        Schema::create('users', function (Blueprint $table): void {
+            $table->uuid('id')->primary();
+            $table->string('name');
+            $table->string('email')->unique()->nullable();
+            $table->timestamp('email_verified_at')->nullable();
+            $table->string('phone')->nullable();
+            $table->string('password')->nullable();
+            $table->rememberToken();
+            $table->boolean('is_guest')->default(false);
+            $table->string('device_id')->unique()->nullable();
+            $table->string('locale')->default('en');
+            $table->string('timezone')->default('UTC');
+            $table->text('two_factor_secret')->nullable();
+            $table->text('two_factor_recovery_codes')->nullable();
+            $table->timestamp('two_factor_confirmed_at')->nullable();
+            $table->timestamps();
+        });
+
+        Schema::create('personal_access_tokens', function (Blueprint $table): void {
+            $table->uuid('id')->primary();
+            $table->uuidMorphs('tokenable');
+            $table->text('name');
+            $table->string('token', 64)->unique();
+            $table->text('abilities')->nullable();
+            $table->timestamp('last_used_at')->nullable();
+            $table->timestamp('expires_at')->nullable();
+            $table->string('ip_address', 45)->nullable();
+            $table->text('user_agent')->nullable();
+            $table->timestamps();
+        });
+    }
+
+    protected function tearDown(): void
+    {
+        MagicStarter::reset();
+        parent::tearDown();
+    }
+
+    // Identifiers
+
+    public function test_an_email_code_signs_in_its_account_whatever_the_case(): void
+    {
+        $user = $this->makeUser([
+            'email_verified_at' => now(),
+        ]);
+
+        $this->requestCode(['email' => 'Ada@Example.COM'])
+            ->assertOk()
+            ->assertExactJson([
+                'message' => 'OTP sent successfully',
+            ]);
+
+        $this->assertSame([self::EMAIL], array_keys($this->outbox->codes));
+
+        $this->submitCode(['email' => 'ADA@example.com', 'code' => $this->outbox->codes[self::EMAIL]])
+            ->assertOk()
+            ->assertJsonPath('data.user.id', $user->getKey())
+            ->assertJsonStructure([
+                'data' => [
+                    'user',
+                    'token',
+                ],
+                'message',
+            ]);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function endpoints(): array
+    {
+        return [
+            'send' => ['/auth/otp/send'],
+            'verify' => ['/auth/otp/verify'],
+        ];
+    }
+
+    #[DataProvider('endpoints')]
+    public function test_both_identifiers_are_refused(string $endpoint): void
+    {
+        $this->postJson($endpoint, ['email' => self::EMAIL, 'phone' => self::PHONE, 'code' => '123456'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['email', 'phone']);
+    }
+
+    #[DataProvider('endpoints')]
+    public function test_neither_identifier_is_refused(string $endpoint): void
+    {
+        $this->postJson($endpoint, ['code' => '123456'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['email', 'phone']);
+    }
+
+    #[DataProvider('endpoints')]
+    public function test_an_identifier_that_is_not_a_string_is_refused(string $endpoint): void
+    {
+        $this->postJson($endpoint, ['email' => [self::EMAIL], 'code' => '123456'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['email']);
+    }
+
+    #[DataProvider('endpoints')]
+    public function test_an_email_is_refused_while_only_the_phone_channel_is_on(string $endpoint): void
+    {
+        config(['magic-starter.features' => [Features::phoneOtp()]]);
+
+        $this->postJson($endpoint, ['email' => self::EMAIL, 'code' => '123456'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['phone']);
+
+        $this->assertSame([], $this->outbox->codes);
+    }
+
+    #[DataProvider('endpoints')]
+    public function test_a_phone_is_refused_while_only_the_email_channel_is_on(string $endpoint): void
+    {
+        config(['magic-starter.features' => [Features::emailOtp()]]);
+
+        $this->postJson($endpoint, ['phone' => self::PHONE, 'code' => '123456'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['email', 'phone']);
+    }
+
+    public function test_the_send_answer_does_not_tell_whether_an_account_exists(): void
+    {
+        $this->makeUser([
+            'email_verified_at' => now(),
+        ]);
+
+        $known = $this->requestCode(['email' => self::EMAIL]);
+        $unknown = $this->requestCode(['email' => 'nobody@example.com']);
+
+        $this->assertSame($known->status(), $unknown->status());
+        $this->assertSame($known->getContent(), $unknown->getContent());
+        $this->assertCount(2, $this->outbox->codes);
+    }
+
+    // Registration
+
+    #[DataProvider('recipients')]
+    public function test_a_right_code_for_nobody_answers_404_while_registration_is_off(string $field, string $recipient): void
+    {
+        $this->requestCode([$field => $recipient])->assertOk();
+
+        $this->submitCode([$field => $recipient, 'code' => $this->outbox->codes[$recipient]])
+            ->assertNotFound()
+            ->assertExactJson([
+                'message' => 'User not found',
+            ]);
+
+        $this->assertSame(0, OtpSignInTestUser::query()->count());
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function recipients(): array
+    {
+        return [
+            'email' => ['email', self::EMAIL],
+            'phone' => ['phone', self::PHONE],
+        ];
+    }
+
+    public function test_a_right_email_code_creates_a_verified_passwordless_account(): void
+    {
+        config(['magic-starter.otp.registration' => true]);
+        Event::fake([
+            Registered::class,
+            Verified::class,
+        ]);
+
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+
+        $response = $this->submitCode(
+            [
+                'email' => 'Ada@Example.com',
+                'code' => $this->outbox->codes[self::EMAIL],
+                'name' => 'Ada Lovelace',
+            ],
+            [
+                'Accept-Language' => 'tr-TR,tr;q=0.9',
+                'X-Timezone' => 'Europe/Istanbul',
+            ],
+        )->assertOk();
+
+        $user = OtpSignInTestUser::query()->sole();
+        $response
+            ->assertJsonPath('data.user.id', $user->getKey())
+            ->assertJsonStructure([
+                'data' => [
+                    'token',
+                ],
+            ]);
+
+        $this->assertSame(self::EMAIL, $user->email);
+        $this->assertSame('Ada Lovelace', $user->name);
+        $this->assertNotNull($user->email_verified_at);
+        $this->assertNull($user->password);
+        $this->assertSame('tr', $user->locale);
+        $this->assertSame('Europe/Istanbul', $user->timezone);
+        Event::assertDispatchedTimes(Registered::class, 1);
+        Event::assertDispatchedTimes(Verified::class, 1);
+    }
+
+    public function test_a_right_phone_code_creates_an_account_on_the_number(): void
+    {
+        config(['magic-starter.otp.registration' => true]);
+        Event::fake([
+            Registered::class,
+            Verified::class,
+        ]);
+
+        $this->requestCode(['phone' => self::PHONE])->assertOk();
+        $this->submitCode(['phone' => self::PHONE, 'code' => $this->outbox->codes[self::PHONE]])
+            ->assertOk()
+            ->assertJsonPath('data.user.phone', self::PHONE);
+
+        $user = OtpSignInTestUser::query()->sole();
+        $this->assertNull($user->email);
+        $this->assertNull($user->email_verified_at);
+        $this->assertNull($user->password);
+        $this->assertSame('User', $user->name);
+        Event::assertDispatchedTimes(Registered::class, 1);
+        Event::assertNotDispatched(Verified::class);
+    }
+
+    public function test_a_nameless_account_is_named_after_its_address(): void
+    {
+        config(['magic-starter.otp.registration' => true]);
+
+        $this->requestCode(['email' => 'ada.l@example.com'])->assertOk();
+        $this->submitCode(['email' => 'ada.l@example.com', 'code' => $this->outbox->codes['ada.l@example.com']])
+            ->assertOk()
+            ->assertJsonPath('data.user.name', 'ada.l');
+    }
+
+    public function test_an_invalid_name_is_refused_before_the_code_is_spent(): void
+    {
+        config(['magic-starter.otp.registration' => true]);
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $payload = [
+            'email' => self::EMAIL,
+            'code' => $this->outbox->codes[self::EMAIL],
+        ];
+
+        $this->submitCode([...$payload, 'name' => str_repeat('a', 256)])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['name']);
+        $this->submitCode($payload)->assertOk();
+    }
+
+    /**
+     * Another sign-up (a social one, say) may take the address between the
+     * empty lookup and the insert; the code still proves the mailbox, so the
+     * winner's account answers instead of an error.
+     */
+    public function test_a_sign_up_that_loses_the_race_signs_in_the_winner(): void
+    {
+        config(['magic-starter.otp.registration' => true]);
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+
+        // Commits right after the empty lookup, before the loser's transaction opens.
+        $winner = null;
+        DB::listen(function (QueryExecuted $query) use (&$winner): void {
+            if ($winner === null && str_starts_with($query->sql, 'select * from "users" where "email"')) {
+                $winner = $this->makeUser([
+                    'email_verified_at' => now(),
+                ]);
+            }
+        });
+
+        $response = $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]]);
+
+        $response->assertOk()->assertJsonPath('data.user.id', $winner->getKey());
+        $this->assertSame(1, OtpSignInTestUser::query()->count());
+    }
+
+    // Unverified accounts
+
+    public function test_an_unverified_account_is_claimed_from_whoever_registered_it(): void
+    {
+        $this->socialAccountsTable();
+        $user = $this->makeUser([
+            'phone' => self::PHONE,
+            'remember_token' => 'pre-registrant',
+        ]);
+        $user->createToken('pre-registrant');
+        $this->link($user, confirmed: false);
+        Event::fake([
+            Verified::class,
+        ]);
+
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]])
+            ->assertOk()
+            ->assertJsonPath('data.user.id', $user->getKey());
+
+        $claimed = $user->fresh();
+        $this->assertNotNull($claimed->email_verified_at);
+        $this->assertNull($claimed->password);
+        $this->assertNull($claimed->phone);
+        $this->assertNotSame('pre-registrant', $claimed->remember_token);
+        $this->assertSame(['auth_token'], DB::table('personal_access_tokens')->pluck('name')->all());
+        $this->assertSame(0, SocialAccount::query()->count());
+        Event::assertDispatchedTimes(Verified::class, 1);
+    }
+
+    public function test_a_verified_account_keeps_its_password_and_sessions(): void
+    {
+        $user = $this->makeUser([
+            'email_verified_at' => now(),
+        ]);
+        $user->createToken('laptop');
+
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]])->assertOk();
+
+        $this->assertSame($user->password, $user->fresh()->password);
+        $this->assertSame(2, DB::table('personal_access_tokens')->count());
+    }
+
+    public function test_an_unverified_account_a_provider_proved_an_owner_for_is_refused(): void
+    {
+        $this->socialAccountsTable();
+        $user = $this->makeUser();
+        $this->link($user, confirmed: true);
+
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]])
+            ->assertConflict()
+            ->assertJsonPath('code', 'email_unconfirmed')
+            ->assertJsonPath('message', __('magic-starter::auth.otp.email_unconfirmed'));
+
+        $this->assertSame($user->password, $user->fresh()->password);
+        $this->assertSame(0, DB::table('personal_access_tokens')->count());
+    }
+
+    /**
+     * A guest types any address it likes and its device id keeps opening the
+     * row, so a code for that address must not sign its owner in there.
+     */
+    public function test_a_guest_holding_the_address_is_refused(): void
+    {
+        $this->makeUser([
+            'password' => null,
+            'is_guest' => true,
+            'device_id' => 'device-1',
+        ]);
+
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]])
+            ->assertConflict()
+            ->assertJsonPath('code', 'email_unconfirmed');
+    }
+
+    public function test_a_guest_still_signs_in_by_its_phone(): void
+    {
+        $guest = $this->makeUser([
+            'email' => null,
+            'password' => null,
+            'phone' => self::PHONE,
+            'is_guest' => true,
+        ]);
+
+        $this->requestCode(['phone' => self::PHONE])->assertOk();
+        $this->submitCode(['phone' => self::PHONE, 'code' => $this->outbox->codes[self::PHONE]])
+            ->assertOk()
+            ->assertJsonPath('data.user.id', $guest->getKey());
+    }
+
+    // Two-factor
+
+    #[DataProvider('recipients')]
+    public function test_a_confirmed_second_factor_is_challenged(string $field, string $recipient): void
+    {
+        config(['magic-starter.features' => [...$this->features(), Features::twoFactorAuthentication()]]);
+        $this->makeUser([
+            'email_verified_at' => now(),
+            'phone' => self::PHONE,
+            'two_factor_secret' => encrypt('secret'),
+            'two_factor_confirmed_at' => now(),
+        ]);
+
+        $this->requestCode([$field => $recipient])->assertOk();
+        $this->submitCode([$field => $recipient, 'code' => $this->outbox->codes[$recipient]])
+            ->assertOk()
+            ->assertJsonPath('two_factor', true)
+            ->assertJsonStructure(['two_factor_token'])
+            ->assertJsonMissingPath('data');
+
+        $this->assertSame(0, DB::table('personal_access_tokens')->count());
+    }
+
+    public function test_an_unverified_account_with_a_second_factor_is_challenged_and_not_claimed(): void
+    {
+        config(['magic-starter.features' => [...$this->features(), Features::twoFactorAuthentication()]]);
+        $user = $this->makeUser([
+            'two_factor_secret' => encrypt('secret'),
+            'two_factor_confirmed_at' => now(),
+        ]);
+
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]])
+            ->assertOk()
+            ->assertJsonPath('two_factor', true);
+
+        $this->assertSame($user->password, $user->fresh()->password);
+        $this->assertNull($user->fresh()->email_verified_at);
+    }
+
+    // Limits
+
+    #[DataProvider('recipients')]
+    public function test_a_resend_waits_thirty_seconds_across_addresses(string $field, string $recipient): void
+    {
+        $this->freezeSecond();
+        $this->requestCode([$field => $recipient])->assertOk();
+
+        $this->requestCode([$field => $recipient])
+            ->assertTooManyRequests()
+            ->assertHeader('Retry-After', 30);
+
+        $this->travel(31)->seconds();
+        $this->requestCode([$field => $recipient])->assertOk();
+    }
+
+    #[DataProvider('recipients')]
+    public function test_a_recipient_gets_five_codes_in_fifteen_minutes_across_addresses(
+        string $field,
+        string $recipient,
+    ): void {
+        $this->freezeSecond();
+
+        foreach (range(1, 5) as $ignored) {
+            $this->requestCode([$field => $recipient])->assertOk();
+            $this->travel(31)->seconds();
+        }
+
+        $this->requestCode([$field => $recipient])
+            ->assertTooManyRequests()
+            ->assertHeader('Retry-After', 15 * 60 - 5 * 31);
+
+        $this->travel(15)->minutes();
+        $this->requestCode([$field => $recipient])->assertOk();
+    }
+
+    public function test_the_case_of_an_email_opens_no_second_send_budget(): void
+    {
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+
+        $this->requestCode(['email' => 'ADA@EXAMPLE.COM'])->assertTooManyRequests();
+    }
+
+    /**
+     * The phone channel alone ignores an email sent beside the phone, as it did
+     * before the email channel existed, so the email must not name the bucket.
+     */
+    public function test_an_ignored_email_opens_no_second_send_budget(): void
+    {
+        config(['magic-starter.features' => [Features::phoneOtp()]]);
+
+        $this->requestCode(['phone' => self::PHONE, 'email' => 'one@example.com'])->assertOk();
+
+        $this->requestCode(['phone' => self::PHONE, 'email' => 'two@example.com'])->assertTooManyRequests();
+    }
+
+    public function test_another_recipient_has_its_own_send_budget(): void
+    {
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+
+        $this->requestCode(['email' => 'grace@example.com'])->assertOk();
+    }
+
+    public function test_the_send_limits_follow_the_config(): void
+    {
+        config([
+            'magic-starter.otp.max_sends' => 2,
+            'magic-starter.otp.send_window_minutes' => 60,
+            'magic-starter.otp.resend_seconds' => 5,
+        ]);
+        $this->freezeSecond();
+
+        foreach (range(1, 2) as $ignored) {
+            $this->requestCode(['phone' => self::PHONE])->assertOk();
+            $this->travel(6)->seconds();
+        }
+
+        $this->requestCode(['phone' => self::PHONE])
+            ->assertTooManyRequests()
+            ->assertHeader('Retry-After', 60 * 60 - 12);
+    }
+
+    public function test_one_address_still_sends_twice_a_minute_at_most(): void
+    {
+        config(['magic-starter.otp.resend_seconds' => 1]);
+        $this->freezeSecond();
+
+        foreach (range(1, 2) as $ignored) {
+            $this->requestCode(['phone' => self::PHONE], '203.0.113.7')->assertOk();
+            $this->travel(2)->seconds();
+        }
+
+        $this->requestCode(['phone' => self::PHONE], '203.0.113.7')->assertTooManyRequests();
+        $this->travel(2)->seconds();
+        $this->requestCode(['phone' => self::PHONE], '203.0.113.8')->assertOk();
+    }
+
+    public function test_the_right_code_still_works_after_a_wrong_guess(): void
+    {
+        $this->makeUser([
+            'email_verified_at' => now(),
+        ]);
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $code = $this->outbox->codes[self::EMAIL];
+
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->wrong($code)])
+            ->assertUnauthorized()
+            ->assertExactJson([
+                'message' => 'Invalid or expired OTP',
+            ]);
+        $this->submitCode(['email' => self::EMAIL, 'code' => $code])->assertOk();
+    }
+
+    public function test_five_wrong_guesses_from_five_addresses_kill_the_code(): void
+    {
+        $this->makeUser([
+            'email_verified_at' => now(),
+        ]);
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $code = $this->outbox->codes[self::EMAIL];
+
+        foreach (range(1, 5) as $ignored) {
+            $this->submitCode(['email' => self::EMAIL, 'code' => $this->wrong($code)])->assertUnauthorized();
+        }
+
+        $this->submitCode(['email' => self::EMAIL, 'code' => $code])->assertUnauthorized();
+
+        // A fresh code starts with fresh guesses.
+        $this->travel(31)->seconds();
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]])->assertOk();
+    }
+
+    public function test_a_code_works_once(): void
+    {
+        $this->makeUser([
+            'email_verified_at' => now(),
+        ]);
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $payload = [
+            'email' => self::EMAIL,
+            'code' => $this->outbox->codes[self::EMAIL],
+        ];
+
+        $this->submitCode($payload)->assertOk();
+        $this->submitCode($payload)->assertUnauthorized();
+    }
+
+    public function test_a_code_expires_after_five_minutes(): void
+    {
+        $this->makeUser([
+            'email_verified_at' => now(),
+        ]);
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+
+        $this->travel(301)->seconds();
+
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]])->assertUnauthorized();
+    }
+
+    // Hosts
+
+    public function test_a_bound_verifier_receives_the_recipient_first(): void
+    {
+        $this->makeUser([
+            'phone' => self::PHONE,
+        ]);
+        $this->app->bind(VerifiesOtpCodes::class, fn (): VerifiesOtpCodes => new class implements VerifiesOtpCodes
+        {
+            public function verify(string $phone, string $code): bool
+            {
+                return $phone === '+14155552671' && $code === '999999';
+            }
+        });
+
+        $this->submitCode(['phone' => self::PHONE, 'code' => '999999'])->assertOk();
+        $this->submitCode(['phone' => self::PHONE, 'code' => '111111'])->assertUnauthorized();
+    }
+
+    public function test_an_email_code_never_reaches_the_phone_sender_or_the_log(): void
+    {
+        $this->app->bind(SendsOtpCodes::class, fn () => $this->fail('An email went to the SMS sender.'));
+        Log::spy();
+
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+
+        Log::shouldNotHaveReceived('info');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function features(): array
+    {
+        return [
+            Features::phoneOtp(),
+            Features::emailOtp(),
+            Features::extendedProfile(),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function requestCode(array $payload, ?string $address = null): TestResponse
+    {
+        return $this->fromAddress($address)->postJson('/auth/otp/send', $payload);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @param  array<string, string>  $headers
+     */
+    private function submitCode(array $payload, array $headers = []): TestResponse
+    {
+        return $this->fromAddress()->postJson('/auth/otp/verify', $payload, $headers);
+    }
+
+    /**
+     * Send the next request from the given address, or from one not used yet.
+     */
+    private function fromAddress(?string $address = null): static
+    {
+        return $this->withServerVariables([
+            'REMOTE_ADDR' => $address ?? '198.51.100.' . ++$this->address,
+        ]);
+    }
+
+    private function wrong(string $code): string
+    {
+        return $code === '000000' ? '111111' : '000000';
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function makeUser(array $attributes = []): OtpSignInTestUser
+    {
+        return OtpSignInTestUser::query()->forceCreate([
+            'name' => 'Ada',
+            'email' => self::EMAIL,
+            'password' => Hash::make('Old-Password-123'),
+            ...$attributes,
+        ]);
+    }
+
+    private function socialAccountsTable(): void
+    {
+        $migration = require __DIR__ . '/../../../database/migrations/create_social_accounts_table.php';
+        $migration->up();
+    }
+
+    private function link(OtpSignInTestUser $user, bool $confirmed): void
+    {
+        SocialAccount::query()->forceCreate([
+            'user_id' => $user->getKey(),
+            'provider' => 'google',
+            'provider_user_id' => 'g-1',
+            'email_at_link' => self::EMAIL,
+            'owner_confirmed' => $confirmed,
+        ]);
+    }
+}
+
+/**
+ * Records the last code each recipient was sent.
+ */
+final class OtpSignInTestOutbox implements SendsOtpCodes
+{
+    /** @var array<string, string> */
+    public array $codes = [];
+
+    public function send(string $phone, string $code): void
+    {
+        $this->codes[$phone] = $code;
+    }
+}
+
+/**
+ * @property string $id
+ * @property string $name
+ * @property string|null $email
+ * @property string|null $phone
+ * @property string|null $password
+ * @property string|null $remember_token
+ * @property string $locale
+ * @property string $timezone
+ * @property \Illuminate\Support\Carbon|null $email_verified_at
+ */
+final class OtpSignInTestUser extends Authenticatable implements MustVerifyEmail
+{
+    use HasApiTokens;
+    use HasGuestSupport;
+    use HasSocialAccounts;
+    use HasUuids;
+    use TwoFactorAuthenticatable;
+    use VerifiesEmail;
+
+    protected $table = 'users';
+
+    protected $guarded = [];
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'email_verified_at' => 'datetime',
+            'two_factor_confirmed_at' => 'datetime',
+        ];
+    }
+}

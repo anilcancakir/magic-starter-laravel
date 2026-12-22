@@ -4,43 +4,95 @@ namespace AnilcanCakir\MagicStarter\Tests\Actions;
 
 use AnilcanCakir\MagicStarter\Actions\CacheOtpVerifier;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
+use Illuminate\Cache\Events\CacheHit;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 
 class CacheOtpVerifierTest extends TestCase
 {
+    private const PHONE = '+905554443322';
+
+    private const CODE = '123456';
+
     /**
      * Test that OTP can be verified and is consumed after use.
      */
     public function test_otp_verification_consumes_value(): void
     {
-        $phone = '+905554443322';
-        $code = '123456';
-        Cache::put('otp_' . $phone, $code);
+        Cache::put('otp_' . self::PHONE, self::CODE, 300);
 
         $verifier = new CacheOtpVerifier;
 
-        // 1. Correct code returns true.
-        $this->assertTrue($verifier->verify($phone, $code));
-
-        // 2. Code is consumed (pulled), second call returns false.
-        $this->assertFalse($verifier->verify($phone, $code));
+        $this->assertTrue($verifier->verify(self::PHONE, self::CODE));
+        $this->assertFalse($verifier->verify(self::PHONE, self::CODE));
+        $this->assertFalse(Cache::has('otp_' . self::PHONE));
     }
 
     /**
-     * Test that wrong OTP returns false.
+     * A mistyped digit costs one guess, not the code.
      */
-    public function test_wrong_otp_returns_false(): void
+    public function test_a_wrong_guess_leaves_the_code_usable(): void
     {
-        $phone = '+905554443322';
-        $code = '123456';
-        Cache::put('otp_' . $phone, $code);
+        Cache::put('otp_' . self::PHONE, self::CODE, 300);
 
         $verifier = new CacheOtpVerifier;
 
-        $this->assertFalse($verifier->verify($phone, '654321'));
+        $this->assertFalse($verifier->verify(self::PHONE, '654321'));
+        $this->assertTrue($verifier->verify(self::PHONE, self::CODE));
+    }
 
-        // Even if wrong, it should be consumed to prevent brute force?
-        // Instructions said Cache::pull consumes the value.
-        $this->assertFalse(Cache::has('otp_' . $phone));
+    public function test_the_code_is_dead_after_the_configured_wrong_guesses(): void
+    {
+        config(['magic-starter.otp.max_guesses' => 3]);
+        Cache::put('otp_' . self::PHONE, self::CODE, 300);
+
+        $verifier = new CacheOtpVerifier;
+
+        foreach (range(1, 3) as $ignored) {
+            $this->assertFalse($verifier->verify(self::PHONE, '654321'));
+        }
+
+        $this->assertFalse($verifier->verify(self::PHONE, self::CODE));
+    }
+
+    public function test_the_last_allowed_guess_may_still_be_right(): void
+    {
+        config(['magic-starter.otp.max_guesses' => 3]);
+        Cache::put('otp_' . self::PHONE, self::CODE, 300);
+
+        $verifier = new CacheOtpVerifier;
+
+        $this->assertFalse($verifier->verify(self::PHONE, '654321'));
+        $this->assertFalse($verifier->verify(self::PHONE, '654321'));
+        $this->assertTrue($verifier->verify(self::PHONE, self::CODE));
+    }
+
+    /**
+     * The second submission starts right after the first one read the stored
+     * code, which is the moment two requests can both hold a right guess.
+     */
+    public function test_two_concurrent_right_guesses_pass_once(): void
+    {
+        Cache::put('otp_' . self::PHONE, self::CODE, 300);
+
+        $verifier = new CacheOtpVerifier;
+        $second = null;
+
+        Event::listen(CacheHit::class, function (CacheHit $event) use ($verifier, &$second): void {
+            if ($event->key === 'otp_' . self::PHONE && $second === null) {
+                $second = false;
+                $second = $verifier->verify(self::PHONE, self::CODE);
+            }
+        });
+
+        $first = $verifier->verify(self::PHONE, self::CODE);
+
+        $this->assertTrue($second);
+        $this->assertFalse($first);
+    }
+
+    public function test_an_unknown_recipient_never_passes(): void
+    {
+        $this->assertFalse((new CacheOtpVerifier)->verify('ada@example.com', self::CODE));
     }
 }
