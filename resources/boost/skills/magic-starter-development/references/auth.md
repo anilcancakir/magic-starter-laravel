@@ -37,6 +37,11 @@
 - `POST auth/reset-password` replaces the password, rotates the remember token, deletes approved device codes and revokes every API token (`RevokesApiTokens`) in one transaction, then fires `PasswordReset` and deletes the provisional provider links. The client signs in again with the new password.
 - `PUT user/password` by a signed-in user revokes nothing.
 
+### A reset token can be checked before it is spent
+
+- `POST auth/reset-password/check` takes `{token, email}` and answers 204 for a live token, which it does not consume, or one 422 for everything else, an unknown address included. It shares the `magic-starter-auth-password-reset` limiter (3 a minute per IP and email) with the link request and the reset, so check once when the reset screen opens, not on every keystroke.
+- `src/Support/ResetTokenCheck.php` keeps the refusals at one hash check each: the broker hashes only for an address with a live token, so every other path checks a cached stand-in hash. A custom token repository has to equalise its own work.
+
 ### One verification mail per registration, guarded by object identity
 
 - `MustVerifyEmail::sendEmailVerificationNotification()` sends at most once per model instance; a registration reaches it twice, once from `CreateUser` and once from the framework listener on `Registered`.
@@ -71,5 +76,6 @@
 ### The auth response (`AuthenticatesUsers`)
 
 - `createAuthToken()` calls `$user->createToken('auth_token')`; the optional `name`, `abilities` and `minutes` arguments (used by the device-code mint) override the name, the `['*']` abilities and the lifetime. When `token_expiration_minutes` (or `remember_me_expiration_minutes` for a `remember_me` sign-in) is a positive number, the token gets that expiry; then `ip_address` and `user_agent` are force-filled onto the package's `PersonalAccessToken`, which carries those columns.
+- `token_idle_minutes` (env `MAGIC_STARTER_TOKEN_IDLE`, default off) is beside those lifetimes: `PersonalAccessToken::findToken()` returns null for a token unused for longer than that (`isIdle()`, from its creation when never used), so the request answers 401. It reads Sanctum's `last_used_at` and is off when `sanctum.last_used_at` is `false`. The package schedules the daily `model:prune` of the `idle()` rows while it is on; a host's own token model extends `PersonalAccessToken` to keep the rule.
 - `authenticatedResponse()` sets the user resolver on both the injected `$request` and `app('request')`, so a nested resource (`TeamResource`, for example) can call `$request->user()` before Sanctum's middleware has run.
 - The envelope is `{data: {user, token}, message}`, plus `data.deletion_cancelled: true` when the sign-in cancelled a scheduled account deletion. On a password login, a one-time code, a social sign-in or a sign-in handoff, a user with confirmed two-factor gets `{two_factor: true, two_factor_token}` instead (see `two-factor.md`); registration and guest sign-in issue the token directly.
