@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-22
+
 ### Added
 
 - **Registration can do without a name.** Set `registration.requires_name` to `false` (env `MAGIC_STARTER_REGISTRATION_REQUIRES_NAME`, default `true`) and `POST auth/register` accepts a request without `name`. The account is named as a one-time code sign-up names one: the part of the email before the `@`, or `User` for a phone. A `name` that is sent is still validated and may not be empty. `GET settings` reports it as `features.registration_requires_name`. A custom `CreatesUsers` gets an input without the `name` key when the setting is off and no name was sent. (`config/magic-starter.php`, `src/Features.php`, `src/Http/Requests/RegisterRequest.php`, `src/Actions/CreateUser.php`, `src/Http/Controllers/SettingsController.php`, `doc/basics/authentication.md`)
