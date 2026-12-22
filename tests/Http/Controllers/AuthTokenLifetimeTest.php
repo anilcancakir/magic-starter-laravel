@@ -354,6 +354,102 @@ class AuthTokenLifetimeTest extends TestCase
 
         $this->assertExpiresIn(60, $this->expiryOf($response));
     }
+
+    // ------------------------------------------------------------------
+    // The idle limit
+    // ------------------------------------------------------------------
+
+    /**
+     * Ask for the current user with a bearer, as a request of its own.
+     */
+    private function visit(string $token): TestResponse
+    {
+        // The guard keeps the user it resolved, so without this a later request never reads the token again.
+        $this->app['auth']->forgetGuards();
+
+        return $this->withToken($token)->getJson('/auth/user');
+    }
+
+    private function signIn(): string
+    {
+        $this->account();
+
+        return (string) $this->login()->assertOk()->json('data.token');
+    }
+
+    public function test_a_token_unused_past_the_idle_limit_answers_401(): void
+    {
+        config(['magic-starter.token_idle_minutes' => 60]);
+        $token = $this->signIn();
+        $this->visit($token)->assertOk();
+
+        $this->travel(61)->minutes();
+
+        $this->visit($token)->assertUnauthorized();
+    }
+
+    public function test_a_token_never_used_answers_401_once_its_creation_is_past_the_idle_limit(): void
+    {
+        config(['magic-starter.token_idle_minutes' => 60]);
+        $token = $this->signIn();
+
+        $this->travel(61)->minutes();
+
+        $this->visit($token)->assertUnauthorized();
+    }
+
+    public function test_a_token_used_every_day_outlives_the_idle_limit(): void
+    {
+        config(['magic-starter.token_idle_minutes' => 3 * 1440]);
+        $token = $this->signIn();
+
+        for ($day = 1; $day <= 10; $day++) {
+            $this->travel(1)->days();
+            $this->visit($token)->assertOk();
+        }
+    }
+
+    public function test_an_unused_token_keeps_working_while_the_idle_limit_is_unset(): void
+    {
+        $token = $this->signIn();
+
+        $this->travel(400)->days();
+
+        $this->visit($token)->assertOk();
+    }
+
+    public function test_a_fixed_expiry_still_ends_a_token_in_use(): void
+    {
+        config([
+            'magic-starter.token_expiration_minutes' => 90,
+            'magic-starter.token_idle_minutes' => 60,
+        ]);
+        $token = $this->signIn();
+
+        $this->travel(50)->minutes();
+        $this->visit($token)->assertOk();
+
+        $this->travel(41)->minutes();
+        $this->visit($token)->assertUnauthorized();
+    }
+
+    /**
+     * Sanctum writes no `last_used_at` here, so a token in use looks never used.
+     */
+    public function test_the_idle_limit_signs_nobody_out_while_the_last_use_is_not_tracked(): void
+    {
+        config([
+            'magic-starter.token_idle_minutes' => 60,
+            'sanctum.last_used_at' => false,
+        ]);
+        $token = $this->signIn();
+
+        $this->travel(50)->minutes();
+        $this->visit($token)->assertOk();
+
+        $this->travel(50)->minutes();
+        $this->visit($token)->assertOk();
+    }
 }
 
 final class AuthTokenLifetimeTestUser extends \Illuminate\Foundation\Auth\User

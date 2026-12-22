@@ -98,6 +98,7 @@ class ClaimGuestAccount implements ClaimsGuestAccounts
         //
         //    The second comparison mirrors `Guard::isValidAccessToken`, falsy
         //    expiration included: Sanctum reads 0 and null alike as "no window".
+        //    The idle limit needs no line here: `findToken` answers null for it.
         if ($token->expires_at !== null && $token->expires_at->isPast()) {
             return null;
         }

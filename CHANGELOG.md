@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **A device that stops using its token can be signed out, without signing out one that is used.** Set `token_idle_minutes` (env `MAGIC_STARTER_TOKEN_IDLE`, default off) and a token unused for longer than that answers 401; one never used counts from its creation. `token_expiration_minutes` counts from the sign-in, so it also ends the session of a person who opens the app every day; the two work together, whichever ends first. It applies to tokens issued before the setting too, so turning it on signs out every device already idle for that long, and it adds no write per request, because Sanctum already keeps `last_used_at`. With `sanctum.last_used_at` set to `false` the limit is off. An idle guest token cannot be claimed either. While the limit is on, the package schedules a daily `model:prune` of the idle tokens, which `sanctum:prune-expired` leaves in the table; `schedule.idle_tokens_prune` (env `MAGIC_STARTER_SCHEDULE_IDLE_TOKENS_PRUNE`) moves its time. A host that published `config/magic-starter.php` before this release can set `MAGIC_STARTER_TOKEN_IDLE` at once, and copies the `idle_tokens_prune` line into its `schedule` array to move the time. (`config/magic-starter.php`, `src/Models/PersonalAccessToken.php`, `src/Support/ConfiguredMinutes.php`, `src/MagicStarterServiceProvider.php`, `doc/getting-started/configuration.md`)
+
 ### Fixed
 
 - **The admin panel page no longer says that a panel discovers a resource built on `MagicStarterResource`.** The base class turns Filament's discovery off, so such a resource stayed out of the panel without an error. The page and the skill now say to register it on the plugin or, in a panel that calls `discoverResources()`, to set `$isDiscovered = true` on it. (`doc/basics/admin-panel.md`, `resources/boost/skills/magic-starter-development/references/admin-panel.md`)

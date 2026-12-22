@@ -5,9 +5,12 @@ namespace AnilcanCakir\MagicStarter\Tests\Models;
 use AnilcanCakir\MagicStarter\Models\PersonalAccessToken;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 final class PersonalAccessTokenTest extends TestCase
 {
@@ -73,5 +76,130 @@ final class PersonalAccessTokenTest extends TestCase
 
         $this->assertTrue($token->is(PersonalAccessToken::findToken("{$token->id}|plain-secret")));
         $this->assertNull(PersonalAccessToken::findToken("{$token->id}|wrong-secret"));
+    }
+
+    // ------------------------------------------------------------------
+    // The idle limit
+    // ------------------------------------------------------------------
+
+    public function test_a_token_is_idle_only_once_its_last_use_is_older_than_the_limit(): void
+    {
+        config(['magic-starter.token_idle_minutes' => 60]);
+        $this->freezeSecond();
+        $token = $this->token(created: now()->subYear(), used: now());
+
+        $this->travel(60)->minutes();
+        $this->assertFalse($token->isIdle());
+        $this->assertSame(0, PersonalAccessToken::query()->idle()->count());
+        $this->assertTrue($token->is(PersonalAccessToken::findToken("{$token->id}|plain-secret")));
+
+        $this->travel(1)->seconds();
+        $this->assertTrue($token->isIdle());
+        $this->assertSame(1, PersonalAccessToken::query()->idle()->count());
+        $this->assertNull(PersonalAccessToken::findToken("{$token->id}|plain-secret"));
+    }
+
+    public function test_a_token_that_was_never_used_counts_from_its_creation(): void
+    {
+        config(['magic-starter.token_idle_minutes' => 60]);
+
+        $this->assertTrue($this->token(created: now()->subMinutes(61))->isIdle());
+        $this->assertFalse($this->token(created: now()->subMinutes(59))->isIdle());
+        $this->assertSame(1, PersonalAccessToken::query()->idle()->count());
+    }
+
+    /**
+     * @return array<string, array{mixed}>
+     */
+    public static function unsetLimits(): array
+    {
+        return [
+            'null' => [null],
+            'an empty env var' => [''],
+            'zero' => [0],
+            'a zero string' => ['0'],
+            'a negative number' => [-5],
+            'not a number' => ['soon'],
+        ];
+    }
+
+    #[DataProvider('unsetLimits')]
+    public function test_an_unset_limit_leaves_every_token_alone(mixed $limit): void
+    {
+        config(['magic-starter.token_idle_minutes' => $limit]);
+
+        $this->assertNoLimitApplies();
+    }
+
+    public function test_the_limit_is_off_by_default_and_for_a_published_config_without_the_key(): void
+    {
+        $this->assertNull(config('magic-starter.token_idle_minutes'));
+        $this->assertNoLimitApplies();
+
+        config(['magic-starter' => Arr::except(config('magic-starter'), ['token_idle_minutes'])]);
+
+        $this->assertNoLimitApplies();
+    }
+
+    /**
+     * Without `last_used_at` every token reads as never used, so the limit
+     * would sign out the people who use the app every day.
+     */
+    public function test_the_limit_is_off_while_sanctum_does_not_track_the_last_use(): void
+    {
+        config([
+            'magic-starter.token_idle_minutes' => 60,
+            'sanctum.last_used_at' => false,
+        ]);
+
+        $this->assertNoLimitApplies();
+    }
+
+    public function test_the_prune_deletes_the_idle_tokens_only(): void
+    {
+        config(['magic-starter.token_idle_minutes' => 60]);
+        $idle = $this->token(created: now()->subYear(), used: now()->subMinutes(61));
+        $neverUsed = $this->token(created: now()->subMinutes(61));
+        $used = $this->token(created: now()->subYear(), used: now()->subMinutes(5));
+        $fresh = $this->token(created: now());
+
+        $this->artisan('model:prune', ['--model' => [PersonalAccessToken::class]])->assertSuccessful();
+
+        $this->assertModelMissing($idle);
+        $this->assertModelMissing($neverUsed);
+        $this->assertModelExists($used);
+        $this->assertModelExists($fresh);
+    }
+
+    /**
+     * No path treats a year-old token as idle: the lookup, the row or the prune.
+     */
+    private function assertNoLimitApplies(): void
+    {
+        $token = $this->token(created: now()->subYear());
+
+        $this->assertFalse($token->isIdle());
+        $this->assertTrue($token->is(PersonalAccessToken::findToken("{$token->id}|plain-secret")));
+
+        $this->artisan('model:prune', ['--model' => [PersonalAccessToken::class]])->assertSuccessful();
+
+        $this->assertModelExists($token);
+        $token->delete();
+    }
+
+    private function token(Carbon $created, ?Carbon $used = null): PersonalAccessToken
+    {
+        // One plain secret for the token a test looks up; the column is unique, so the rest get their own.
+        $hash = hash('sha256', 'plain-secret');
+
+        return PersonalAccessToken::query()->forceCreate([
+            'tokenable_type' => 'user',
+            'tokenable_id' => (string) Str::uuid(),
+            'name' => 'device',
+            'token' => PersonalAccessToken::query()->where('token', $hash)->exists() ? hash('sha256', Str::random()) : $hash,
+            'abilities' => ['*'],
+            'last_used_at' => $used,
+            'created_at' => $created,
+        ]);
     }
 }

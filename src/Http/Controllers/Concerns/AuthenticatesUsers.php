@@ -8,6 +8,7 @@ use AnilcanCakir\MagicStarter\Http\Resources\UserResource;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Social\StepUpConfirmations;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
+use AnilcanCakir\MagicStarter\Support\ConfiguredMinutes;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
@@ -260,20 +261,10 @@ trait AuthenticatesUsers
     protected function tokenLifetimeMinutes(bool $remember): ?int
     {
         $remembered = $remember
-            ? $this->positiveMinutes(config('magic-starter.remember_me_expiration_minutes'))
+            ? ConfiguredMinutes::for('remember_me_expiration_minutes')
             : null;
 
-        return $remembered ?? $this->positiveMinutes(config('magic-starter.token_expiration_minutes'));
-    }
-
-    /**
-     * A config value as a positive number of minutes, or null.
-     */
-    private function positiveMinutes(mixed $value): ?int
-    {
-        $minutes = is_numeric($value) ? (int) $value : 0;
-
-        return $minutes > 0 ? $minutes : null;
+        return $remembered ?? ConfiguredMinutes::for('token_expiration_minutes');
     }
 
     /**
