@@ -5,7 +5,7 @@ namespace AnilcanCakir\MagicStarter\Http\Controllers;
 use AnilcanCakir\MagicStarter\Http\Requests\TwoFactorChallengeRequest;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Support\TwoFactorAuthenticationProvider;
-use Illuminate\Contracts\Encryption\DecryptException;
+use AnilcanCakir\MagicStarter\Support\TwoFactorChallengeToken;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\ValidationException;
 
@@ -16,19 +16,17 @@ class TwoFactorChallengeController extends AuthController
      */
     public function store(TwoFactorChallengeRequest $request): JsonResponse
     {
-        // 1. Decrypt token and handle tampered token payload.
-        try {
-            $raw = decrypt((string) $request->input('two_factor_token', ''));
-        } catch (DecryptException) {
+        // 1. Refuse a token this app did not make.
+        $payload = TwoFactorChallengeToken::read($request->string('two_factor_token')->toString());
+
+        if ($payload === null) {
             throw ValidationException::withMessages([
                 'two_factor_token' => [__('magic-starter::auth.two_factor.invalid_token')],
             ]);
         }
 
-        $payload = (array) json_decode($raw, true);
-
         // 2. Check token expiration.
-        if (now()->timestamp > (int) ($payload['expires_at'] ?? 0)) {
+        if (TwoFactorChallengeToken::hasExpired($payload)) {
             throw ValidationException::withMessages([
                 'two_factor_token' => [__('magic-starter::auth.two_factor.expired_token')],
             ]);
@@ -36,7 +34,7 @@ class TwoFactorChallengeController extends AuthController
 
         // 3. Find the user.
         $userModel = MagicStarter::userModel();
-        $user = $userModel::find($payload['user_id'] ?? null);
+        $user = $userModel::find($payload['user_id']);
 
         if ($user === null) {
             throw ValidationException::withMessages([

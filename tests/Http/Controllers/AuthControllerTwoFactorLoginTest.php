@@ -115,7 +115,7 @@ final class AuthControllerTwoFactorLoginTest extends TestCase
         ]);
 
         $token = $response->json('two_factor_token');
-        $payload = json_decode(decrypt($token), true);
+        $payload = json_decode(decrypt($token, false), true);
 
         $this->assertEquals($user->id, $payload['user_id']);
         $this->assertGreaterThan(now()->timestamp, $payload['expires_at']);

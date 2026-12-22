@@ -98,7 +98,7 @@ final class RateLimiterAddressKeyTest extends TestCase
     public function test_the_ipv4_key_is_the_address_itself(): void
     {
         $this->assertSame(
-            ['203.0.113.7|a@example.test'],
+            ['ip|203.0.113.7', '203.0.113.7|a@example.test'],
             $this->keysFor('magic-starter-auth-login', 'POST', '/auth/login', '203.0.113.7'),
         );
     }
@@ -138,17 +138,48 @@ final class RateLimiterAddressKeyTest extends TestCase
     }
 
     /**
-     * A database that compares without accents finds one account under each of these.
+     * A database that compares by letters finds one account under each of these.
      */
-    public function test_an_accent_opens_no_bucket_of_its_own(): void
+    #[DataProvider('spellings')]
+    public function test_a_spelling_opens_no_bucket_of_its_own(string $email): void
     {
         foreach (['magic-starter-auth-login' => '/auth/login', 'magic-starter-auth-password-reset' => '/auth/forgot-password'] as $name => $path) {
             $this->assertSame(
                 $this->keysFor($name, 'POST', $path, '203.0.113.7'),
-                $this->keysFor($name, 'POST', $path, '203.0.113.7', input: ['email' => 'á@example.test']),
+                $this->keysFor($name, 'POST', $path, '203.0.113.7', input: ['email' => $email]),
                 $name,
             );
         }
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function spellings(): array
+    {
+        return [
+            'an accent' => ['á@example.test'],
+            'a mark of its own' => ["a\u{0301}@example.test"],
+            'a character that is not drawn' => ["a\u{034F}\u{200D}@example.test"],
+        ];
+    }
+
+    public function test_an_address_has_a_limit_over_every_email(): void
+    {
+        foreach (['magic-starter-auth-login' => '/auth/login', 'magic-starter-auth-password-reset' => '/auth/forgot-password'] as $name => $path) {
+            $first = $this->keysFor($name, 'POST', $path, '203.0.113.7', input: ['email' => 'one@example.test']);
+            $second = $this->keysFor($name, 'POST', $path, '203.0.113.7', input: ['email' => 'two@example.test']);
+
+            $this->assertSame(['ip|203.0.113.7'], array_values(array_intersect($first, $second)), $name);
+        }
+    }
+
+    public function test_two_addresses_that_differ_by_an_accent_write_to_support_on_their_own(): void
+    {
+        $first = $this->keysFor('magic-starter-support-public', 'POST', '/support/public', '203.0.113.7', input: ['email' => 'jose@example.test']);
+        $second = $this->keysFor('magic-starter-support-public', 'POST', '/support/public', '203.0.113.7', input: ['email' => 'josé@example.test']);
+
+        $this->assertSame(['ip|203.0.113.7'], array_values(array_intersect($first, $second)));
     }
 
     public function test_a_guest_device_id_has_a_limit_of_the_address_beside_it(): void

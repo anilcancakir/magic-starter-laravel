@@ -274,7 +274,7 @@ class SocialTokenTest extends TestCase
         $response->assertOk()
             ->assertJsonPath('two_factor', true)
             ->assertJsonMissingPath('data.token');
-        $payload = json_decode(decrypt($response->json('two_factor_token')), true);
+        $payload = json_decode(decrypt($response->json('two_factor_token'), false), true);
         $this->assertSame((string) $user->getKey(), (string) $payload['user_id']);
         $this->assertSame(0, $user->tokens()->count());
     }

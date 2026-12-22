@@ -420,7 +420,7 @@ class SignInHandoffTest extends TestCase
             ->assertJsonPath('data.next', '/connect')
             ->assertJsonMissingPath('data.token')
             ->assertJsonMissingPath('data.user');
-        $payload = json_decode(decrypt($response->json('two_factor_token')), true);
+        $payload = json_decode(decrypt($response->json('two_factor_token'), false), true);
         $this->assertSame((string) $user->getKey(), (string) $payload['user_id']);
         $this->assertSame(0, $user->tokens()->count());
     }

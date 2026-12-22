@@ -9,6 +9,7 @@ use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Social\StepUpConfirmations;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
 use AnilcanCakir\MagicStarter\Support\ConfiguredMinutes;
+use AnilcanCakir\MagicStarter\Support\TwoFactorChallengeToken;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
@@ -116,13 +117,13 @@ trait AuthenticatesUsers
             method_exists($user, 'hasEnabledTwoFactorAuthentication') &&
             $user->hasEnabledTwoFactorAuthentication()
         ) {
-            $challengeToken = encrypt(json_encode([
+            $challengeToken = TwoFactorChallengeToken::issue([
                 'user_id' => $user->getKey(),
                 'expires_at' => now()->addMinutes(
                     (int) config('magic-starter.two_factor.challenge_token_ttl', 5),
                 )->timestamp,
                 'remember' => $remember,
-            ]));
+            ]);
 
             return response()->json([
                 'two_factor' => true,

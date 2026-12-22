@@ -10,6 +10,7 @@ use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
@@ -297,7 +298,7 @@ class AuthTokenLifetimeTest extends TestCase
         $user = $this->account(twoFactor: true, secret: $secret);
 
         // The payload a release before `remember_me` minted.
-        $challengeToken = encrypt(json_encode([
+        $challengeToken = Crypt::encryptString(json_encode([
             'user_id' => $user->getKey(),
             'expires_at' => now()->addMinutes(5)->timestamp,
         ]));

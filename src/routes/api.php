@@ -88,6 +88,7 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 Route::get('social/{provider}/redirect', SocialRedirectController::class);
                 Route::post('social/exchange', SocialExchangeController::class);
                 Route::post('social/{provider}/token', SocialTokenController::class)
+                    ->middleware('throttle:magic-starter-identity-check')
                     ->whereIn('provider', SocialTokenController::PROVIDERS);
             }
         });
@@ -115,6 +116,7 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
         Route::prefix('auth')->middleware(['throttle:magic-starter-auth-password-reset'])->group(function (): void {
             Route::post('forgot-password', [PasswordResetController::class, 'sendResetLinkEmail']);
             Route::post('reset-password', [PasswordResetController::class, 'reset']);
+            Route::post('reset-password/check', [PasswordResetController::class, 'check']);
         });
 
         Route::prefix('auth')->middleware(['throttle:magic-starter-2fa-challenge'])->group(function (): void {
@@ -236,8 +238,10 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
 
             Route::prefix('user')->group(function (): void {
                 Route::put('profile', [ProfileController::class, 'update']);
-                Route::put('password', [ProfileController::class, 'updatePassword']);
-                Route::match(['post', 'delete'], '/', [ProfileController::class, 'destroy']);
+                Route::put('password', [ProfileController::class, 'updatePassword'])
+                    ->middleware('throttle:magic-starter-identity-check');
+                Route::match(['post', 'delete'], '/', [ProfileController::class, 'destroy'])
+                    ->middleware('throttle:magic-starter-identity-check');
 
                 if (Features::enabled(Features::profilePhotos())) {
                     Route::post('profile-photo', [ProfilePhotoController::class, 'update']);
@@ -246,7 +250,7 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
 
                 // Not a social route: a guest has no password either.
                 Route::post('password/set', [SocialAccountController::class, 'setPassword'])
-                    ->middleware('throttle:magic-starter-auth-social');
+                    ->middleware(['throttle:magic-starter-auth-social', 'throttle:magic-starter-identity-check']);
 
                 if (Features::hasPhoneOtpFeatures() || Features::hasEmailOtpFeatures()) {
                     Route::post('confirm-identity', [ConfirmIdentityController::class, 'store'])
@@ -257,7 +261,8 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 // connect that finishes in the browser flow above.
                 if (Features::hasSocialLoginFeatures()) {
                     Route::middleware(['throttle:magic-starter-auth-social'])->group(function (): void {
-                        Route::post('social-accounts/link-ticket', [SocialAccountController::class, 'linkTicket']);
+                        Route::post('social-accounts/link-ticket', [SocialAccountController::class, 'linkTicket'])
+                            ->middleware('throttle:magic-starter-identity-check');
                         Route::delete('social-accounts/{provider}', [SocialAccountController::class, 'destroy']);
                     });
                 }
@@ -266,8 +271,11 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
             if (Features::enabled(Features::sessions())) {
                 Route::prefix('sessions')->group(function (): void {
                     Route::get('/', [SessionController::class, 'index']);
-                    Route::delete('/other', [SessionController::class, 'destroyOther']);
-                    Route::delete('/{token}', [SessionController::class, 'destroy']);
+
+                    Route::middleware('throttle:magic-starter-identity-check')->group(function (): void {
+                        Route::delete('/other', [SessionController::class, 'destroyOther']);
+                        Route::delete('/{token}', [SessionController::class, 'destroy']);
+                    });
                 });
             }
 
@@ -323,12 +331,14 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
             }
 
             if (Features::enabled(Features::twoFactorAuthentication())) {
-                Route::post('two-factor-authentication', [TwoFactorAuthenticationController::class, 'store']);
-                Route::post('two-factor-authentication/confirm', [TwoFactorAuthenticationController::class, 'confirm']);
-                Route::delete('two-factor-authentication', [TwoFactorAuthenticationController::class, 'destroy']);
+                Route::middleware('throttle:magic-starter-identity-check')->group(function (): void {
+                    Route::post('two-factor-authentication', [TwoFactorAuthenticationController::class, 'store']);
+                    Route::post('two-factor-authentication/confirm', [TwoFactorAuthenticationController::class, 'confirm']);
+                    Route::delete('two-factor-authentication', [TwoFactorAuthenticationController::class, 'destroy']);
 
-                Route::post('two-factor-recovery-codes/show', [TwoFactorRecoveryCodeController::class, 'index']);
-                Route::post('two-factor-recovery-codes', [TwoFactorRecoveryCodeController::class, 'store']);
+                    Route::post('two-factor-recovery-codes/show', [TwoFactorRecoveryCodeController::class, 'index']);
+                    Route::post('two-factor-recovery-codes', [TwoFactorRecoveryCodeController::class, 'store']);
+                });
             }
 
             if (Features::hasNewsletterSubscriptionFeatures()) {
