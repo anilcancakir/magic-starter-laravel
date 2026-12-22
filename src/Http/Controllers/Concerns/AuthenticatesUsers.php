@@ -105,12 +105,14 @@ trait AuthenticatesUsers
      * @param  Model  $user  The user who proved the first factor.
      * @param  string|null  $message  Response message, or null for the sign-in default.
      * @param  bool  $remember  Whether the sign-in asked for the `remember_me` lifetime.
+     * @param  bool  $handoff  Whether a signed-in session vouches for the person, and no first factor.
      */
     protected function signInResponse(
         Model $user,
         Request $request,
         ?string $message = null,
         bool $remember = false,
+        bool $handoff = false,
     ): JsonResponse {
         if (
             Features::hasTwoFactorAuthenticationFeatures() &&
@@ -123,6 +125,7 @@ trait AuthenticatesUsers
                     (int) config('magic-starter.two_factor.challenge_token_ttl', 5),
                 )->timestamp,
                 'remember' => $remember,
+                'handoff' => $handoff,
             ]);
 
             return response()->json([

@@ -407,7 +407,7 @@ A signed-in user links a provider from their profile. The ticket carries the cal
 
 **Endpoint:** `POST {prefix}/user/social-accounts/link-ticket`
 
-**Middleware:** `auth:sanctum`, `throttle:magic-starter-auth-social`
+**Middleware:** `auth:sanctum`, `throttle:magic-starter-auth-social`, `throttle:magic-starter-identity-check`
 
 ```json
 {
@@ -458,7 +458,7 @@ A social-only account has no current password to change, so it sets its first on
 
 **Endpoint:** `POST {prefix}/user/password/set`
 
-**Middleware:** `auth:sanctum`, `throttle:magic-starter-auth-social`
+**Middleware:** `auth:sanctum`, `throttle:magic-starter-auth-social`, `throttle:magic-starter-identity-check`
 
 ```json
 {

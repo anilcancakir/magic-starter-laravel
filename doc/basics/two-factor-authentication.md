@@ -311,7 +311,7 @@ POST /api/v1/auth/two-factor-challenge
 | `Content-Type` | `application/json` |
 
 > [!NOTE]
-> This endpoint does not require `Authorization`: authentication is established by the `two_factor_token` itself. The `magic-starter-2fa-challenge` limiter allows an account 5 attempts a minute and 20 an hour, and one IP 30 a minute. The signed-in endpoints above share 10 attempts a minute and 30 an hour per account with every other route that asks for the password or a code (`magic-starter-identity-check`).
+> This endpoint does not require `Authorization`: authentication is established by the `two_factor_token` itself. The `magic-starter-2fa-challenge` limiter allows an account 5 attempts a minute and 20 an hour, and one IP 30 a minute. The signed-in endpoints above share 10 attempts a minute and 30 an hour per session, and 100 an hour per account, with every other route that asks for the password or a code (`magic-starter-identity-check`).
 
 ### <a name="verify-with-totp-code"></a>Verify with TOTP Code
 

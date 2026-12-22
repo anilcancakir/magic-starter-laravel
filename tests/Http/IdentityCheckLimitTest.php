@@ -8,11 +8,16 @@ use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\TwoFactorAuthenticatable;
+use Illuminate\Cache\RateLimiting\Unlimited;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route as Routes;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
@@ -21,7 +26,8 @@ use Laravel\Sanctum\SanctumServiceProvider;
 
 /**
  * A signed-in request that proves who is asking, by a password or a code, is an
- * attempt at that proof, so every such route spends one budget of the account.
+ * attempt at that proof, so every such route spends one budget of the session
+ * and a wider one of the account.
  */
 final class IdentityCheckLimitTest extends TestCase
 {
@@ -68,6 +74,19 @@ final class IdentityCheckLimitTest extends TestCase
             $table->timestamp('two_factor_confirmed_at')->nullable();
             $table->timestamps();
         });
+
+        Schema::create('personal_access_tokens', function (Blueprint $table): void {
+            $table->uuid('id')->primary();
+            $table->uuidMorphs('tokenable');
+            $table->text('name');
+            $table->string('token', 64)->unique();
+            $table->text('abilities')->nullable();
+            $table->timestamp('last_used_at')->nullable();
+            $table->timestamp('expires_at')->nullable();
+            $table->string('ip_address', 45)->nullable();
+            $table->text('user_agent')->nullable();
+            $table->timestamps();
+        });
     }
 
     protected function tearDown(): void
@@ -77,7 +96,7 @@ final class IdentityCheckLimitTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_every_route_that_checks_a_proof_spends_the_budget_of_the_account(): void
+    public function test_every_route_that_checks_a_proof_has_a_limit(): void
     {
         $unlimited = [];
         $checked = 0;
@@ -102,33 +121,94 @@ final class IdentityCheckLimitTest extends TestCase
         $this->assertGreaterThanOrEqual(11, $checked);
     }
 
-    public function test_the_attempts_of_one_account_add_up_over_the_routes_and_the_addresses(): void
+    public function test_the_attempts_of_one_session_add_up_over_the_routes_and_the_addresses(): void
     {
-        $ada = $this->makeUser('ada@example.com');
-        $grace = $this->makeUser('grace@example.com');
+        $token = $this->signIn($this->makeUser('ada@example.com'));
 
         foreach (range(1, 10) as $attempt) {
-            $this->attempt($ada, $attempt % 2 === 0 ? '/two-factor-recovery-codes/show' : '/two-factor-authentication', "203.0.113.{$attempt}")
+            $this->attempt($token, $attempt % 2 === 0 ? '/two-factor-recovery-codes/show' : '/two-factor-authentication', "203.0.113.{$attempt}")
                 ->assertUnprocessable();
         }
 
-        $this->attempt($ada, '/two-factor-recovery-codes/show', '203.0.113.99')->assertTooManyRequests();
-        $this->attempt($grace, '/two-factor-recovery-codes/show', '203.0.113.99')->assertUnprocessable();
+        $this->attempt($token, '/two-factor-recovery-codes/show', '203.0.113.99')->assertTooManyRequests();
     }
 
-    public function test_an_account_has_thirty_attempts_an_hour(): void
+    /**
+     * Whoever holds one session must not be able to keep the owner from ending it.
+     */
+    public function test_a_session_that_used_its_attempts_leaves_the_others_theirs(): void
     {
         $ada = $this->makeUser('ada@example.com');
+        $spent = $this->signIn($ada);
+        $own = $this->signIn($ada);
 
         foreach (range(1, 30) as $attempt) {
-            $this->attempt($ada, '/two-factor-recovery-codes/show')->assertUnprocessable();
+            $this->attempt($spent, '/two-factor-recovery-codes/show')->assertUnprocessable();
 
             if ($attempt % 10 === 0) {
                 $this->travel(61)->seconds();
             }
         }
+        $this->attempt($spent, '/two-factor-recovery-codes/show')->assertTooManyRequests();
 
-        $this->attempt($ada, '/two-factor-recovery-codes/show')->assertTooManyRequests();
+        $this->withToken($own)
+            ->deleteJson('/sessions/other', ['password' => 'Password-123'])
+            ->assertSuccessful();
+        $this->assertSame(1, $ada->tokens()->count());
+    }
+
+    public function test_an_account_has_a_hundred_attempts_an_hour_over_its_sessions(): void
+    {
+        $ada = $this->makeUser('ada@example.com');
+
+        foreach (range(1, 10) as $ignored) {
+            $token = $this->signIn($ada);
+
+            foreach (range(1, 10) as $attempt) {
+                $this->attempt($token, '/two-factor-recovery-codes/show')->assertUnprocessable();
+            }
+        }
+
+        $this->attempt($this->signIn($ada), '/two-factor-recovery-codes/show')->assertTooManyRequests();
+        $this->attempt($this->signIn($this->makeUser('grace@example.com')), '/two-factor-recovery-codes/show')->assertUnprocessable();
+    }
+
+    /**
+     * Such a token is refused before anything is checked, so it must not spend what the account has.
+     */
+    public function test_a_token_without_the_required_ability_spends_nothing(): void
+    {
+        $ada = $this->makeUser('ada@example.com');
+        config(['magic-starter.required_ability' => 'app']);
+        $limits = function (string $token): array {
+            Auth::forgetGuards();
+            $request = Request::create('/two-factor-recovery-codes/show', 'POST');
+            $request->headers->set('Authorization', "Bearer {$token}");
+            $this->app->instance('request', $request);
+
+            return Arr::wrap(call_user_func(RateLimiter::limiter('magic-starter-identity-check'), $request));
+        };
+
+        $this->assertInstanceOf(Unlimited::class, $limits($ada->createToken('partner', ['read'])->plainTextToken)[0]);
+        $this->assertCount(3, $limits($ada->createToken('phone', ['app'])->plainTextToken));
+    }
+
+    public function test_only_a_social_connect_counts_on_the_native_token_route(): void
+    {
+        $token = $this->signIn($this->makeUser('ada@example.com'));
+
+        foreach (['signin', 'confirm', 'connect'] as $intent) {
+            foreach (range(1, 3) as $ignored) {
+                $this->withToken($token)
+                    ->postJson('/auth/social/google/token', ['intent' => $intent])
+                    ->assertUnprocessable();
+            }
+        }
+
+        // The three connects and this one, of ten a minute.
+        $this->attempt($token, '/two-factor-recovery-codes/show')
+            ->assertUnprocessable()
+            ->assertHeader('X-RateLimit-Remaining', '6');
     }
 
     /**
@@ -160,12 +240,19 @@ final class IdentityCheckLimitTest extends TestCase
         ]);
     }
 
+    private function signIn(IdentityCheckLimitTestUser $user): string
+    {
+        return $user->createToken('device')->plainTextToken;
+    }
+
     /**
      * @return TestResponse<\Symfony\Component\HttpFoundation\Response>
      */
-    private function attempt(IdentityCheckLimitTestUser $user, string $path, string $address = '203.0.113.7'): TestResponse
+    private function attempt(string $token, string $path, string $address = '203.0.113.7'): TestResponse
     {
-        return $this->actingAs($user, 'sanctum')
+        Auth::forgetGuards();
+
+        return $this->withToken($token)
             ->withServerVariables(['REMOTE_ADDR' => $address])
             ->postJson($path, ['password' => 'Wrong-Password-123']);
     }

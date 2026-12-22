@@ -35,6 +35,7 @@ use Illuminate\Cache\RateLimiting\Limit;
 // other is a single entry on the schedule.
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Notifications\Events\NotificationSending;
@@ -1245,7 +1246,7 @@ class MagicStarterServiceProvider extends ServiceProvider
     }
 
     /**
-     * The id of the account a live two-factor challenge names.
+     * The account a live two-factor challenge names, as a limiter key.
      *
      * Null for any other token, an expired one included: the endpoint refuses
      * those before it checks a code, so they are no guess, and counting them
@@ -1259,7 +1260,7 @@ class MagicStarterServiceProvider extends ServiceProvider
             return null;
         }
 
-        return (string) $challenge['user_id'];
+        return (($challenge['handoff'] ?? false) === true ? 'handoff|' : '') . $challenge['user_id'];
     }
 
     /**
@@ -1399,8 +1400,9 @@ class MagicStarterServiceProvider extends ServiceProvider
 
         // 2FA challenge
         // The guesses are counted per account, whatever address or challenge they
-        // come with, and the hour slows a patient search of the six digits. Only
-        // somebody who passed the first factor minutes ago can spend them.
+        // come with, and the hour slows a patient search of the six digits. A
+        // challenge from a handoff counts apart: it takes a session and no first
+        // factor, so whoever holds one must not use up the owner's guesses.
         RateLimiter::for('magic-starter-2fa-challenge', function ($request) {
             $perAddress = Limit::perMinute(30)->by('2fa-ip|' . $this->addressKey($request));
             $account = $this->challengedAccount($request);
@@ -1473,14 +1475,29 @@ class MagicStarterServiceProvider extends ServiceProvider
         });
 
         // A signed-in request that proves who is asking, by a password or a code.
-        // Every such route shares one budget of the account. The native social
-        // token route is public, and proves nothing without a bearer.
+        // Every such route shares the budgets. The one of the session comes first
+        // and is the smaller, so whoever holds one session cannot use up what the
+        // owner needs to end it. A caller that is nobody here (no bearer, or one
+        // without the required ability) is refused before anything is checked.
         RateLimiter::for('magic-starter-identity-check', function ($request) {
-            $caller = Http\Middleware\RequireTokenAbility::bearer() ?? $request->user();
+            $caller = Http\Middleware\RequireTokenAbility::bearer();
 
-            return $caller === null ? Limit::none() : [
-                Limit::perMinute(10)->by('minute|' . $caller->getAuthIdentifier()),
-                Limit::perHour(30)->by('hour|' . $caller->getAuthIdentifier()),
+            // The native social token route proves its bearer for a connect only.
+            $isSocialSignIn = $request->route()?->hasParameter('provider')
+                && $request->input('intent') !== Social\SocialFlowStore::INTENT_CONNECT;
+
+            if ($caller === null || $isSocialSignIn) {
+                return Limit::none();
+            }
+
+            $account = (string) $caller->getAuthIdentifier();
+            $token = method_exists($caller, 'currentAccessToken') ? $caller->currentAccessToken() : null;
+            $session = $account . '|' . ($token instanceof Model ? $token->getKey() : '');
+
+            return [
+                Limit::perMinute(10)->by('session-minute|' . $session),
+                Limit::perHour(30)->by('session-hour|' . $session),
+                Limit::perHour(100)->by('account-hour|' . $account),
             ];
         });
 

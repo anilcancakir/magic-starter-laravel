@@ -67,7 +67,10 @@ class HandoffController
             ], 422);
         }
 
-        return $this->withNext($this->signInResponse($handoff['user'], $request), $handoff['next']);
+        return $this->withNext(
+            $this->signInResponse($handoff['user'], $request, handoff: true),
+            $handoff['next'],
+        );
     }
 
     /**
