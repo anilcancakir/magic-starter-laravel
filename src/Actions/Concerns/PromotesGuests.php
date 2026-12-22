@@ -41,11 +41,14 @@ trait PromotesGuests
             return;
         }
 
-        $user->forceFill([
+        $promoted = $user->forceFill([
             'is_guest' => false,
             'device_id' => null,
         ])->save();
 
-        Event::dispatch(new GuestConverted($user));
+        // A model event can stop the save, and then the row is a guest still.
+        if ($promoted) {
+            Event::dispatch(new GuestConverted($user));
+        }
     }
 }

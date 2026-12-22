@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Social;
 
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Cache\Repository;
@@ -181,6 +182,7 @@ class SocialFlowStore
      * @param  VerifiedIdentity|null  $identity  the staged identity, for connect and confirm
      * @param  string|null  $refreshToken  the Apple refresh token, for connect
      * @param  string|null  $clientId  the client the credential was issued to, for connect
+     * @param  string|null  $stamp  the {@see SignInStamp} of the user signing in, for signin
      */
     public function mintCode(
         string $challenge,
@@ -189,6 +191,7 @@ class SocialFlowStore
         ?VerifiedIdentity $identity = null,
         ?string $refreshToken = null,
         ?string $clientId = null,
+        ?string $stamp = null,
     ): string {
         return $this->put('code', [
             'challenge' => $challenge,
@@ -197,6 +200,7 @@ class SocialFlowStore
             'identity' => $identity === null ? null : $this->identityToArray($identity),
             'refresh_token' => $refreshToken === null ? null : $this->encrypter->encryptString($refreshToken),
             'client_id' => $clientId,
+            'stamp' => $stamp,
         ], $this->ttl('code_ttl', 60));
     }
 
@@ -209,7 +213,7 @@ class SocialFlowStore
      * brute-force budget.
      *
      * @param  string  $verifier  the app's PKCE verifier
-     * @return array{intent: string, user_id: string|null, identity: VerifiedIdentity|null, refresh_token: string|null, client_id: string|null}|null
+     * @return array{intent: string, user_id: string|null, identity: VerifiedIdentity|null, refresh_token: string|null, client_id: string|null, stamp: string|null}|null
      */
     public function pullCode(string $code, string $verifier): ?array
     {
@@ -227,6 +231,7 @@ class SocialFlowStore
                 ? $this->encrypter->decryptString($outcome['refresh_token'])
                 : null,
             'client_id' => is_string($outcome['client_id']) ? $outcome['client_id'] : null,
+            'stamp' => is_string($outcome['stamp'] ?? null) ? $outcome['stamp'] : null,
         ];
     }
 

@@ -16,6 +16,7 @@ use AnilcanCakir\MagicStarter\Social\AppleProviderFactory;
 use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
 use AnilcanCakir\MagicStarter\Social\UnconfirmedLinks;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
+use AnilcanCakir\MagicStarter\Tests\Support\ReportsPush;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
 use AnilcanCakir\MagicStarter\Traits\TwoFactorAuthenticatable;
@@ -56,6 +57,8 @@ use RuntimeException;
  */
 class UnconfirmedLinksTest extends TestCase
 {
+    use ReportsPush;
+
     /**
      * @param  \Illuminate\Foundation\Application  $app
      * @return array<int, class-string>
@@ -147,12 +150,14 @@ class UnconfirmedLinksTest extends TestCase
     {
         $user = $this->signUpUnverified();
         $user->createToken('attacker-phone');
+        $this->reportsPush($user);
 
         $this->getJson($this->verificationUrl($user))->assertOk();
 
         $this->assertNotNull($user->fresh()?->email_verified_at);
         $this->assertSame(0, SocialAccount::query()->count());
         $this->assertSame(0, DB::table('personal_access_tokens')->count());
+        $this->assertSame(0, DB::table('push_devices')->count());
         $this->assertSame('social_email_taken', $this->refusalOf(fn () => $this->resolve($this->microsoft()))->code());
     }
 
@@ -181,7 +186,7 @@ class UnconfirmedLinksTest extends TestCase
         $this->assertSame(0, SocialAccount::query()->count());
     }
 
-    public function test_a_confirmed_link_and_its_tokens_survive_a_password_reset(): void
+    public function test_a_confirmed_link_survives_a_password_reset_that_signs_every_device_out(): void
     {
         $user = $this->makeUser();
         $this->link($user, 'google', 'g-1', true);
@@ -190,7 +195,7 @@ class UnconfirmedLinksTest extends TestCase
         $this->resetPassword($user)->assertOk();
 
         $this->assertSame('g-1', SocialAccount::query()->sole()->provider_user_id);
-        $this->assertSame(1, DB::table('personal_access_tokens')->count());
+        $this->assertSame(0, DB::table('personal_access_tokens')->count());
     }
 
     public function test_a_confirmed_link_and_its_tokens_survive_email_verification(): void

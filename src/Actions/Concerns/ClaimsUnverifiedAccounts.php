@@ -7,11 +7,14 @@ use AnilcanCakir\MagicStarter\Events\UnverifiedAccountClaimed;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\DeviceCode;
+use AnilcanCakir\MagicStarter\Models\PushDevice;
 use AnilcanCakir\MagicStarter\Social\UnconfirmedLinks;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 /**
@@ -21,15 +24,21 @@ use Illuminate\Support\Str;
 trait ClaimsUnverifiedAccounts
 {
     /**
-     * Remove what whoever registered the account could still sign in with.
+     * Remove what whoever registered the account could still sign in with, and its push devices.
      *
-     * That is the password, the remember token, the phone an OTP sign-in finds
-     * the account by, an approved device code still waiting to be exchanged, the
-     * provisional links (which would also hold the provider's one slot) and
-     * every token. The tokens go last: an exchange holding a device code's lock
-     * mints while this claim waits to delete the code, and only a later delete
-     * sees it. {@see UnverifiedAccountClaimed} then lets the application set
-     * its own rows aside.
+     * That is the password, the remember token (and with it every pending
+     * sign-in and running request held to it by {@see SignInStamp}), the phone
+     * an OTP sign-in finds the account by, an approved device code still waiting
+     * to be exchanged, the provisional links (which would also hold the
+     * provider's one slot) and every token. {@see UnverifiedAccountClaimed} then
+     * lets the application set its own rows aside.
+     *
+     * Whatever else locks several of these rows takes the user's first and then
+     * follows this order, or it could wait on a claim that waits on it.
+     *
+     * OneSignal is not told. A deleted subscription may not come back on the
+     * owner's own phone, and both people are often one. The client unsubscribes
+     * when its deleted token is refused.
      *
      * Call it inside a transaction that holds the user's row lock, before the
      * address is marked verified, and pass the result to
@@ -66,6 +75,10 @@ trait ClaimsUnverifiedAccounts
 
         if (method_exists($user, 'tokens')) {
             $user->tokens()->delete();
+        }
+
+        if (Schema::hasTable((new PushDevice)->getTable())) {
+            PushDevice::query()->where('user_id', $user->getAuthIdentifier())->delete();
         }
 
         Event::dispatch(new UnverifiedAccountClaimed($user, $via));

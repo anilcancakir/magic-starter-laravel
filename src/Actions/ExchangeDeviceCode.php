@@ -10,6 +10,7 @@ use AnilcanCakir\MagicStarter\Notifications\DeviceSignedInNotification;
 use AnilcanCakir\MagicStarter\Support\DeviceCodeConfig;
 use AnilcanCakir\MagicStarter\Support\SessionAgent;
 use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -40,19 +41,40 @@ class ExchangeDeviceCode implements ExchangesDeviceCodes
      */
     public function exchange(string $deviceCode, Closure $mint): array|string
     {
-        return DB::transaction(fn (): array|string => $this->decide($deviceCode, $mint));
+        // Read outside the transaction, to know whose row to lock before the code's.
+        $approverId = $this->codes($deviceCode)
+            ->where('status', DeviceCodeStatus::APPROVED)
+            ->value('user_id');
+
+        return DB::transaction(function () use ($deviceCode, $approverId, $mint): array|string {
+            // The mint writes the user's token and may cancel a scheduled deletion on the user's row, and a claim of
+            // the account locks the user before it deletes the approved codes. The same order here, or the two could
+            // wait on each other.
+            $approver = $approverId === null
+                ? null
+                : MagicStarter::userModel()::query()->whereKey($approverId)->lockForUpdate()->first();
+
+            return $this->decide($deviceCode, $approverId !== null, $approver, $mint);
+        });
     }
 
     /**
+     * @return Builder<DeviceCode>
+     */
+    private function codes(string $deviceCode): Builder
+    {
+        return DeviceCode::query()->where('device_code_hash', hash('sha256', $deviceCode));
+    }
+
+    /**
+     * @param  bool  $approved  Whether the code was approved before the transaction began.
+     * @param  Model|null  $approver  The approving user, locked; null when there is none.
      * @param  Closure(Model, string, list<string>, int): string  $mint
      * @return array{user: Model, token: string}|string
      */
-    private function decide(string $deviceCode, Closure $mint): array|string
+    private function decide(string $deviceCode, bool $approved, ?Model $approver, Closure $mint): array|string
     {
-        $row = DeviceCode::query()
-            ->where('device_code_hash', hash('sha256', $deviceCode))
-            ->lockForUpdate()
-            ->first();
+        $row = $this->codes($deviceCode)->lockForUpdate()->first();
 
         // 1. Unknown, past its lifetime or already spent: one answer, so a probe learns nothing.
         if ($row === null || $row->expires_at->isPast() || $row->status === DeviceCodeStatus::CONSUMED) {
@@ -61,7 +83,8 @@ class ExchangeDeviceCode implements ExchangesDeviceCodes
 
         return match ($row->status) {
             DeviceCodeStatus::DENIED => self::ACCESS_DENIED,
-            DeviceCodeStatus::APPROVED => $this->mint($row, $mint),
+            // Approved in between, so its user is not locked: the next poll signs in.
+            DeviceCodeStatus::APPROVED => $approved ? $this->mint($row, $approver, $mint) : $this->pending($row),
             default => $this->pending($row),
         };
     }
@@ -89,17 +112,15 @@ class ExchangeDeviceCode implements ExchangesDeviceCodes
     }
 
     /**
-     * Mint the approving user's token and spend the code under the row lock the caller holds.
+     * Mint the approving user's token and spend the code under the row locks the caller holds.
      *
      * @param  Closure(Model, string, list<string>, int): string  $mint
      * @return array{user: Model, token: string}|string
      */
-    private function mint(DeviceCode $row, Closure $mint): array|string
+    private function mint(DeviceCode $row, ?Model $user, Closure $mint): array|string
     {
-        $user = MagicStarter::userModel()::query()->find($row->user_id);
-
         // 1. The approver may be gone; the code is then worth what an unknown one is.
-        if (! $user instanceof Model) {
+        if ($user === null) {
             return self::EXPIRED_TOKEN;
         }
 

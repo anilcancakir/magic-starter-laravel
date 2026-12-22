@@ -5,8 +5,12 @@ namespace AnilcanCakir\MagicStarter\Http\Controllers;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\FindsRecords;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Social\UnconfirmedLinks;
+use Illuminate\Auth\Events\Verified;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 
 /**
  * Handles email verification link delivery and email address verification.
@@ -60,35 +64,50 @@ class EmailVerificationController
         string $hash,
         UnconfirmedLinks $unconfirmedLinks,
     ): JsonResponse {
-        // 1. Resolve the user by ID — 404 if not found.
-        $user = $this->findUser($id);
+        $verified = null;
 
-        // 2. Validate the hash to ensure the link matches the current email.
-        if (! hash_equals(sha1($user->getEmailForVerification()), $hash)) {
-            return response()->json(['message' => __('magic-starter::auth.verification.invalid_link')], 403);
+        // The user model's trait fires `Verified` while it marks the address, and
+        // a listener may send a mail or queue a job, so the event waits for the commit.
+        $refusal = Event::defer(
+            function () use ($id, $hash, &$verified): ?JsonResponse {
+                return DB::transaction(function () use ($id, $hash, &$verified): ?JsonResponse {
+                    // 1. Resolve the user by ID, 404 if not found. The lock keeps the address
+                    //    the link is checked against until it is marked. The link is its own
+                    //    proof, so it is not held to a sign-in as a request with a session is.
+                    $user = $this->findOrNotFound(MagicStarter::userModel()::query()->lockForUpdate(), $id);
+
+                    // 2. Validate the hash to ensure the link matches the current email.
+                    if (! hash_equals(sha1($user->getEmailForVerification()), $hash)) {
+                        return response()->json([
+                            'message' => __('magic-starter::auth.verification.invalid_link'),
+                        ], 403);
+                    }
+
+                    // 3. Skip if already verified, an idempotent response.
+                    if ($user->hasVerifiedEmail()) {
+                        return response()->json([
+                            'message' => __('magic-starter::auth.verification.already_verified'),
+                        ], 200);
+                    }
+
+                    // 4. Mark as verified.
+                    $verified = $user->markEmailAsVerified() ? $user : null;
+
+                    return null;
+                });
+            },
+            [Verified::class],
+        );
+
+        if ($refusal !== null) {
+            return $refusal;
         }
 
-        // 3. Skip if already verified — idempotent response.
-        if ($user->hasVerifiedEmail()) {
-            return response()->json(['message' => __('magic-starter::auth.verification.already_verified')], 200);
-        }
-
-        // 4. Mark as verified — the MustVerifyEmail trait fires the Verified event internally.
-        //    Only a verification that took severs the links the owner never confirmed.
-        if ($user->markEmailAsVerified()) {
-            $unconfirmedLinks->sever($user);
+        // 5. Only a verification that took severs the links the owner never confirmed.
+        if ($verified instanceof Authenticatable) {
+            $unconfirmedLinks->sever($verified);
         }
 
         return response()->json(['message' => __('magic-starter::auth.verification.verified')], 200);
-    }
-
-    /**
-     * Find a user by their ID.
-     */
-    private function findUser(string $id): mixed
-    {
-        $modelClass = MagicStarter::userModel();
-
-        return $this->findOrNotFound($modelClass::query(), $id);
     }
 }

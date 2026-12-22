@@ -547,6 +547,8 @@ Two queued jobs keep OneSignal in step with the account. Both need a queue worke
 - `PruneSmsSubscriptions` runs after a phone change commits and deletes every enabled SMS subscription whose token is not the current phone. Clearing the phone removes them all. The job reads the current phone when it runs, carries the model rather than the number, and is dropped when the user is gone. It has 3 tries with a 2, 5, 10 second backoff.
 - `DeleteOneSignalUser` runs after `DeleteUser` commits the purge and deletes the OneSignal user by external id, which erases its push and SMS subscriptions with it.
 
+When a mailbox owner [claims an unverified account](social-login.md#claiming-an-unverified-account), or every token of an account is revoked (a password reset, the panel's action, a guest's logout), the package deletes the account's `push_devices` rows and leaves OneSignal alone. A device signed in before leaves the account at its next request, which answers 401; until then a push addressed to the account can still reach it, so keep private content out of push texts.
+
 A subscription that is disabled is a carrier opt-out (STOP). Neither the reconcile nor the prune re-enables, re-creates or deletes it: deleting it would wipe OneSignal's record, and a user returning to that number would be registered as enabled again, which breaches carrier rules. It delivers nothing, so keeping it costs nothing.
 
 ---

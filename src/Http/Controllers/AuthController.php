@@ -12,6 +12,8 @@ use AnilcanCakir\MagicStarter\Http\Requests\RegisterRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\SwitchTeamRequest;
 use AnilcanCakir\MagicStarter\Http\Resources\UserResource;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -68,10 +70,12 @@ class AuthController
             ? $this->joinInvitedTeam($user, $invitation)
             : null;
 
+        // The mailbox owner may claim the new account while its listeners run; the
+        // registration then ends signed out, with a 401.
         $response = $this->authenticatedResponse(
             $user,
             $request,
-            $this->createAuthToken($user, $request, storeDeviceInfo: true),
+            SignInStamp::guard($user, fn (): string => $this->createAuthToken($user, $request)),
             (string) __('magic-starter::auth.registration_successful'),
             201,
         );
@@ -115,18 +119,28 @@ class AuthController
 
         // 2. Verify password.
         if (! $user || ! Hash::check((string) $request->validated('password'), (string) $user->password)) {
-            return response()->json([
-                'message' => __('magic-starter::auth.invalid_credentials'),
-            ], 401);
+            return $this->invalidCredentials();
         }
 
-        // 3. Challenge a confirmed second factor, else issue a full auth token.
-        return $this->signInResponse(
-            $user,
-            $request,
-            (string) __('magic-starter::auth.login_successful'),
-            remember: $request->boolean('remember_me'),
-        );
+        // 3. Challenge a confirmed second factor, else issue a full auth token. A
+        //    claim or a reset since step 1 replaced the password just checked.
+        try {
+            return $this->signInResponse(
+                $user,
+                $request,
+                (string) __('magic-starter::auth.login_successful'),
+                remember: $request->boolean('remember_me'),
+            );
+        } catch (AuthenticationException) {
+            return $this->invalidCredentials();
+        }
+    }
+
+    private function invalidCredentials(): JsonResponse
+    {
+        return response()->json([
+            'message' => __('magic-starter::auth.invalid_credentials'),
+        ], 401);
     }
 
     /**

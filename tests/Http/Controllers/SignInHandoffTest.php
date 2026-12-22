@@ -289,7 +289,7 @@ class SignInHandoffTest extends TestCase
         $this->assertTrue(Cache::has('magic-starter:handoff:' . hash('sha256', $code)));
         $this->assertFalse(Cache::has('magic-starter:handoff:' . $code));
         $this->assertSame(
-            ['user_id', 'next'],
+            ['user_id', 'stamp', 'next'],
             array_keys(Cache::get('magic-starter:handoff:' . hash('sha256', $code))),
         );
     }

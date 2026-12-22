@@ -7,9 +7,9 @@ use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
 use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Support\DeviceUserCodes;
 use AnilcanCakir\MagicStarter\Support\NetworkAddress;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Default action for a signed-in person's decision on a device code.
@@ -29,7 +29,7 @@ class ApproveDeviceCode implements ApprovesDeviceCodes
      */
     public function approve(Model $user, string $userCode, bool $typed, ?string $ip): ?string
     {
-        return DB::transaction(function () use ($user, $userCode, $typed, $ip): ?string {
+        return SignInStamp::guard($user, function () use ($user, $userCode, $typed, $ip): ?string {
             $row = $this->decidable($userCode)->lockForUpdate()->first();
 
             if (! $this->stillDecidable($row)) {
@@ -56,7 +56,7 @@ class ApproveDeviceCode implements ApprovesDeviceCodes
      */
     public function deny(Model $user, string $userCode): bool
     {
-        return DB::transaction(function () use ($user, $userCode): bool {
+        return SignInStamp::guard($user, function () use ($user, $userCode): bool {
             $row = $this->decidable($userCode)->lockForUpdate()->first();
 
             if (! $this->stillDecidable($row)) {

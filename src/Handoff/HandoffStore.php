@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Handoff;
 
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Cache\Repository;
@@ -17,8 +18,8 @@ use Illuminate\Support\Str;
  * win. `Cache::pull` reads and then forgets, which lets both of them through.
  *
  * Keys are sha256 digests of the code, so the cache never holds a redeemable
- * code and a cache dump replays nothing. The record does hold the user id and
- * the caller's `next` path for the code's lifetime. The store is
+ * code and a cache dump replays nothing. The record does hold the user id, the
+ * {@see SignInStamp} and the caller's `next` path for the code's lifetime. The store is
  * `magic-starter.handoff.cache_store`; it has to be shared by every web node,
  * since the exchange can land on a different one than the mint. Records are
  * plain arrays, so a cache that refuses to unserialise objects still reads them.
@@ -43,6 +44,7 @@ class HandoffStore
 
         $this->store()->put($this->key($code), [
             'user_id' => (string) $user->getAuthIdentifier(),
+            'stamp' => SignInStamp::of($user),
             'next' => $next,
         ], $this->ttl());
 
@@ -55,7 +57,8 @@ class HandoffStore
      * The code is spent before its record is read, so a caller that is refused
      * further on (the user is gone) cannot present it again.
      *
-     * @return array{user_id: string, next: string|null}|null null when unknown, expired or already redeemed
+     * @return array{user_id: string, stamp: string|null, next: string|null}|null null when unknown, expired or
+     *                                                                            already redeemed
      */
     public function pull(string $code): ?array
     {
@@ -76,6 +79,7 @@ class HandoffStore
 
         return [
             'user_id' => $record['user_id'],
+            'stamp' => is_string($record['stamp'] ?? null) ? $record['stamp'] : null,
             'next' => is_string($record['next'] ?? null) ? $record['next'] : null,
         ];
     }

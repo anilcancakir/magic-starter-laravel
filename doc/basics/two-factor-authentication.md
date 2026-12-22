@@ -361,7 +361,7 @@ POST /api/v1/auth/two-factor-challenge
 | Scenario                       | Field               | Message                                                                  |
 |--------------------------------|---------------------|--------------------------------------------------------------------------|
 | Tampered or invalid token      | `two_factor_token`  | `Invalid two-factor authentication token.`                               |
-| Expired token                  | `two_factor_token`  | `Two-factor authentication token has expired.`                           |
+| Expired token, or one issued before a password reset or a [claim](social-login.md#claiming-an-unverified-account) of the account | `two_factor_token` | `Two-factor authentication token has expired.` |
 | Invalid TOTP code              | `code`              | `The provided two-factor authentication code was invalid.`               |
 | Invalid recovery code          | `recovery_code`     | `The provided two-factor authentication recovery code was invalid.`      |
 

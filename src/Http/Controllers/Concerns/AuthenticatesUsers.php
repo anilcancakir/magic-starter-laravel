@@ -9,6 +9,8 @@ use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Social\StepUpConfirmations;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
 use AnilcanCakir\MagicStarter\Support\ConfiguredMinutes;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
@@ -104,6 +106,9 @@ trait AuthenticatesUsers
      * @param  Model  $user  The user who proved the first factor.
      * @param  string|null  $message  Response message, or null for the sign-in default.
      * @param  bool  $remember  Whether the sign-in asked for the `remember_me` lifetime.
+     *
+     * @throws AuthenticationException When the account was claimed or reset since the user was loaded; a caller
+     *                                 answers it as it answers a wrong or expired credential.
      */
     protected function signInResponse(
         Model $user,
@@ -122,6 +127,7 @@ trait AuthenticatesUsers
                     (int) config('magic-starter.two_factor.challenge_token_ttl', 5),
                 )->timestamp,
                 'remember' => $remember,
+                'stamp' => SignInStamp::of($user),
             ]));
 
             return response()->json([
@@ -130,12 +136,14 @@ trait AuthenticatesUsers
             ]);
         }
 
-        return $this->authenticatedResponse(
+        // Guarded here and not in createAuthToken(): the device-code exchange mints
+        // through that one while it holds the code's row, and takes the user's first itself.
+        $token = SignInStamp::guard(
             $user,
-            $request,
-            $this->createAuthToken($user, $request, true, $remember),
-            $message,
+            fn (): string => $this->createAuthToken($user, $request, true, $remember),
         );
+
+        return $this->authenticatedResponse($user, $request, $token, $message);
     }
 
     /**
