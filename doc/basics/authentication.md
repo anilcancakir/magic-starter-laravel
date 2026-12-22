@@ -396,7 +396,7 @@ No body. The token still resets the password afterwards.
 
 #### Error Response (422)
 
-One answer for a wrong, expired, used or replaced token and for an address without an account, so it does not tell whether the account exists. Each of them costs one hash check, so the time it takes does not tell either.
+One answer for a wrong, expired, used or replaced token and for an address without an account, so it does not tell whether the account exists. Each of them costs one hash check, which outweighs the few lookups they differ by.
 
 ```json
 {
@@ -406,7 +406,7 @@ One answer for a wrong, expired, used or replaced token and for an address witho
 ```
 
 > [!NOTE]
-> The equal cost holds for the `database` and `cache` drivers of `auth.passwords`. A token repository of your own has to do one hash check for a missing or expired token itself.
+> The equal cost holds for the `database` and `cache` drivers of `auth.passwords`, and needs a default cache store that keeps its values between requests. A token repository of your own has to do one hash check for a missing or expired token itself.
 
 ### Reset Password
 

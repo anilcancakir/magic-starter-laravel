@@ -6,7 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- **A client can check a password reset token before it asks for a new password.** `POST auth/reset-password/check` takes `{token, email}` and answers 204 while the token is good for that address, without consuming it. A wrong, expired, used or replaced token and an address without an account all get the same 422 for the same work, one hash check, so neither the answer nor its timing tells whether the account exists. It shares the limit of three requests a minute per IP and email with the link request and the reset. (`src/Http/Controllers/PasswordResetController.php`, `src/Support/ResetTokenCheck.php`, `src/Http/Requests/CheckResetTokenRequest.php`, `src/routes/api.php`, `doc/basics/authentication.md`)
+- **A client can check a password reset token before it asks for a new password.** `POST auth/reset-password/check` takes `{token, email}` and answers 204 while the token is good for that address, without consuming it. A wrong, expired, used or replaced token and an address without an account all get the same 422 after one hash check, so the answer does not tell whether the account exists. It shares the limit of three requests a minute per IP and email with the link request and the reset. (`src/Http/Controllers/PasswordResetController.php`, `src/Support/ResetTokenCheck.php`, `src/Http/Requests/CheckResetTokenRequest.php`, `src/routes/api.php`, `doc/basics/authentication.md`)
 
 ### Fixed
 
