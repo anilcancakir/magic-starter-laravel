@@ -12,7 +12,7 @@
 
 ### Profile updates and email changes
 
-`UpdateUserProfile` captures the old email before it saves. When the `email-verification` feature is on and the email changed, it force-fills `email_verified_at` to null and sends a new verification mail. A guest may set a password in the same call; a registered user changes it through `PUT user/password`.
+`UpdateUserProfile` captures the old email before it saves. When the `email-verification` feature is on and the email changed, it force-fills `email_verified_at` to null and sends a new verification mail. `email-otp` alone clears it as well, without a mail, so nobody keeps a verified flag for an address they never proved. A guest may set a password in the same call; a registered user changes it through `PUT user/password`.
 
 ### Guest conversion
 

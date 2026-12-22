@@ -558,7 +558,7 @@ Sends a 6-digit code to the recipient. The answer is the same whether or not an 
 
 **Middleware:** `throttle:magic-starter-otp`
 
-**Rate Limit:** 2 requests per minute, keyed by IP + recipient. Whatever the IP, one recipient also gets one code per 30 seconds and 5 per 15 minutes. A refusal is a `429` with `Retry-After` in seconds.
+**Rate Limit:** 30 codes per 15 minutes from one IP, at most 3 of them to one recipient. Whatever the IP, one recipient gets one code per 30 seconds and 5 per 15 minutes. The `otp` config block holds the numbers. A refusal is a `429` with `Retry-After` in seconds.
 
 #### Request Body
 

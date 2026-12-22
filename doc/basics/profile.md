@@ -67,7 +67,7 @@ Updates the authenticated user's profile information.
 
 Guest users may additionally pass `password` and `password_confirmation` to upgrade their account in a single call. The password must be at least 8 characters with letters, numbers, and mixed case. When a guest provides an email/phone and a password, they are automatically converted to a full user (`is_guest` becomes `false`). The conversion dispatches `AnilcanCakir\MagicStarter\Events\GuestConverted` once, after the transaction commits, from this endpoint or from a guest setting a first password; listen to it for anything a host does for a new registered account, such as a welcome message.
 
-When the email changes and the `email-verification` feature is enabled, `email_verified_at` is reset to `null` and a new verification notification is sent.
+When the email changes and the `email-verification` feature is enabled, `email_verified_at` is reset to `null` and a new verification notification is sent. With `email-otp` on and `email-verification` off it is reset too, without the notification: a sign-in by code proves the new address.
 
 A field that is not sent keeps its value, so one field can be updated alone.
 
