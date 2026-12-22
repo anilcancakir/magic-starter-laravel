@@ -7,6 +7,7 @@ use AnilcanCakir\MagicStarter\Contracts\IssuesDeviceCodes;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
 use AnilcanCakir\MagicStarter\Http\Requests\IssueDeviceCodeRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\PollDeviceCodeRequest;
+use AnilcanCakir\MagicStarter\MagicStarter;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 
@@ -52,7 +53,7 @@ class DeviceCodeController
                     $user,
                     $request,
                     name: $name,
-                    abilities: $abilities,
+                    abilities: [...$abilities, MagicStarter::OPENED_SESSION_ABILITY],
                     minutes: $minutes,
                 ),
             );

@@ -286,30 +286,6 @@ class AuthTokenLifetimeTest extends TestCase
         $this->assertExpiresIn(60, $this->expiryOf($this->loginThroughTwoFactor(remember: false)));
     }
 
-    public function test_a_challenge_token_minted_without_the_flag_is_not_remembered(): void
-    {
-        config([
-            'magic-starter.token_expiration_minutes' => 60,
-            'magic-starter.remember_me_expiration_minutes' => 43200,
-        ]);
-        $provider = app(TwoFactorAuthenticationProvider::class);
-        $secret = $provider->engine->generateSecretKey();
-        $user = $this->account(twoFactor: true, secret: $secret);
-
-        // The payload a release before `remember_me` minted.
-        $challengeToken = encrypt(json_encode([
-            'user_id' => $user->getKey(),
-            'expires_at' => now()->addMinutes(5)->timestamp,
-        ]));
-
-        $response = $this->postJson('/auth/two-factor-challenge', [
-            'two_factor_token' => $challengeToken,
-            'code' => $provider->engine->getCurrentOtp($secret),
-        ]);
-
-        $this->assertExpiresIn(60, $this->expiryOf($response));
-    }
-
     // ------------------------------------------------------------------
     // The other sign-in paths
     // ------------------------------------------------------------------

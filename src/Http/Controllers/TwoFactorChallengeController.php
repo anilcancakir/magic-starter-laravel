@@ -6,8 +6,8 @@ use AnilcanCakir\MagicStarter\Http\Requests\TwoFactorChallengeRequest;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use AnilcanCakir\MagicStarter\Support\TwoFactorAuthenticationProvider;
+use AnilcanCakir\MagicStarter\Support\TwoFactorChallengeToken;
 use Illuminate\Auth\AuthenticationException;
-use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\ValidationException;
 
@@ -19,24 +19,22 @@ class TwoFactorChallengeController extends AuthController
     public function store(TwoFactorChallengeRequest $request): JsonResponse
     {
         // 1. Decrypt token and handle tampered token payload.
-        try {
-            $raw = decrypt((string) $request->input('two_factor_token', ''));
-        } catch (DecryptException) {
+        $payload = TwoFactorChallengeToken::read((string) $request->input('two_factor_token', ''));
+
+        if ($payload === null) {
             throw ValidationException::withMessages([
                 'two_factor_token' => [__('magic-starter::auth.two_factor.invalid_token')],
             ]);
         }
 
-        $payload = (array) json_decode($raw, true);
-
         // 2. Check token expiration.
-        if (now()->timestamp > (int) ($payload['expires_at'] ?? 0)) {
+        if (TwoFactorChallengeToken::hasExpired($payload)) {
             $this->refuseExpired();
         }
 
         // 3. Find the user.
         $userModel = MagicStarter::userModel();
-        $user = $userModel::find($payload['user_id'] ?? null);
+        $user = $userModel::find($payload['user_id']);
 
         if ($user === null) {
             throw ValidationException::withMessages([
@@ -45,10 +43,8 @@ class TwoFactorChallengeController extends AuthController
         }
 
         // 4. Refuse a challenge the account has outlived, such as one issued before
-        //    its mailbox owner claimed it; one minted before the stamp existed passes.
-        $stamp = $payload['stamp'] ?? null;
-
-        if ($stamp !== null && ! SignInStamp::matches($user, $stamp)) {
+        //    its mailbox owner claimed it.
+        if (! SignInStamp::matches($user, $payload['stamp'])) {
             $this->refuseExpired();
         }
 
@@ -59,13 +55,14 @@ class TwoFactorChallengeController extends AuthController
             $this->verifyTotpCode($request, $user);
         }
 
-        // 6. Issue the token with the lifetime the password sign-in asked for;
-        //    a challenge minted before `remember` existed reads as not remembered.
+        // 6. Issue the token with the lifetime the first step asked for, marked
+        //    when that step was a handoff.
         try {
             $token = SignInStamp::guard($user, fn (): string => $this->createAuthToken(
                 $user,
                 $request,
                 remember: (bool) ($payload['remember'] ?? false),
+                abilities: $this->signInAbilities((bool) ($payload['handoff'] ?? false)),
             ));
         } catch (AuthenticationException) {
             $this->refuseExpired();

@@ -5,6 +5,8 @@ namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use AnilcanCakir\MagicStarter\Support\TwoFactorChallengeToken;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\TwoFactorAuthenticatable;
 use Illuminate\Cache\ArrayStore;
@@ -420,9 +422,47 @@ class SignInHandoffTest extends TestCase
             ->assertJsonPath('data.next', '/connect')
             ->assertJsonMissingPath('data.token')
             ->assertJsonMissingPath('data.user');
-        $payload = json_decode(decrypt($response->json('two_factor_token')), true);
+        $payload = json_decode(decrypt($response->json('two_factor_token'), false), true);
         $this->assertSame((string) $user->getKey(), (string) $payload['user_id']);
         $this->assertSame(0, $user->tokens()->count());
+    }
+
+    /**
+     * A handoff needs a session and no password, so its guesses must not use up the owner's.
+     */
+    public function test_the_challenge_of_a_handoff_leaves_the_guesses_of_a_login_alone(): void
+    {
+        $user = $this->makeUser([
+            'two_factor_secret' => encrypt('ORUGS4ZANFZSAYJA'),
+            'two_factor_confirmed_at' => now(),
+        ]);
+        $guess = fn (string $token): TestResponse => $this->postJson('/auth/two-factor-challenge', [
+            'two_factor_token' => $token,
+            'code' => '000000',
+        ]);
+        $handedOff = $this->exchange($this->mint($user, '/connect'))->json('two_factor_token');
+
+        foreach (range(1, 5) as $ignored) {
+            $guess($handedOff)->assertUnprocessable();
+        }
+
+        $guess($handedOff)->assertTooManyRequests();
+        $guess(TwoFactorChallengeToken::issue([
+            'user_id' => $user->getKey(),
+            'expires_at' => now()->addMinutes(5)->timestamp,
+            'stamp' => SignInStamp::of($user),
+        ]))->assertUnprocessable();
+    }
+
+    public function test_a_token_from_a_handoff_says_so_and_can_still_do_everything(): void
+    {
+        $user = $this->makeUser();
+
+        $this->exchange($this->mint($user, '/connect'))->assertOk();
+
+        $token = $user->tokens()->sole();
+        $this->assertSame(['*', MagicStarter::OPENED_SESSION_ABILITY], $token->abilities);
+        $this->assertTrue($token->can('anything'));
     }
 
     public function test_an_exchange_cancels_a_scheduled_deletion_as_a_login_does(): void

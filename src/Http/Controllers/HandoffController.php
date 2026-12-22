@@ -66,7 +66,10 @@ class HandoffController
         }
 
         try {
-            return $this->withNext($this->signInResponse($handoff['user'], $request), $handoff['next']);
+            return $this->withNext(
+                $this->signInResponse($handoff['user'], $request, handoff: true),
+                $handoff['next'],
+            );
         } catch (AuthenticationException) {
             return $this->expired();
         }

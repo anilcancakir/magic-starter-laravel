@@ -10,6 +10,7 @@ use AnilcanCakir\MagicStarter\Social\StepUpConfirmations;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
 use AnilcanCakir\MagicStarter\Support\ConfiguredMinutes;
 use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use AnilcanCakir\MagicStarter\Support\TwoFactorChallengeToken;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
@@ -106,6 +107,7 @@ trait AuthenticatesUsers
      * @param  Model  $user  The user who proved the first factor.
      * @param  string|null  $message  Response message, or null for the sign-in default.
      * @param  bool  $remember  Whether the sign-in asked for the `remember_me` lifetime.
+     * @param  bool  $handoff  Whether a signed-in session vouches for the person, and no first factor.
      *
      * @throws AuthenticationException When the account was claimed or reset since the user was loaded; a caller
      *                                 answers it as it answers a wrong or expired credential.
@@ -115,20 +117,22 @@ trait AuthenticatesUsers
         Request $request,
         ?string $message = null,
         bool $remember = false,
+        bool $handoff = false,
     ): JsonResponse {
         if (
             Features::hasTwoFactorAuthenticationFeatures() &&
             method_exists($user, 'hasEnabledTwoFactorAuthentication') &&
             $user->hasEnabledTwoFactorAuthentication()
         ) {
-            $challengeToken = encrypt(json_encode([
+            $challengeToken = TwoFactorChallengeToken::issue([
                 'user_id' => $user->getKey(),
                 'expires_at' => now()->addMinutes(
                     (int) config('magic-starter.two_factor.challenge_token_ttl', 5),
                 )->timestamp,
                 'remember' => $remember,
+                'handoff' => $handoff,
                 'stamp' => SignInStamp::of($user),
-            ]));
+            ]);
 
             return response()->json([
                 'two_factor' => true,
@@ -140,7 +144,12 @@ trait AuthenticatesUsers
         // through that one while it holds the code's row, and takes the user's first itself.
         $token = SignInStamp::guard(
             $user,
-            fn (): string => $this->createAuthToken($user, $request, true, $remember),
+            fn (): string => $this->createAuthToken(
+                $user,
+                $request,
+                remember: $remember,
+                abilities: $this->signInAbilities($handoff),
+            ),
         );
 
         return $this->authenticatedResponse($user, $request, $token, $message);
@@ -254,6 +263,16 @@ trait AuthenticatesUsers
         }
 
         return (string) $plainTextToken;
+    }
+
+    /**
+     * The abilities of a sign-in's token: all of them, and for a handoff the mark that another session opened it.
+     *
+     * @return list<string>
+     */
+    protected function signInAbilities(bool $handoff): array
+    {
+        return $handoff ? ['*', MagicStarter::OPENED_SESSION_ABILITY] : ['*'];
     }
 
     /**

@@ -115,6 +115,8 @@ A validation refusal is JSON whatever the request's `Accept` header says.
 
 **Middleware:** `throttle:magic-starter-auth-handoff-exchange` (10 a minute per address, an IPv6 address collapsed to its /64). No bearer.
 
+The token carries `*` and the ability `magic-starter:opened-session`, which grants nothing: it tells the [`magic-starter-identity-check`](../architecture/service-provider.md) limiter that the sessions of an account that a handoff or a device code opened share one budget. When it is used up, a person whose session came from a handoff waits, or signs in directly for a budget of its own.
+
 **Request:**
 
 ```json

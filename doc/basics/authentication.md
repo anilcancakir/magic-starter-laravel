@@ -29,18 +29,18 @@ Every path sits under `{prefix}`, the `route_prefix` config value (`api/v1` by d
 
 | Endpoint | Auth | Needs | Rate limit |
 |:---------|:-----|:------|:-----------|
-| `POST {prefix}/auth/login` | none | | 5 a minute per IP and email |
+| `POST {prefix}/auth/login` | none | | 5 a minute per IP and email, 60 a minute per IP |
 | `POST {prefix}/auth/register` | none | | 3 a minute per IP |
 | `POST {prefix}/auth/logout` | `auth:sanctum` | | none |
 | `GET {prefix}/auth/user` | `auth:sanctum` | | none |
-| `POST {prefix}/auth/forgot-password` | none | | 3 a minute per IP and email |
-| `POST {prefix}/auth/reset-password` | none | | 3 a minute per IP and email |
-| `POST {prefix}/auth/reset-password/check` | none | | 3 a minute per IP and email |
-| `POST {prefix}/auth/guest` | none | `guest-auth` | 10 a minute per IP and device ID |
-| `POST {prefix}/auth/guest/claim` | `auth:sanctum` | `guest-auth` | 10 a minute per IP |
+| `POST {prefix}/auth/forgot-password` | none | | 3 a minute per IP and email, 30 a minute per IP |
+| `POST {prefix}/auth/reset-password` | none | | 3 a minute per IP and email, 30 a minute per IP |
+| `POST {prefix}/auth/reset-password/check` | none | | 3 a minute per IP and email, 30 a minute per IP |
+| `POST {prefix}/auth/guest` | none | `guest-auth` | 10 a minute per IP and device ID, 60 a minute per IP |
+| `POST {prefix}/auth/guest/claim` | `auth:sanctum` | `guest-auth` | 10 a minute per IP and device ID, 60 a minute per IP |
 | `POST {prefix}/auth/otp/send` | none | `phone-otp` or `email-otp` | 30 per 15 minutes per IP, 3 of them to one recipient; one per 30 seconds and 5 per 15 minutes per recipient |
 | `POST {prefix}/auth/otp/verify` | none | `phone-otp` or `email-otp` | 30 a minute per IP; 5 guesses per IP for each code sent; 10 wrong guesses per code |
-| `POST {prefix}/auth/two-factor-challenge` | none | `two-factor-authentication` | 5 a minute per IP and challenge token |
+| `POST {prefix}/auth/two-factor-challenge` | none | `two-factor-authentication` | 5 a minute and 20 an hour per account, 30 a minute per IP |
 | `PUT {prefix}/user/current-team` | `auth:sanctum` | `teams` | none |
 
 A successful sign-in answers `{"data": {"user": {...}, "token": "1|abc..."}}`. Send the token on every later request as `Authorization: Bearer {token}`.
@@ -71,7 +71,7 @@ Authenticates a user by email or phone and password. When two-factor authenticat
 
 **Middleware:** `throttle:magic-starter-auth-login`
 
-**Rate Limit:** 5 requests per minute, keyed by IP + email.
+**Rate Limit:** 5 requests per minute, keyed by IP + email, and 60 per minute per IP.
 
 ### Request Body
 
@@ -387,7 +387,7 @@ Tells whether the token from the email is still good, so the client can say that
 
 **Middleware:** `throttle:magic-starter-auth-password-reset`
 
-**Rate Limit:** 3 requests per minute, keyed by IP + email. The request for a link, the check and the reset share these three.
+**Rate Limit:** 3 requests per minute, keyed by IP + email, and 30 per minute per IP. The request for a link, the check and the reset share both.
 
 #### Request Body
 
@@ -482,7 +482,7 @@ Creates or retrieves a guest user identified by a device ID, and issues a Sanctu
 
 **Middleware:** `throttle:magic-starter-guest-auth`
 
-**Rate Limit:** 10 requests per minute, keyed by IP + device ID.
+**Rate Limit:** 10 requests per minute, keyed by IP + device ID, and 60 per minute per IP.
 
 > [!NOTE]
 > This endpoint is only available when the `guest-auth` feature is enabled in `config('magic-starter.features')`.
@@ -534,7 +534,7 @@ The caller authenticates as the TARGET account and presents the guest session's 
 
 **Middleware:** `auth:sanctum`, `throttle:magic-starter-guest-auth`
 
-**Rate Limit:** 10 requests per minute, keyed by IP (this payload carries no device ID).
+**Rate Limit:** 10 requests per minute, keyed by IP + device ID (this payload carries none), and 60 per minute per IP.
 
 > [!NOTE]
 > This endpoint is only available when the `guest-auth` feature is enabled in `config('magic-starter.features')`.
@@ -773,7 +773,7 @@ Completes a two-factor authentication challenge after a successful login that re
 
 **Middleware:** `throttle:magic-starter-2fa-challenge`
 
-**Rate Limit:** 5 requests per minute, keyed by IP + two-factor token.
+**Rate Limit:** 5 requests per minute and 20 per hour for one account, whatever the IP, and 30 per minute per IP. A refusal is a `429` with `Retry-After` in seconds.
 
 > [!NOTE]
 > This endpoint is only available when the `two-factor-authentication` feature is enabled in `config('magic-starter.features')`.

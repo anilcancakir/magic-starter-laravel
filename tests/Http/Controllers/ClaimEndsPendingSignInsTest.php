@@ -29,6 +29,7 @@ use AnilcanCakir\MagicStarter\Social\IdTokenVerifier;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
 use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use AnilcanCakir\MagicStarter\Support\TwoFactorAuthenticationProvider;
+use AnilcanCakir\MagicStarter\Support\TwoFactorChallengeToken;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasNotifications;
 use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
@@ -49,6 +50,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
@@ -376,14 +378,14 @@ final class ClaimEndsPendingSignInsTest extends TestCase
         app(SchedulesUserDeletion::class)->schedule($loaded);
     }
 
-    public function test_a_challenge_from_before_the_upgrade_passes_until_it_expires(): void
+    public function test_a_challenge_without_a_stamp_is_refused(): void
     {
         $user = $this->makeUser([
             'two_factor_secret' => encrypt('ORUGS4ZANFZSAYJA'),
             'two_factor_recovery_codes' => encrypt(json_encode(['first-code', 'second-code'])),
             'two_factor_confirmed_at' => now(),
         ]);
-        $challenge = encrypt(json_encode([
+        $challenge = Crypt::encryptString((string) json_encode([
             'user_id' => $user->getKey(),
             'expires_at' => now()->addMinutes(5)->timestamp,
         ]));
@@ -391,12 +393,6 @@ final class ClaimEndsPendingSignInsTest extends TestCase
         $this->postJson('/auth/two-factor-challenge', [
             'two_factor_token' => $challenge,
             'recovery_code' => 'first-code',
-        ])->assertOk();
-
-        $this->travel(6)->minutes();
-        $this->postJson('/auth/two-factor-challenge', [
-            'two_factor_token' => $challenge,
-            'recovery_code' => 'second-code',
         ])->assertUnprocessable()->assertJsonValidationErrors(['two_factor_token']);
     }
 
@@ -595,11 +591,13 @@ final class ClaimEndsPendingSignInsTest extends TestCase
     {
         $secret = 'ORUGS4ZANFZSAYJA';
         $user = $this->makeUser(['two_factor_secret' => encrypt($secret)]);
-        $challenge = encrypt(json_encode([
+        $challenge = TwoFactorChallengeToken::issue([
             'user_id' => $user->getKey(),
             'expires_at' => now()->addMinutes(5)->timestamp,
-        ]));
-        $this->claimOnceLoaded(ClaimEndsPendingSignInsUser::class);
+            'stamp' => SignInStamp::of($user),
+        ]);
+        // The limiter loads the account first; the claim lands once the controller has.
+        $this->claimOnceLoaded(ClaimEndsPendingSignInsUser::class, loads: 2);
 
         $this->postJson('/auth/two-factor-challenge', [
             'two_factor_token' => $challenge,
@@ -734,13 +732,10 @@ final class ClaimEndsPendingSignInsTest extends TestCase
      *
      * @param  class-string<Model>  $model
      */
-    private function claimOnceLoaded(string $model): void
+    private function claimOnceLoaded(string $model, int $loads = 1): void
     {
-        $claimed = false;
-
-        $model::retrieved(function () use (&$claimed): void {
-            if (! $claimed) {
-                $claimed = true;
+        $model::retrieved(function () use (&$loads): void {
+            if (--$loads === 0) {
                 $this->claimNow();
             }
         });

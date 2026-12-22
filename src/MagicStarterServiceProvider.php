@@ -35,9 +35,12 @@ use Illuminate\Cache\RateLimiting\Limit;
 // other is a single entry on the schedule.
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Notifications\Events\NotificationSending;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
@@ -1232,10 +1235,64 @@ class MagicStarterServiceProvider extends ServiceProvider
     /**
      * The `email` field as part of a limiter key, folded the way the endpoints
      * fold it, so each spelling of one address does not get attempts of its own.
+     *
+     * Accents, marks and characters that are not drawn go too, because a database
+     * that compares by letters finds one account with and without them. The value
+     * is not validated yet, so it is cut to a column's length before that work.
      */
     private function emailKey(Request $request): string
     {
-        return mb_strtolower(trim($this->inputKey($request, 'email')));
+        $email = mb_strtolower(mb_substr(trim($this->inputKey($request, 'email')), 0, 255));
+
+        return Str::transliterate((string) preg_replace('/[\p{M}\p{C}]/u', '', $email));
+    }
+
+    /**
+     * The account a live two-factor challenge names, as a limiter key.
+     *
+     * Null for any other token, one that expired or that a reset or a claim
+     * ended included: the endpoint refuses those before it checks a code, so
+     * they are no guess, and counting them would let the holder of an old
+     * challenge lock the account out.
+     */
+    private function challengedAccount(Request $request): ?string
+    {
+        $challenge = Support\TwoFactorChallengeToken::read($this->inputKey($request, 'two_factor_token'));
+
+        if ($challenge === null || $challenge['user_id'] === null || Support\TwoFactorChallengeToken::hasExpired($challenge)) {
+            return null;
+        }
+
+        $user = MagicStarter::userModel()::query()->find($challenge['user_id']);
+
+        if ($user === null || ! Support\SignInStamp::matches($user, $challenge['stamp'])) {
+            return null;
+        }
+
+        return (($challenge['handoff'] ?? false) === true ? 'handoff|' : '') . $challenge['user_id'];
+    }
+
+    private function isSocialTokenRoute(Request $request): bool
+    {
+        return is_a((string) $request->route()?->getControllerClass(), Http\Controllers\SocialTokenController::class, true);
+    }
+
+    /**
+     * The session the caller is on, among those of its account.
+     *
+     * A session can open any number of others through a handoff or a device code, so all of those count as one.
+     */
+    private function sessionKey(Request $request, Authenticatable $caller): string
+    {
+        $token = method_exists($caller, 'currentAccessToken') ? $caller->currentAccessToken() : null;
+
+        if ($token instanceof Model) {
+            return in_array(MagicStarter::OPENED_SESSION_ABILITY, (array) $token->getAttribute('abilities'), true)
+                ? 'opened'
+                : 'token|' . $token->getKey();
+        }
+
+        return $request->hasSession() ? 'cookie|' . $request->session()->getId() : '';
     }
 
     /**
@@ -1292,8 +1349,15 @@ class MagicStarterServiceProvider extends ServiceProvider
     private function configureRateLimiting(): void
     {
         // Authentication endpoints
+        // The address has a wide limit of its own beside the one per email, here
+        // and on the reset, since the email is whatever the client sends.
         RateLimiter::for('magic-starter-auth-login', function ($request) {
-            return Limit::perMinute(5)->by($this->addressKey($request) . '|' . $this->emailKey($request));
+            $address = $this->addressKey($request);
+
+            return [
+                Limit::perMinute(60)->by('ip|' . $address),
+                Limit::perMinute(5)->by($address . '|' . $this->emailKey($request)),
+            ];
         });
 
         RateLimiter::for('magic-starter-auth-register', function ($request) {
@@ -1358,17 +1422,39 @@ class MagicStarterServiceProvider extends ServiceProvider
         });
 
         RateLimiter::for('magic-starter-auth-password-reset', function ($request) {
-            return Limit::perMinute(3)->by($this->addressKey($request) . '|' . $this->emailKey($request));
+            $address = $this->addressKey($request);
+
+            return [
+                Limit::perMinute(30)->by('ip|' . $address),
+                Limit::perMinute(3)->by($address . '|' . $this->emailKey($request)),
+            ];
         });
 
         // 2FA challenge
+        // The guesses are counted per account, whatever address or challenge they
+        // come with, and the hour slows a patient search of the six digits. A
+        // challenge from a handoff counts apart: it takes a session and no first
+        // factor, so whoever holds one must not use up the owner's guesses.
         RateLimiter::for('magic-starter-2fa-challenge', function ($request) {
-            return Limit::perMinute(5)->by($this->addressKey($request) . '|' . $this->inputKey($request, 'two_factor_token'));
+            $perAddress = Limit::perMinute(30)->by('2fa-ip|' . $this->addressKey($request));
+            $account = $this->challengedAccount($request);
+
+            return $account === null ? [$perAddress] : [
+                $perAddress,
+                Limit::perMinute(5)->by('2fa-account|' . $account),
+                Limit::perHour(20)->by('2fa-account-hour|' . $account),
+            ];
         });
 
-        // Guest auth
+        // Guest auth. The device id is whatever the client sends, so the address
+        // has a limit of its own, wide enough for many people behind one.
         RateLimiter::for('magic-starter-guest-auth', function ($request) {
-            return Limit::perMinute(10)->by($this->addressKey($request) . '|' . $this->inputKey($request, 'device_id'));
+            $address = $this->addressKey($request);
+
+            return [
+                Limit::perMinute(60)->by('guest-ip|' . $address),
+                Limit::perMinute(10)->by($address . '|' . $this->inputKey($request, 'device_id')),
+            ];
         });
 
         // OTP endpoints - combined limiter for both send and verify. The limits
@@ -1418,6 +1504,45 @@ class MagicStarterServiceProvider extends ServiceProvider
                 (int) config('magic-starter.otp.max_guesses', 5),
                 Actions\CacheOtpVerifier::TTL_SECONDS,
             )->by((string) $request->user()?->getAuthIdentifier());
+        });
+
+        // A signed-in request that proves who is asking, by a password or a code.
+        // Every such route shares the budgets. The one of the session comes first
+        // and is the smaller, and the sessions another session opened share one, so
+        // whoever holds a session cannot use up what the owner needs to end it.
+        RateLimiter::for('magic-starter-identity-check', function ($request) {
+            $social = $this->isSocialTokenRoute($request);
+
+            // The caller the route let in is the one whose proof is checked. The
+            // social token route has no guard of its own and reads the bearer.
+            $caller = $social
+                ? Auth::guard('sanctum')->user()
+                : $request->user() ?? Auth::guard('sanctum')->user();
+
+            // On that route only a connect proves a bearer.
+            if ($caller === null || ($social && $request->input('intent') !== Social\SocialFlowStore::INTENT_CONNECT)) {
+                return Limit::none();
+            }
+
+            $account = (string) $caller->getAuthIdentifier();
+            $session = $account . '|' . $this->sessionKey($request, $caller);
+            $limits = [
+                Limit::perMinute(10)->by('session-minute|' . $session),
+                Limit::perHour(30)->by('session-hour|' . $session),
+            ];
+
+            // A token without the required ability is refused before a proof is
+            // checked, where the route asks for the ability, so there it must not
+            // spend what the account has.
+            $asksForAbility = $social || in_array(
+                Http\Middleware\RequireTokenAbility::class,
+                $request->route()?->gatherMiddleware() ?? [],
+                true,
+            );
+
+            return $asksForAbility && ! Http\Middleware\RequireTokenAbility::allows($caller)
+                ? $limits
+                : [...$limits, Limit::perHour(100)->by('account-hour|' . $account)];
         });
 
         // Public settings
@@ -1479,7 +1604,9 @@ class MagicStarterServiceProvider extends ServiceProvider
 
         // Support desk, public. A submission is bounded per IP and per address,
         // so neither a single sender nor a botnet aimed at one inbox floods the
-        // desk. A reply is bounded per thread; the token is hashed before it
+        // desk. That address is not folded like a sign-in's: two people whose
+        // addresses differ by an accent do not share three messages a day. A
+        // reply is bounded per thread; the token is hashed before it
         // becomes a cache key. Reading a thread is bounded per IP and loosely,
         // so a visitor who keeps the page open is not locked out of it.
         RateLimiter::for('magic-starter-support-public', function ($request) {
@@ -1488,7 +1615,7 @@ class MagicStarterServiceProvider extends ServiceProvider
             if (! is_string($token)) {
                 return [
                     Limit::perHour(3)->by('ip|' . $this->addressKey($request)),
-                    Limit::perDay(3)->by('email|' . $this->emailKey($request)),
+                    Limit::perDay(3)->by('email|' . mb_strtolower(trim($this->inputKey($request, 'email')))),
                 ];
             }
 
