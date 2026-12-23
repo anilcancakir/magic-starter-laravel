@@ -64,6 +64,8 @@ return [
 
     'refusals' => [
         'unknown_key' => '[:key] adıyla kayıtlı bir anahtar yok, bu yüzden değiştirmenin bir etkisi olmaz.',
+        'changed_since_loaded' => 'Siz bu sayfayı açtıktan sonra biri bu özelliği değiştirdi. '
+            . 'Sayfayı yenileyin ve kaydetmeden önce onun değişikliğine bakın.',
     ],
 
 ];

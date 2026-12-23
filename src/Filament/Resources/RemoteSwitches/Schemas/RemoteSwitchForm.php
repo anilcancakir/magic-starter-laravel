@@ -10,8 +10,10 @@ use AnilcanCakir\MagicStarter\Models\RemoteSwitch;
 use AnilcanCakir\MagicStarter\Support\RemoteSwitches\ClientContext;
 use AnilcanCakir\MagicStarter\Support\RemoteSwitches\RemoteSwitchDefinition;
 use AnilcanCakir\MagicStarter\Support\RemoteSwitches\RemoteSwitchRegistry;
+use AnilcanCakir\MagicStarter\Support\RemoteSwitches\RemoteSwitchRule;
 use Closure;
 use Filament\Forms\Components\CheckboxList;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -24,6 +26,8 @@ use Illuminate\Database\Eloquent\Model;
  *
  * A hidden field is not dehydrated, so moving a platform rule to every client sends no platforms
  * and no builds, which the contract would refuse. The form of an orphaned row is disabled.
+ * `loaded_rule_hash` tells the contract which rule the editor opened on; a new form opens on the
+ * rule of a switch that is on.
  */
 class RemoteSwitchForm
 {
@@ -60,6 +64,10 @@ class RemoteSwitchForm
                 static::buildInput('max_build')
                     ->gte(static fn (Get $get): ?string => filled($get('min_build')) ? 'min_build' : null),
                 ...static::reasonInputs(),
+                Hidden::make('loaded_rule_hash')
+                    ->default(static fn (): string => RemoteSwitchRule::fromArray([
+                        'state' => RemoteSwitchState::ON->value,
+                    ])->hash()),
             ]);
     }
 

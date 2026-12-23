@@ -11,6 +11,7 @@ use AnilcanCakir\MagicStarter\Models\RemoteSwitchChange;
 use AnilcanCakir\MagicStarter\Support\RemoteSwitches\RemoteSwitchRegistry;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -117,6 +118,64 @@ class UpdateRemoteSwitchTest extends TestCase
         $this->update($input);
 
         $this->assertSame(1, RemoteSwitchChange::query()->count());
+    }
+
+    public function test_turning_on_an_untouched_switch_writes_nothing(): void
+    {
+        $switch = $this->update(['state' => 'on']);
+
+        $this->assertSame('photo_upload', $switch->key);
+        $this->assertSame(RemoteSwitchState::ON, $switch->state);
+        $this->assertSame(0, RemoteSwitch::query()->count());
+        $this->assertSame(0, RemoteSwitchChange::query()->count());
+    }
+
+    public function test_the_first_save_of_a_key_never_fails_on_a_row_written_meanwhile(): void
+    {
+        DB::enableQueryLog();
+        $switch = $this->update(['state' => 'off']);
+
+        $insert = collect(DB::getQueryLog())->pluck('query')->first(
+            static fn (string $sql): bool => str_contains($sql, 'insert') && str_contains($sql, 'remote_switches'),
+        );
+        $this->assertMatchesRegularExpression('/insert or ignore|on conflict do nothing|insert ignore/', $insert);
+        $this->assertTrue(Str::isUuid((string) $switch->getKey()));
+        $this->assertNotNull($switch->created_at);
+    }
+
+    public function test_a_change_made_since_the_rule_was_loaded_is_not_overwritten(): void
+    {
+        $loaded = $this->update(['state' => 'off_for_platforms', 'platforms' => ['ios']])->rule()->hash();
+        $this->update(['state' => 'off']);
+
+        try {
+            $this->update([
+                'state' => 'off_for_platforms',
+                'platforms' => ['ios'],
+                'reason' => ['en' => 'Back soon.'],
+                'loaded_rule_hash' => $loaded,
+            ]);
+            $this->fail('The stale save was not refused.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(
+                __('magic-starter::admin_switches.refusals.changed_since_loaded'),
+                $exception->errors()['state'][0],
+            );
+        }
+
+        $switch = RemoteSwitch::query()->sole();
+        $this->assertSame(RemoteSwitchState::OFF, $switch->state);
+        $this->assertSame(2, RemoteSwitchChange::query()->count());
+
+        $this->update(['state' => 'on', 'loaded_rule_hash' => $switch->rule()->hash()]);
+        $this->assertSame(RemoteSwitchState::ON, $switch->refresh()->state);
+    }
+
+    public function test_a_loaded_hash_that_is_sent_empty_is_refused(): void
+    {
+        $this->expectException(ValidationException::class);
+
+        $this->update(['state' => 'off', 'loaded_rule_hash' => null]);
     }
 
     public function test_a_failed_history_write_rolls_the_change_back(): void

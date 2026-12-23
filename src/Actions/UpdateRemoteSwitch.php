@@ -7,6 +7,7 @@ use AnilcanCakir\MagicStarter\Enums\ClientPlatform;
 use AnilcanCakir\MagicStarter\Enums\RemoteSwitchState;
 use AnilcanCakir\MagicStarter\Models\RemoteSwitch;
 use AnilcanCakir\MagicStarter\Models\RemoteSwitchChange;
+use AnilcanCakir\MagicStarter\Support\MigrationHelper;
 use AnilcanCakir\MagicStarter\Support\RemoteSwitches\ClientContext;
 use AnilcanCakir\MagicStarter\Support\RemoteSwitches\RemoteSwitchRegistry;
 use AnilcanCakir\MagicStarter\Support\RemoteSwitches\RemoteSwitchRule;
@@ -14,6 +15,7 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -23,7 +25,11 @@ use Illuminate\Validation\ValidationException;
  * Platforms and builds are refused on any state but `off_for_platforms` instead of being
  * dropped: a caller that sent them with `off` meant a narrower rule than the one it would get.
  * Turning a switch on clears its rule and its reason. Saving the state a switch already has
- * writes nothing.
+ * writes nothing, and a switch nobody touched already has `on`.
+ *
+ * With a `loaded_rule_hash` the save is refused when the stored rule is no longer the one the
+ * editor opened, so a stale form never undoes another person's change. A caller that did not show
+ * the rule first leaves the key out.
  */
 class UpdateRemoteSwitch implements UpdatesRemoteSwitches
 {
@@ -40,8 +46,9 @@ class UpdateRemoteSwitch implements UpdatesRemoteSwitches
      * Validate and store the whole state of one switch, replacing the previous one.
      *
      * @param  Authenticatable  $actor  The staff user making the change.
-     * @param  array<string, mixed>  $input  The switch `key`, its `state`, and the rule and `reason` that go with it.
-     * @return RemoteSwitch The stored switch.
+     * @param  array<string, mixed>  $input  The switch `key`, its `state`, the rule and `reason` that go with it,
+     *                                       and optionally the `loaded_rule_hash`.
+     * @return RemoteSwitch The switch, which has no row when it was untouched and saved as `on`.
      *
      * @throws ValidationException
      */
@@ -58,12 +65,24 @@ class UpdateRemoteSwitch implements UpdatesRemoteSwitches
 
         $rule = $this->rule($input);
 
-        return DB::transaction(static function () use ($actor, $key, $rule): RemoteSwitch {
+        return DB::transaction(function () use ($actor, $input, $key, $rule): RemoteSwitch {
             // 2. Lock the row, created as `on` for a switch nobody touched, so two staff changing the
             //    same switch are applied, and recorded, one after the other.
-            RemoteSwitch::query()->firstOrCreate(['key' => $key], ['state' => RemoteSwitchState::ON]);
+            if ($rule->state !== RemoteSwitchState::ON) {
+                $this->insertUntouched($key);
+            }
 
-            $switch = RemoteSwitch::query()->where('key', $key)->lockForUpdate()->firstOrFail();
+            $switch = RemoteSwitch::query()->where('key', $key)->lockForUpdate()->first()
+                ?? $this->untouched($key);
+
+            // 3. The editor opened on a rule that has since changed.
+            if (array_key_exists('loaded_rule_hash', $input)
+                && $input['loaded_rule_hash'] !== $switch->rule()->hash()) {
+                throw ValidationException::withMessages([
+                    'state' => Lang::get('magic-starter::admin_switches.refusals.changed_since_loaded'),
+                ]);
+            }
+
             $old = $switch->rule()->toArray();
             $new = $rule->toArray();
 
@@ -71,8 +90,8 @@ class UpdateRemoteSwitch implements UpdatesRemoteSwitches
                 return $switch;
             }
 
-            // 3. The change and its history land together.
-            $switch->update($new);
+            // 4. The change and its history land together.
+            $switch->fill($new)->save();
 
             RemoteSwitchChange::query()->create([
                 'key' => $key,
@@ -83,6 +102,28 @@ class UpdateRemoteSwitch implements UpdatesRemoteSwitches
 
             return $switch;
         });
+    }
+
+    private function untouched(string $key): RemoteSwitch
+    {
+        return new RemoteSwitch(['key' => $key, 'state' => RemoteSwitchState::ON]);
+    }
+
+    /**
+     * Two first saves of one key both insert, and the second waits for the first and is ignored
+     * instead of failing on the unique key. This bypasses the model's events, so what they would
+     * fill is filled here.
+     */
+    private function insertUntouched(string $key): void
+    {
+        $switch = $this->untouched($key);
+        $switch->updateTimestamps();
+
+        if (MigrationHelper::usesUuids()) {
+            $switch->setAttribute($switch->getKeyName(), (string) Str::orderedUuid());
+        }
+
+        RemoteSwitch::query()->insertOrIgnore($switch->getAttributes());
     }
 
     /**

@@ -64,6 +64,8 @@ return [
 
     'refusals' => [
         'unknown_key' => 'No switch is registered as [:key], so changing it would have no effect.',
+        'changed_since_loaded' => 'Someone changed this switch after you opened it. '
+            . 'Reload the page and check their change before you save yours.',
     ],
 
 ];

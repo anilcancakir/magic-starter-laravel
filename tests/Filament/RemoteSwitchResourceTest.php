@@ -164,6 +164,37 @@ class RemoteSwitchResourceTest extends FilamentTestCase
         $this->assertSame('off', RemoteSwitchChange::query()->sole()->old_state['state']);
     }
 
+    public function test_a_stale_edit_form_does_not_undo_another_persons_change(): void
+    {
+        $switch = $this->store('photo_upload', RemoteSwitchState::OFF_FOR_PLATFORMS, ['platforms' => ['ios']]);
+        $stale = Livewire::actingAs($this->staff())->test(EditRemoteSwitch::class, ['record' => $switch->getKey()]);
+
+        RemoteSwitch::query()->sole()->update(['state' => RemoteSwitchState::OFF, 'platforms' => null]);
+
+        $stale->fillForm(['reason.en' => 'Back soon.'])->call('save');
+
+        FilamentNotification::assertNotified(
+            FilamentNotification::make()->danger()->title(
+                (string) __('magic-starter::admin_switches.refusals.changed_since_loaded'),
+            ),
+        );
+        $this->assertSame(RemoteSwitchState::OFF, $switch->refresh()->state);
+    }
+
+    public function test_a_stale_create_form_does_not_undo_another_persons_change(): void
+    {
+        $stale = Livewire::actingAs($this->staff())->test(CreateRemoteSwitch::class)
+            ->assertFormSet(['loaded_rule_hash' => (new RemoteSwitch(['state' => RemoteSwitchState::ON]))->rule()->hash()])
+            ->fillForm(['key' => 'photo_upload', 'state' => 'off_for_platforms'])
+            ->fillForm(['platforms' => ['ios']]);
+
+        $switch = $this->store('photo_upload', RemoteSwitchState::OFF);
+
+        $stale->call('create')->assertHasFormErrors(['key']);
+
+        $this->assertSame(RemoteSwitchState::OFF, $switch->refresh()->state);
+    }
+
     public function test_moving_from_platforms_to_all_clients_drops_the_range(): void
     {
         $switch = $this->store('photo_upload', RemoteSwitchState::OFF_FOR_PLATFORMS, [

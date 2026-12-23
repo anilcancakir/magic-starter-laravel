@@ -22,9 +22,12 @@ interface UpdatesRemoteSwitches
      * @param  array<string, mixed>  $input  The switch `key` and `state` (`on`, `off`, `off_for_platforms`);
      *                                       for a platform rule its `platforms` and the optional, inclusive
      *                                       `min_build` and `max_build`; and the optional `reason` by locale.
-     * @return RemoteSwitch The stored switch.
+     *                                       An editor also sends `loaded_rule_hash`, the
+     *                                       `RemoteSwitchRule::hash()` of the rule it opened.
+     * @return RemoteSwitch The switch, which has no row when it was untouched and saved as `on`.
      *
-     * @throws ValidationException On an unregistered key or a rule that is not well formed.
+     * @throws ValidationException On an unregistered key, a rule that is not well formed, or a
+     *                             `loaded_rule_hash` that is not the stored rule's.
      */
     public function update(Authenticatable $actor, array $input): RemoteSwitch;
 }
