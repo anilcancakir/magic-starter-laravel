@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\AiPromptOverrideResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiRuns\AiRunResource;
+use AnilcanCakir\MagicStarter\Filament\Resources\Announcements\AnnouncementResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\AppReleases\AppReleaseResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\Audits\AuditResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\BillingEvents\BillingEventResource;
@@ -24,9 +25,10 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionMethod;
 
 /**
- * A record id in a panel url that is not a uuid answers 404 on a uuid-keyed resource instead of
- * reaching the database: PostgreSQL refuses to compare a uuid column with text (SQLSTATE 22P02)
- * and the panel answered 500. SQLite just misses, so the proof here is that no query runs.
+ * A record id in a panel url that the key column cannot hold (no uuid, or no integer in an integer
+ * key setup) answers 404 instead of reaching the database: PostgreSQL refuses to compare the column
+ * with such a text (SQLSTATE 22P02) and the panel answered 500. SQLite just misses, so the proof
+ * here is that no query runs.
  */
 class RecordBindingTest extends FilamentTestCase
 {
@@ -37,6 +39,7 @@ class RecordBindingTest extends FilamentTestCase
         $app['config']->set('magic-starter.features', [
             Features::aiRuns(),
             Features::aiPrompts(),
+            Features::announcements(),
         ]);
     }
 
@@ -54,6 +57,7 @@ class RecordBindingTest extends FilamentTestCase
             'support conversations' => [SupportConversationResource::class],
             'support feedback' => [SupportFeedbackResource::class],
             'app releases' => [AppReleaseResource::class],
+            'announcements' => [AnnouncementResource::class],
         ];
     }
 
@@ -103,15 +107,43 @@ class RecordBindingTest extends FilamentTestCase
      * Judged without a lookup: the tables here were built with uuid keys, so a lookup of `42` would
      * fail on PostgreSQL for a reason that has nothing to do with the guard.
      */
-    public function test_an_integer_key_setup_is_not_guarded(): void
+    public function test_an_integer_key_setup_takes_an_integer_id(): void
     {
-        $judge = new ReflectionMethod(AiRunResource::class, 'cannotBeUuidKey');
+        $uuidJudge = new ReflectionMethod(AiRunResource::class, 'cannotBeUuidKey');
+        $integerJudge = new ReflectionMethod(AiRunResource::class, 'cannotBeIntegerKey');
 
-        $this->assertTrue($judge->invoke(null, '42'));
+        $this->assertTrue($uuidJudge->invoke(null, '42'));
 
         config()->set('magic-starter.use_uuids', false);
 
-        $this->assertFalse($judge->invoke(null, '42'));
+        $this->assertFalse($uuidJudge->invoke(null, '42'));
+        $this->assertFalse($integerJudge->invoke(null, '42'));
+        $this->assertFalse($integerJudge->invoke(null, 42));
+    }
+
+    /**
+     * PostgreSQL refuses text (22P02) and a number past bigint (22003) alike.
+     *
+     * @param  class-string<MagicStarterResource>  $resource
+     */
+    #[DataProvider('uuidResources')]
+    public function test_an_id_no_bigint_can_hold_binds_to_nothing_without_a_query(string $resource): void
+    {
+        config()->set('magic-starter.use_uuids', false);
+        $queries = $this->recordQueries();
+
+        $this->assertNull($resource::resolveRecordRouteBinding('not-a-real-id'));
+        $this->assertNull($resource::resolveRecordRouteBinding('9223372036854775808'));
+        $this->assertSame([], $queries->all());
+    }
+
+    public function test_the_announcement_pages_answer_404_for_an_id_that_is_not_an_integer(): void
+    {
+        config()->set('magic-starter.use_uuids', false);
+        $this->actingAs($this->staff());
+
+        $this->get(AnnouncementResource::getUrl('view', ['record' => 'not-a-real-id']))->assertNotFound();
+        $this->get(AnnouncementResource::getUrl('edit', ['record' => 'not-a-real-id']))->assertNotFound();
     }
 
     /**

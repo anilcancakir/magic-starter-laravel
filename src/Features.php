@@ -258,6 +258,14 @@ class Features
     }
 
     /**
+     * Enable announcements: time-boxed notices staff show the app's users per locale and audience.
+     */
+    public static function announcements(): string
+    {
+        return 'announcements';
+    }
+
+    /**
      * Determine whether the given feature is enabled.
      */
     public static function enabled(string $feature): bool
@@ -535,6 +543,14 @@ class Features
     public static function hasCampaignFeatures(): bool
     {
         return static::enabled(static::campaigns());
+    }
+
+    /**
+     * Determine whether the announcements feature is enabled.
+     */
+    public static function hasAnnouncementFeatures(): bool
+    {
+        return static::enabled(static::announcements());
     }
 
     /**

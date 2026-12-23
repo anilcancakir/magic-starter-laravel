@@ -137,6 +137,22 @@ class SettingsControllerTest extends TestCase
     }
 
     /**
+     * The announcements flag follows the feature, so a client knows whether to ask for notices.
+     */
+    public function test_settings_reflects_the_announcements_feature(): void
+    {
+        $this->getJson('/settings')->assertOk()->assertJsonPath('features.announcements', false);
+
+        config([
+            'magic-starter.features' => [
+                Features::announcements(),
+            ],
+        ]);
+
+        $this->getJson('/settings')->assertOk()->assertJsonPath('features.announcements', true);
+    }
+
+    /**
      * A client offers "continue with email" and a name field only when the server accepts them.
      */
     public function test_settings_reflects_the_email_code_and_its_registration(): void

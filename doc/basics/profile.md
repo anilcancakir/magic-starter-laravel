@@ -382,7 +382,8 @@ This endpoint intentionally does not require authentication. It only exposes all
         "profile_photos": true,
         "notifications": true,
         "timezones": true,
-        "releases": false
+        "releases": false,
+        "announcements": false
     },
     "auth": {
         "email": true,

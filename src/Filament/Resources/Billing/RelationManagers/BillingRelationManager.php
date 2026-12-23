@@ -11,6 +11,7 @@ use AnilcanCakir\MagicStarter\Filament\Support\BillingFormFields;
 use AnilcanCakir\MagicStarter\Filament\Support\ContractAction;
 use AnilcanCakir\MagicStarter\Models\BillingEvent;
 use AnilcanCakir\MagicStarter\Models\BillingGrant;
+use AnilcanCakir\MagicStarter\Support\BillingCatalogue;
 use AnilcanCakir\MagicStarter\Support\BillingLog;
 use AnilcanCakir\MagicStarter\Support\ReadsBillableAttributes;
 use AnilcanCakir\MagicStarter\Support\StoreRailConfiguration;
@@ -514,6 +515,7 @@ class BillingRelationManager extends RelationManager
                 TextEntry::make('summary_plan')
                     ->label(__("{$key}.plan"))
                     ->state(fn (): ?string => $this->stringAttribute($this->getOwnerRecord(), 'plan'))
+                    ->formatStateUsing(static fn (string $state): string => BillingCatalogue::tierName($state))
                     ->placeholder($none),
                 TextEntry::make('summary_status')
                     ->label(__("{$key}.status"))
@@ -534,6 +536,7 @@ class BillingRelationManager extends RelationManager
                 TextEntry::make('summary_grant')
                     ->label(__("{$key}.grant"))
                     ->state(fn (): ?string => $this->openGrant($this->getOwnerRecord())?->plan)
+                    ->formatStateUsing(static fn (string $state): string => BillingCatalogue::tierName($state))
                     ->placeholder($none),
                 TextEntry::make('summary_grant_expires')
                     ->label(__("{$key}.grant_expires"))

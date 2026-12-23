@@ -123,8 +123,8 @@ class MagicStarterPlugin implements Plugin
      *
      * A default key (`users`, `teams`, `subscriptions`, `billing_grants`, `billing_events`,
      * `webhook_deliveries`, `newsletter_subscribers`, `audits`, `support`, `support_articles`, `releases`,
-     * `campaigns`, `ai_runs`, `ai_prompts`, `remote_switches`) keeps its feature gate; any other key is
-     * registered unconditionally.
+     * `campaigns`, `announcements`, `ai_runs`, `ai_prompts`, `remote_switches`) keeps its feature gate; any
+     * other key is registered unconditionally.
      */
     public function resource(string $key, string $class): static
     {
@@ -541,6 +541,7 @@ class MagicStarterPlugin implements Plugin
                 . 'SupportArticleResource',
             'releases' => 'AnilcanCakir\\MagicStarter\\Filament\\Resources\\AppReleases\\AppReleaseResource',
             'campaigns' => 'AnilcanCakir\\MagicStarter\\Filament\\Resources\\Campaigns\\CampaignResource',
+            'announcements' => 'AnilcanCakir\\MagicStarter\\Filament\\Resources\\Announcements\\AnnouncementResource',
             'ai_runs' => 'AnilcanCakir\\MagicStarter\\Filament\\Resources\\AiRuns\\AiRunResource',
             'ai_prompts' => 'AnilcanCakir\\MagicStarter\\Filament\\Resources\\AiPrompts\\AiPromptOverrideResource',
             'remote_switches' => 'AnilcanCakir\\MagicStarter\\Filament\\Resources\\RemoteSwitches\\'
@@ -582,6 +583,7 @@ class MagicStarterPlugin implements Plugin
                 && (bool) config('magic-starter.support.articles.enabled'),
             'releases' => Features::hasReleaseFeatures(),
             'campaigns' => Features::hasCampaignFeatures(),
+            'announcements' => Features::hasAnnouncementFeatures(),
             'ai_runs' => Features::hasAiRunFeatures(),
             'ai_prompts' => Features::hasAiPromptFeatures(),
             'remote_switches' => Features::hasRemoteSwitchFeatures(),

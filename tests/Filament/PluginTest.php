@@ -8,6 +8,7 @@ use AnilcanCakir\MagicStarter\Filament\Concerns\WritesThroughContracts;
 use AnilcanCakir\MagicStarter\Filament\MagicStarterPlugin;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\AiPromptOverrideResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiRuns\AiRunResource;
+use AnilcanCakir\MagicStarter\Filament\Resources\Announcements\AnnouncementResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\AppReleases\AppReleaseResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\Audits\AuditResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\BillingEvents\BillingEventResource;
@@ -182,6 +183,7 @@ class PluginTest extends FilamentTestCase
             'ai prompts' => [AiPromptOverrideResource::class, 'ai', 20],
             'releases' => [AppReleaseResource::class, 'communication', 10],
             'newsletter' => [NewsletterSubscriberResource::class, 'communication', 20],
+            'announcements' => [AnnouncementResource::class, 'communication', 30],
             'audit trail' => [AuditResource::class, 'operations', 10],
             'remote switches' => [RemoteSwitchResource::class, 'operations', 20],
         ];

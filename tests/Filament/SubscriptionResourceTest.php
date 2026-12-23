@@ -13,8 +13,10 @@ use AnilcanCakir\MagicStarter\Filament\Resources\Teams\TeamResource;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\Subscription;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\BillableTeam;
+use AnilcanCakir\MagicStarter\Tests\Fixtures\CastTier;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
 use Filament\Facades\Filament;
+use Illuminate\Support\Facades\Lang;
 use Laravel\Cashier\Cashier;
 use Laravel\Cashier\Subscription as CashierSubscription;
 use Laravel\Cashier\SubscriptionItem as CashierSubscriptionItem;
@@ -225,6 +227,30 @@ class SubscriptionResourceTest extends FilamentTestCase
         $this->assertSame('retired', $plan->formatState('retired'));
     }
 
+    public function test_the_plan_column_and_filter_name_the_tier_in_the_panel_locale(): void
+    {
+        Lang::addJsonPath(__DIR__ . '/../Fixtures/lang');
+        app()->setLocale('tr');
+        $pro = $this->team('Pro payer', ['plan' => 'pro', 'plan_status' => PlanStatus::ACTIVE->value]);
+        $retired = $this->team('Retired tier', ['plan' => 'retired', 'plan_status' => PlanStatus::ACTIVE->value]);
+
+        $list = Livewire::actingAs($this->admin())
+            ->test(ListSubscriptions::class)
+            ->loadTable()
+            ->assertTableColumnFormattedStateSet('plan', 'Profesyonel', $pro)
+            ->assertTableColumnFormattedStateSet('plan', 'retired', $retired);
+
+        $this->assertSame(
+            ['free' => 'free', 'pro' => 'Profesyonel', 'enterprise' => 'Enterprise'],
+            $list->instance()->getTable()->getFilter('plan')->getOptions(),
+        );
+
+        // The filter still matches the stored id, whatever the option is called.
+        $list->filterTable('plan', 'pro')
+            ->assertCanSeeTableRecords([$pro])
+            ->assertCanNotSeeTableRecords([$retired]);
+    }
+
     public function test_a_row_opens_the_billing_tab_of_its_customer(): void
     {
         $team = $this->team('Store payer', ['plan_provider' => BillingProvider::APP_STORE->value]);
@@ -340,12 +366,4 @@ class SubscriptionResourceTest extends FilamentTestCase
             'quantity' => 1,
         ]);
     }
-}
-
-/**
- * A tier enum of the kind an application casts `plan` to.
- */
-enum CastTier: string
-{
-    case Pro = 'pro';
 }

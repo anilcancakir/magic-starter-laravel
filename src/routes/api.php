@@ -11,6 +11,7 @@
 use AnilcanCakir\MagicStarter\Contracts\ReportsUsage;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Controllers\AnalyticsPreferenceController;
+use AnilcanCakir\MagicStarter\Http\Controllers\AnnouncementController;
 use AnilcanCakir\MagicStarter\Http\Controllers\AuthController;
 use AnilcanCakir\MagicStarter\Http\Controllers\BillingController;
 use AnilcanCakir\MagicStarter\Http\Controllers\ConfirmIdentityController;
@@ -147,6 +148,13 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
         if (Features::hasReleaseFeatures()) {
             Route::middleware(['throttle:magic-starter-releases'])
                 ->get('releases', [ReleaseController::class, 'index']);
+        }
+
+        // Public like the releases, but it reads a bearer when one is sent: the
+        // audience depends on who asks, and a dead token has to answer as none.
+        if (Features::hasAnnouncementFeatures()) {
+            Route::middleware(['throttle:magic-starter-announcements'])
+                ->get('announcements', [AnnouncementController::class, 'index']);
         }
 
         // What an invitation link shows before anyone signs in: the person

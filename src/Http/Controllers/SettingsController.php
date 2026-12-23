@@ -73,6 +73,7 @@ class SettingsController
                 'notifications' => Features::hasNotificationFeatures(),
                 'timezones' => Features::hasTimezoneFeatures(),
                 'releases' => Features::hasReleaseFeatures(),
+                'announcements' => Features::hasAnnouncementFeatures(),
             ],
             'auth' => [
                 'email' => Features::emailIdentity(),
