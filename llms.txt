@@ -83,6 +83,7 @@ class AppServiceProvider extends ServiceProvider
 - [Notifications](https://anilcancakir.com/magic-starter-laravel/docs/basics/notifications.md): listing, read state, preferences, push.
 - [Billing](https://anilcancakir.com/magic-starter-laravel/docs/basics/billing.md): the catalogue, both rails, trials, campaigns, the agent commands.
 - [Releases](https://anilcancakir.com/magic-starter-laravel/docs/basics/releases.md): release notes and the public endpoint.
+- [Announcements](https://anilcancakir.com/magic-starter-laravel/docs/basics/announcements.md): time-boxed in-app notices per locale and audience.
 - [Support desk](https://anilcancakir.com/magic-starter-laravel/docs/basics/support.md): conversations, the AI desk, the knowledge base.
 - [Support AI tools](https://anilcancakir.com/magic-starter-laravel/docs/basics/support-tools.md): writing and registering a support tool.
 - [Support proposals](https://anilcancakir.com/magic-starter-laravel/docs/basics/support-proposals.md): subscription changes staff approve.
