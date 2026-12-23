@@ -532,9 +532,9 @@ class SyncRevenueCatEntitlementTest extends TestCase
 
     /**
      * The retry period is counted from the expiry, so a failed charge on a
-     * subscription whose expiry cannot be read names no store.
+     * subscription known only by a grace period that is over names no store.
      */
-    public function test_a_failed_charge_without_a_readable_expiry_names_no_store(): void
+    public function test_a_failed_charge_without_an_expiry_names_no_store(): void
     {
         $billable = $this->makeBillable([
             'plan' => 'business',
@@ -546,7 +546,8 @@ class SyncRevenueCatEntitlementTest extends TestCase
         $this->fakeAuthoritativeReads([
             (string) $billable->getKey() => $this->subscriber([
                 self::APP_STORE_BUSINESS => $this->subscription([
-                    'expires_date' => 'soon',
+                    'expires_date' => null,
+                    'grace_period_expires_date' => $failed,
                     'unsubscribe_detected_at' => $failed,
                     'billing_issues_detected_at' => $failed,
                 ]),
@@ -556,8 +557,8 @@ class SyncRevenueCatEntitlementTest extends TestCase
         $this->sync($this->event('EXPIRATION', $billable));
 
         $billable->refresh();
+        $this->assertNull($billable->getAttribute('plan'), 'The read was refused, so it proves nothing here.');
         $this->assertNull($billable->getAttribute('plan_charging_provider'));
-        $this->assertSame('business', $billable->getAttribute('plan'), 'An unreadable expiry ended a plan.');
     }
 
     /**
