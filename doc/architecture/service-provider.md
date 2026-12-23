@@ -164,6 +164,8 @@ The route prefix is read from `config('magic-starter.route_prefix')` (default: `
 | `magic-starter-otp` (send) | half of `otp.max_sends`, rounded up / `otp.send_window_minutes` | `ip\|send\|recipient` |
 | `magic-starter-otp` (send) | half of `otp.max_sends_per_day`, rounded up / day | `ip\|send-day\|recipient` |
 | `magic-starter-otp` (send) | 1 / `otp.resend_seconds`, `otp.max_sends` / `otp.send_window_minutes` and `otp.max_sends_per_day` / day | `recipient` |
+| `magic-starter-otp` (send), past the day limit, for an IP that sent the recipient none that day | 1 / hour | `recipient` |
+| `magic-starter-otp` (send), a signed-in account to the address it confirms its identity with | the same numbers per recipient and share | `user.id` for the recipient, `token.id` for the IP in a share |
 | `magic-starter-otp` (verify) | 30 / minute | `ip` |
 | `magic-starter-otp` (verify) | `otp.max_guesses` / 5 minutes | `ip\|verify\|recipient\|send id` |
 | `magic-starter-confirm-identity` | `otp.max_guesses` / 5 minutes | `user.id` |

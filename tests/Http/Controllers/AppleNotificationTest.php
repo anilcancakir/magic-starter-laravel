@@ -326,6 +326,7 @@ class AppleNotificationTest extends TestCase
         yield 'a guest, which no code signs in' => [['is_guest' => true], true, true];
         // Apple stops forwarding to its relay address with the account.
         yield 'an Apple relay address' => [['email' => 'Jane@PrivateRelay.AppleId.com'], true, true];
+        yield 'an iCloud address, which may stay in use' => [['email' => 'jane@icloud.com'], true, false];
     }
 
     #[DataProvider('phoneCodeAccounts')]
@@ -369,6 +370,51 @@ class AppleNotificationTest extends TestCase
         yield 'the feature off' => ['+14155552671', false, true, true];
         yield 'no sender bound' => ['+14155552671', true, false, true];
         yield 'no number' => [null, true, true, true];
+    }
+
+    /**
+     * A phone code opens the first account on a number, so the number keeps no other one.
+     */
+    #[DataProvider('sharedNumbers')]
+    public function test_a_shared_phone_number_is_a_way_in_only_for_the_account_a_code_opens(bool $first): void
+    {
+        $this->fakeAppleKeys();
+        config(['magic-starter.features' => [Features::socialLogin(), Features::phoneOtp()]]);
+        $this->app->instance(SendsOtpCodes::class, new class implements SendsOtpCodes
+        {
+            public function send(string $phone, string $code): void {}
+        });
+        $other = fn (): AppleNotificationTestUser => AppleNotificationTestUser::query()->forceCreate([
+            'name' => 'Other',
+            'email' => 'other@example.com',
+            'phone' => '+14155552671',
+        ]);
+
+        if (! $first) {
+            $other();
+        }
+
+        [$user] = $this->appleUser(password: null);
+        $user->forceFill(['phone' => '+14155552671'])->save();
+
+        if ($first) {
+            $other();
+        }
+
+        $this->notify($this->payload('account-deleted'))->assertOk();
+
+        $this->assertSame($first, $user->refresh()->getAttribute('orphaned_at') === null);
+    }
+
+    /**
+     * @return array<string, array{bool}>
+     */
+    public static function sharedNumbers(): array
+    {
+        return [
+            'the account the code opens' => [true],
+            'another account on the number' => [false],
+        ];
     }
 
     public function test_account_deleted_that_schedules_a_deletion_revokes_the_tokens_once(): void

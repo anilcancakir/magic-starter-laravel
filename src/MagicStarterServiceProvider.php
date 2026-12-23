@@ -1393,6 +1393,44 @@ class MagicStarterServiceProvider extends ServiceProvider
     }
 
     /**
+     * The signed-in caller when an OTP request names the address they confirm their identity with, else null.
+     *
+     * The route takes no authentication, so the bearer is read here.
+     */
+    private function sendsToOwnAddress(string $recipientKey): ?Authenticatable
+    {
+        $caller = Http\Middleware\RequireTokenAbility::bearer();
+        $own = $caller === null ? null : Support\IdentityCodeRecipient::for($caller);
+
+        return $own !== null && $own->channel . '|' . $own->address === $recipientKey ? $caller : null;
+    }
+
+    /**
+     * The limit on a recipient's codes in a day, and past it one code an hour to a sender who sent it none that day.
+     *
+     * The hourly code is one for all such senders together, so a recipient is
+     * sent at most 24 codes a day more, however many addresses ask. Which of
+     * the two applies is read from counts of its own: the middleware hashes the
+     * keys of its limits, so they cannot be read back here. Both counts of a
+     * send are made after it, together.
+     */
+    private function otpDayLimit(int $daily, string $recipient, string $sender): Limit
+    {
+        $day = 'magic-starter-otp-day|' . $recipient;
+        $senderDay = $day . '|' . $sender;
+        $count = static function () use ($day, $senderDay): bool {
+            RateLimiter::hit($day, 86400);
+            RateLimiter::hit($senderDay, 86400);
+
+            return true;
+        };
+
+        return RateLimiter::tooManyAttempts($day, $daily) && ! RateLimiter::tooManyAttempts($senderDay, 1)
+            ? Limit::perHour(1)->by('otp-day-spare|' . $recipient)->after($count)
+            : Limit::perDay($daily)->by('otp-day|' . $recipient)->after($count);
+    }
+
+    /**
      * The part of the guess limit's key that names the recipient and the latest send to it.
      *
      * With no send in the life of a code the recipient alone is counted, so
@@ -1561,9 +1599,18 @@ class MagicStarterServiceProvider extends ServiceProvider
             $sends = (int) config('magic-starter.otp.max_sends', 5);
             $minutes = (int) config('magic-starter.otp.send_window_minutes', 15);
             $daily = (int) config('magic-starter.otp.max_sends_per_day', 20);
-            $recipient = Support\KeyedHash::of($recipientKey);
 
-            // 2. A send is limited per address, or one could mail everybody,
+            // 2. Whoever is signed in and sends to the address they confirm
+            //    their identity with has a budget of their own, counted per
+            //    account and shared among its sessions, so sends from anywhere
+            //    else never hold up a confirmation.
+            $caller = $this->sendsToOwnAddress($recipientKey);
+            $recipient = Support\KeyedHash::of(
+                $caller === null ? $recipientKey : 'own|' . $caller::class . '|' . $caller->getAuthIdentifier(),
+            );
+            $sender = $caller === null ? $address : $this->sessionKey($request, $caller);
+
+            // 3. A send is limited per address, or one could mail everybody,
             //    and per recipient whatever address asks, or many could flood
             //    one inbox. One address gets half of a recipient's sends, of the
             //    window's and of the day's, rounded up, so it cannot keep the
@@ -1574,15 +1621,15 @@ class MagicStarterServiceProvider extends ServiceProvider
                 Limit::perMinutes($minutes, (int) config('magic-starter.otp.max_sends_per_ip', 30))
                     ->by('otp-send-ip|' . $address),
                 Limit::perMinutes($minutes, intdiv($sends + 1, 2))
-                    ->by($address . '|send|' . $recipient)
+                    ->by($sender . '|send|' . $recipient)
                     ->after(fn (): bool => true),
                 Limit::perDay(intdiv($daily + 1, 2))
-                    ->by($address . '|send-day|' . $recipient)
+                    ->by($sender . '|send-day|' . $recipient)
                     ->after(fn (): bool => true),
                 Limit::perSecond(1, (int) config('magic-starter.otp.resend_seconds', 30))
                     ->by('otp-resend|' . $recipient),
                 Limit::perMinutes($minutes, $sends)->by('otp-window|' . $recipient),
-                Limit::perDay($daily)->by('otp-day|' . $recipient),
+                $this->otpDayLimit($daily, $recipient, $sender),
             ];
         });
 

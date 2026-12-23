@@ -78,7 +78,7 @@ class AuthController
         $response = $this->authenticatedResponse(
             $user,
             $request,
-            SignInStamp::guard($user, fn (): string => $this->createAuthToken($user, $request)),
+            $this->guardSignIn($user, fn (): string => $this->createAuthToken($user, $request)),
             (string) __('magic-starter::auth.registration_successful'),
             201,
         );

@@ -4,19 +4,17 @@ namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Contracts\RevokesApiTokens;
 use AnilcanCakir\MagicStarter\Contracts\SchedulesUserDeletion;
-use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Social\AppleNotificationVerifier;
 use AnilcanCakir\MagicStarter\Social\InvalidIdentityException;
-use AnilcanCakir\MagicStarter\Support\IdentityCodeRecipient;
+use AnilcanCakir\MagicStarter\Support\WaysIn;
 use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -147,7 +145,7 @@ class AppleNotificationController
 
         $user = $account->getAttribute('user');
 
-        if ($user instanceof Authenticatable && $this->wasLastWayIn($user, $account)) {
+        if ($user instanceof Authenticatable && $this->wasLastWayIn($user)) {
             app(SchedulesUserDeletion::class)->schedule($user, orphan: true);
 
             return;
@@ -180,40 +178,14 @@ class AppleNotificationController
     }
 
     /**
-     * Whether the user has no password, no code by email or phone and no other active provider link.
+     * Whether nothing signs the user in, now that the link is revoked ({@see WaysIn::remain()}).
      *
      * A user model without {@see HasSocialAccounts}
      * cannot say whether it has a password, so it is treated as having one: a
      * wrong answer here would schedule a deletion nobody asked for.
      */
-    protected function wasLastWayIn(Authenticatable $user, Model $account): bool
+    protected function wasLastWayIn(Authenticatable $user): bool
     {
-        if (! method_exists($user, 'hasPassword')
-            || $user->hasPassword()
-            || $this->signsInByMailedCode($user)
-            || IdentityCodeRecipient::reachablePhone($user) !== null
-        ) {
-            return false;
-        }
-
-        return ! MagicStarter::socialAccountModel()::query()
-            ->where('user_id', $user->getAuthIdentifier())
-            ->whereKeyNot($account->getKey())
-            ->whereNull('revoked_at')
-            ->exists();
-    }
-
-    /**
-     * Whether a mailed code still opens the account: the address is proven, and the mail arrives.
-     *
-     * A guest is signed in by no mailed code, and Apple's relay stops forwarding with the Apple account it belonged to.
-     */
-    private function signsInByMailedCode(Authenticatable $user): bool
-    {
-        return Features::hasEmailOtpFeatures()
-            && ! ($user->is_guest ?? false)
-            && ($user->email ?? '') !== ''
-            && ($user->email_verified_at ?? null) !== null
-            && ! Str::endsWith(Str::lower($user->email), '@privaterelay.appleid.com');
+        return method_exists($user, 'hasPassword') && ! WaysIn::remain($user);
     }
 }

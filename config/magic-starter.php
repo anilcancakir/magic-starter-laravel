@@ -627,7 +627,10 @@ return [
     | A recipient is sent at most `max_sends` codes per `send_window_minutes`,
     | `resend_seconds` apart, and `max_sends_per_day` in the 24 hours from the
     | first of them, whatever address the requests come from; one address gets
-    | half of each, rounded up. `max_sends_per_ip` caps what one
+    | half of each, rounded up. Past the day's, an address that sent the
+    | recipient none that day still gets one an hour. A signed-in account has
+    | the same numbers of its own for the address it confirms its identity
+    | with. `max_sends_per_ip` caps what one
     | address sends to all recipients together: raise it when many of your users
     | share one. One address may guess `max_guesses` times per code, so a newly
     | sent code starts from zero, and twice that from all addresses kills the

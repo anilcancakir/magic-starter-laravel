@@ -627,7 +627,9 @@ Sends a 6-digit code to the recipient. The answer is the same whether or not an 
 
 **Middleware:** `throttle:magic-starter-otp`
 
-**Rate Limit:** 30 codes per 15 minutes from one IP, at most 3 of them to one recipient, and at most 10 a day to one recipient. Whatever the IP, one recipient gets one code per 30 seconds, 5 per 15 minutes and 20 a day, counted for 24 hours from the first. The `otp` config block holds the numbers. A refusal is a `429` with `Retry-After` in seconds, the same whether or not an account holds the recipient. For the day limit it can be many hours, so a client offers another way to sign in rather than a countdown.
+**Rate Limit:** 30 codes per 15 minutes from one IP, at most 3 of them to one recipient, and at most 10 a day to one recipient. Whatever the IP, one recipient gets one code per 30 seconds, 5 per 15 minutes and 20 a day, counted for 24 hours from the first. Past those 20 it still gets one an hour, asked for by an IP that sent it none that day. The `otp` config block holds the numbers. A refusal is a `429` with `Retry-After` in seconds, the same whether or not an account holds the recipient. For the day limit it can be many hours, so a client offers another way to sign in rather than a countdown.
+
+A request with the bearer of an account, to the address in its [`identity_code_channel`](#otp-confirm-identity), is counted apart from every other send to that address: the numbers per recipient are then the account's, and the half an IP gets is one session's. The 30 per IP still hold.
 
 #### Request Body
 
@@ -757,7 +759,7 @@ An account with confirmed two-factor is not claimed and meets the challenge. The
 An account a code created has no password, so it confirms a [sensitive action](social-login.md#step-up-confirmation) such as deleting itself with another code.
 
 1. The user resource names the address in `identity_code_channel`: `email`, `phone` or `null`. The phone is named only once your application binds its own `SendsOtpCodes`: the default sender writes to the log, so nobody would get the code.
-2. The client sends that address of the signed-in user to `POST {prefix}/auth/otp/send`, within the same send limits.
+2. The client sends that address of the signed-in user to `POST {prefix}/auth/otp/send`, with the user's bearer: these codes then have [limits of their own](#send-otp), whatever else was sent to the address.
 3. `POST {prefix}/user/confirm-identity` with `{"code": "123456"}` answers `{"data": {"confirmation_token": "c0nf1rm..."}}`.
 4. The sensitive endpoint takes that `confirmation_token`, once, within `social.confirmation_ttl` seconds.
 

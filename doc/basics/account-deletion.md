@@ -9,6 +9,7 @@ How an account is deleted: a request that only schedules and locks it, a grace p
   - [Refusing Immediate Deletion](#refusing-immediate-deletion)
 - [Refusals](#refusals)
 - [Grace Period](#grace-period)
+  - [Ways In](#ways-in)
 - [Purging](#purging)
 - [Handing On Shared Teams](#handing-on-shared-teams)
 - [Releasing Billing](#releasing-billing)
@@ -200,7 +201,19 @@ Signing in during the grace period cancels the deletion, by any method: password
 
 The user resource exposes `deletion_scheduled_at`, so a client that holds a token can tell that a deletion is pending.
 
-An **orphan** is an account whose identity provider deleted it: Apple's `account-deleted` [notification](social-login.md#apple-notifications) for a user with no password, no other active provider and no code by email or phone to sign in with. Its deletion is scheduled without the refusals above, since nobody is left to act on them. Somebody who signs in by another way during the grace period, with a password set through a reset for example, still uses the account: that cancels the deletion as for any other user, and the account is no orphan any more.
+An **orphan** is an account whose identity provider deleted it: Apple's `account-deleted` [notification](social-login.md#apple-notifications) for a user with no other way in. Its deletion is scheduled without the refusals above, since nobody is left to act on them. Somebody who signs in by another way during the grace period, with a password set through a reset for example, still uses the account: that cancels the deletion as for any other user, and the account is no orphan any more.
+
+<a name="ways-in"></a>
+### Ways In
+
+Any of these is another way in, and keeps the account:
+
+- a password;
+- another active provider link;
+- with `email-otp` on, a verified email address, for an account that is no guest. An Apple relay address does not count, because it stops forwarding with the Apple account. An iCloud address does, although it may close with that account too: keeping the account is the safer error;
+- with `phone-otp` on and your own `SendsOtpCodes` bound, the account's phone number. It counts although nobody proved it, because the package records no proof of a number and a code to it signs the account in. When several accounts hold one number, it counts for the first alone, the one the code opens.
+
+[The purge](#purging) asks the same question again before it deletes an orphan.
 
 ---
 
@@ -218,6 +231,7 @@ The command selects every account whose `deletion_scheduled_at` is older than th
 | The user owns a shared team (it gained a member during the grace period), and `hand_on_shared_teams` is off. | **Un-scheduled** and reported. Deleting the user would take the new member's team with them. |
 | The account owns a team that a subscription is still billing, or is itself billed by one (with `billing` set to `release`, only by a card subscription that is still valid: a store's does not hold it). | **Held** and reported. It is left exactly as it was and retried on the next run. |
 | The user signed in after the walk loaded them (the schedule was cleared). | **Cancelled**: skipped without a change. The row is read again under a lock, so a sign-in that lands during the purge waits for it instead of racing the deletion. |
+| An orphan has another [way in](#ways-in), and nobody had asked for the deletion before the provider reported it. | **Un-scheduled** and reported, with `UserDeletionCancelled`. This also covers orphans scheduled before a way in was counted. A request the person made before the notice stands. |
 | An orphan owns shared teams, or the user does and `hand_on_shared_teams` is on. | Each team moves to its earliest-joined admin, else its earliest-joined member, who becomes owner. Then the account is deleted. |
 | Anything else. | **Deleted.** |
 

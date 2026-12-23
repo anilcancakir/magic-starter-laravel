@@ -11,6 +11,7 @@ use Illuminate\Routing\Route;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
+use Laravel\Sanctum\SanctumServiceProvider;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -22,6 +23,19 @@ use PHPUnit\Framework\Attributes\DataProvider;
  */
 final class RateLimiterAddressKeyTest extends TestCase
 {
+    /**
+     * @param  \Illuminate\Foundation\Application  $app
+     * @return array<int, class-string>
+     */
+    protected function getPackageProviders($app): array
+    {
+        return [
+            // The code limiter reads the bearer, if one is sent.
+            SanctumServiceProvider::class,
+            ...parent::getPackageProviders($app),
+        ];
+    }
+
     protected function defineEnvironment($app): void
     {
         parent::defineEnvironment($app);

@@ -55,10 +55,11 @@ final readonly class IdentityCodeRecipient
     }
 
     /**
-     * The account's number when a code sent to it arrives, which also signs the account in; null otherwise.
+     * The account's number when a code sent to it arrives; null otherwise.
      *
-     * The number itself counts, proven or not: the package records no proof of
-     * one, and a phone code opens whichever account holds the number.
+     * It builds the bound sender to read its class, since the container names
+     * no concrete for a closure, an instance or an extended binding. A sender
+     * whose constructor throws therefore fails the caller.
      */
     public static function reachablePhone(Authenticatable $user): ?string
     {
