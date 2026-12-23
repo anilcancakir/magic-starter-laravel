@@ -30,7 +30,7 @@ $prompt = app(ResolvesPrompts::class)->resolve('incident.analysis');
 | Resolve | `ResolvesPrompts::resolve($key)` answers `text`, `source`, `hash` and `defaultHash`. |
 | Overridable | The body only; the boundary and the required phrases stay in code. |
 | Stale | An override ignored once the code default changes, until staff review it. |
-| Versions | Every save keeps one; the edit page lists them with a diff and "Restore this version". |
+| Versions | Every save keeps one, until somebody deletes it; the edit page lists them with a diff and "Restore this version". |
 | Preview | Bind `PreviewsPrompts`; `ai_prompts.previews_per_hour`, 20 by default, limits each staff member. |
 | Panel | `AiPromptOverrideResource`, under the key `ai_prompts`. |
 
@@ -187,7 +187,7 @@ With a preview bound, you can [test the body](#testing-an-unsaved-body) on a sam
 
 The list shows each override with a badge: `current`, `stale`, `incomplete` or `orphaned`. `incomplete` is an override that matches the code default but lacks a required phrase, so the resolver ignores it; like a stale row it asks for the review tick before it can be saved. There is no bulk action, because a bulk delete would skip the contract.
 
-Saving and deleting go through two contracts, `SavesAiPromptOverrides` and `DeletesAiPromptOverrides`, which you can swap like any other [action contract](../architecture/action-contracts.md). The default save refuses an unknown key, a blank body, a body that lacks a required phrase, and a body edited against a code default that has since changed. The panel shows a refusal other than a missing phrase as a danger notification; a missing phrase is a message on the body field.
+Saving and deleting go through two contracts, `SavesAiPromptOverrides` and `DeletesAiPromptOverrides`, which you can swap like any other [action contract](../architecture/action-contracts.md). The default save refuses an unknown key, a blank body, a body that lacks a required phrase, a body edited against a code default that has since changed, and a form that opened before [somebody else's save](#versions). The panel shows a refusal other than a missing phrase as a danger notification; a missing phrase is a message on the body field.
 
 ---
 
@@ -205,9 +205,32 @@ The edit page lists the versions of its key, newest first. "Restore this version
 
 Deleting an override keeps its versions. They are listed again once the prompt has an override: create one with any valid body, then restore the version you want.
 
-An override saved before the table existed has no version, and the migration invents none. The first save or restore that replaces such a body records it first, dated when it was saved, with an unknown author. The author also reads as unknown once that user is deleted.
+Versions are kept until somebody deletes them. The package prunes none and the panel deletes none, so remove old rows of `ai_prompt_override_versions` yourself if a prompt text must not outlive a date.
 
-A custom `SavesAiPromptOverrides` has to write the `AiPromptOverrideVersion` itself, in the transaction of its save. The versions are never copied into the [audit trail](../basics/audit.md).
+An override saved before the table existed has no version, and the migration invents none. The first save, restore or delete that takes such a body away records it first, dated when it was saved, with an unknown author. The author also reads as unknown once that user is deleted.
+
+A custom `SavesAiPromptOverrides` has to write the `AiPromptOverrideVersion` itself, in the transaction of its save. It and a custom `DeletesAiPromptOverrides` call `keepUnversionedBody()` on the locked override before the body goes.
+
+With the [audit trail](../basics/audit.md) on, a save still leaves its row there with the key and who saved it, but the body reads `[redacted]`: the versions hold it. The versions themselves are not audited.
+
+### A Form That Opened Before Another Save
+
+The create page, the edit page and the restore dialog remember the newest version of the key when they open. When somebody else saves in between, the save or the restore is refused with a message to reload, and nothing is written.
+
+In your own code, pass `loaded_version` to `SavesAiPromptOverrides` for the same check: the id of the version your editor opened on, or `null` when there was none.
+
+```php
+$loadedVersion = AiPromptOverrideVersion::newestFor('incident.analysis')?->getKey();
+
+$overrides->save($staff, [
+    'key' => 'incident.analysis',
+    'body' => $body,
+    'loaded_default_hash' => $loadedDefaultHash,
+    'loaded_version' => $loadedVersion,
+]);
+```
+
+Leave `loaded_version` out and the later save wins, with the replaced body kept as a version. Without the versions table there is nothing to compare, so the value is ignored.
 
 ---
 
@@ -251,7 +274,9 @@ What the package does around your call:
 | Sample input | Required, 8,000 characters at most. |
 | Limit | `ai_prompts.previews_per_hour` for each staff member, 20 by default. A failed preview counts, a refused body does not. |
 | Run log | With [`ai-runs`](ai-runs.md) on, each preview is one run whose `source` is `preview` and whose `feature` is the prompt key. The package stores the sample input on that run and nowhere else. |
-| Failure | An exception is reported to your exception handler and staff read that the preview failed, never its message. The run keeps the exception's class only. |
+| Failure | Staff read that the preview failed, never why. Your exception handler gets a `PromptPreviewFailed` with the class and the code of the exception and the file and line that threw it, without its message or the exception itself: a provider's message often quotes the prompt or the sample. The run keeps the class only. |
+
+To see the message of a failure, catch it in your binding, log what is safe to log and throw it again.
 
 Do not record the call yourself, or each preview appears twice in the log. To give its run a provider, tokens and a cost, hand the provider calls back as the `attempts` of the preview:
 

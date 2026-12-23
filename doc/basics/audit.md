@@ -135,7 +135,7 @@ A sensitive value is stored as `[redacted]`; the key stays, so a reader can see 
 
 - the model lists it in `$hidden`;
 - it is cast `encrypted`, `encrypted:array` (and the other encrypted casts) or `hashed`;
-- the model names it in its own `$auditExclude` property;
+- the model names it in its own `$auditExclude` property (`AiPromptOverride` does so for its `body`, which its [versions](../guides/ai-prompts.md#versions) keep);
 - it is `password`, `remember_token`, `two_factor_secret`, `two_factor_recovery_codes`, `token` or `device_id` (a guest's `device_id` signs that guest in through `POST auth/guest`, so it is a credential);
 - it is listed in `audit.redact`.
 

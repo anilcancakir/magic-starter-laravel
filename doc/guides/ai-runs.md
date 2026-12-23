@@ -292,8 +292,8 @@ A table that does not exist is skipped, since the command can run before the mig
 
 With the [admin panel](../basics/admin-panel.md) installed and the feature on, the plugin adds two parts behind the panel's own access gate:
 
-- **`AiRunResource`**, a read-only list and view of every run: started time, feature, status, team, provider, model, attempts, tokens, cost and duration, with filters for feature, status, team and a started date range. Status badges and the status filter use translated labels (`admin_ai.statuses.*`, English and Turkish). A run is a reading of what a call did, so there is no create, edit or delete.
-- **`AiRunStatsWidget`**, on the dashboard: for the last 7 and 30 days, the run count, the failed share, the cost and the cache hit rate. It does not poll; reload the page for fresh figures. The rate is `cache_read_tokens` over `input_tokens`, taken only over the runs that reported both figures; with no such run, or no run at all for the failed share, it shows a dash.
+- **`AiRunResource`**, a read-only list and view of every run: started time, feature, status, prompt source, team, provider, model, attempts, tokens, cost and duration, with filters for feature, status, prompt source, team and a started date range. Statuses and sources use translated labels (`admin_ai.statuses.*` and `admin_ai.sources.*`, English and Turkish). A run is a reading of what a call did, so there is no create, edit or delete.
+- **`AiRunStatsWidget`**, on the dashboard: for the last 7 and 30 days, the run count, the failed share, the cost and the cache hit rate. It does not poll; reload the page for fresh figures. The rate is `cache_read_tokens` over `input_tokens`, taken only over the runs that reported both figures; with no such run, or no run at all for the failed share, it shows a dash. A [prompt preview](ai-prompts.md#testing-an-unsaved-body) serves no user and counts in none of these figures; what previews cost is written under the cost of a window that had any.
 
 The resource is registered under the key `ai_runs`, so `MagicStarterPlugin::make()->withoutResources(['ai_runs'])` drops it like any other.
 
