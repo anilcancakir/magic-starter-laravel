@@ -29,7 +29,7 @@ Route::post('photos', StorePhotoController::class)->middleware('remote-switch:ph
 |:-----|:------|
 | Feature | `Features::remoteSwitches()`, then `php artisan magic-starter:install --features=remote-switches` and `php artisan migrate`. |
 | Register | `RemoteSwitchRegistry::define()` in a service provider's `boot()`. |
-| Enforce | The route middleware `remote-switch:<key>`, a 503 while the switch is off for the caller. |
+| Enforce | The route middleware `remote-switch:<key>`, or `remote-switch:<key>,<key>` for several: a 503 while one is off for the caller. |
 | Ask | `RemoteSwitches::isOn($key, $client)`. |
 | Client headers | `X-Client-Platform` (`ios`, `android`, `web`) and `X-Client-Build` (a whole number from 1 to 2147483647). |
 | Client list | `switches` in `GET settings`, or `RemoteSwitches::offFor($client)` in an endpoint of your own. |
@@ -72,7 +72,7 @@ use AnilcanCakir\MagicStarter\Http\Middleware\EnforceRemoteSwitch;
 Route::post('photos', StorePhotoController::class)->middleware(EnforceRemoteSwitch::class . ':photo_upload');
 ```
 
-The switches are read through the application cache, so use a store every worker shares (Redis, database or file). A per-process `array` store keeps the old state on the other workers for up to 60 seconds after a save.
+The switches are read through the application cache, so use a store every worker shares: Redis or database, or `file` when everything runs on one server. With a store that is not shared, such as `file` on several servers or `array`, the other workers keep the old state for up to 60 seconds after a save.
 
 ---
 
@@ -125,6 +125,8 @@ A switch belongs on routes that start new work, never on reading or deleting one
 
 The status is 503. No `Retry-After` header is sent, because nobody knows when staff turn the switch on again.
 
+A route that needs several capabilities names them all, `remote-switch:photo_upload,comments`, and `switch` is the first one in that order that is off.
+
 `message` is the reason in the application's current locale, else in `magic-starter.defaults.locale`, else `null`. Place your locale middleware before this one. A route that names a key nobody registered throws an `InvalidArgumentException`.
 
 ---
@@ -168,7 +170,7 @@ Pass `null` as the client in a job or a command: only the all-clients rule appli
 | `X-Client-Platform` | `ios`, `android` or `web`, in lowercase |
 | `X-Client-Build` | Digits only, from 1 to 2147483647, without a leading zero |
 
-An unknown or malformed value counts as a header that was not sent.
+An unknown or malformed value counts as a header that was not sent, and so does a header sent more than once.
 
 | Staff turned it off for | Off for the caller when |
 |:------------------------|:------------------------|
@@ -199,6 +201,8 @@ An app that sends no headers, such as a build older than this feature, is reache
 
 The body now differs per caller, so the response carries `Cache-Control: no-store, private` and a `Vary` header that names both client headers and `Accept-Language`. Do not put a shared cache in front of it that ignores them.
 
+`message` is in the application's current locale. This is a package route, so add your locale middleware to `magic-starter.route_middleware`; without it every caller gets the reason in the application's default locale.
+
 An app that serves its own config endpoint calls the same method. `message` is in the application's current locale, and the response must not be shared between callers:
 
 ```php
@@ -220,8 +224,11 @@ With the [admin panel](../basics/admin-panel.md) installed, the plugin adds `Rem
 - "Turn a switch off" lists every registered switch that is on. Choose who it is off for, and write the reason in the locales you support.
 - The list shows each switch staff have changed, with its state. Open one to change its rule or to set it to "On", which clears the rule and the reason.
 - A row whose key you no longer register is **orphaned**. It is listed, never applied, and cannot be changed. Its state applies again if you register the key again.
+- A save is refused when someone else changed the switch after the page was opened, so nobody undoes a change they have not seen.
 
 Both pages write through `UpdatesRemoteSwitches`, which you can swap like any other [action contract](../architecture/action-contracts.md). The default refuses an unregistered key, a platform rule without a platform, and platforms or builds on any other state. The contract does not check that the actor is staff, since the panel does, so authorise first if you call it from a route of your own.
+
+An editor of your own that shows the rule first sends `$switch->rule()->hash()` back as `loaded_rule_hash` and gets the same refusal of a stale save. Without the key the save always applies.
 
 ---
 
@@ -239,9 +246,13 @@ The History tab of a switch shows its rows. Deleting a staff account clears `cha
 
 When the switches cannot be read (a missing table, a lost connection, a cache store that is down), each switch answers the `failClosed` it was registered with: `true` is off, with a `null` message, and `false` is on. The first failure in a process logs one warning with the reason `remote_switches_unreadable`. A failed read is not cached, so the next request tries again.
 
+One row that cannot be judged, such as a state written by hand that the package does not know, answers its own `failClosed` and leaves the other switches alone.
+
 Choose `true` where running unguarded is worse than being unavailable, such as a paid provider call, and `false` where the capability matters more than the switch, such as posting a comment.
 
-A save reaches the next request on every worker. The cached map also expires after 60 seconds, which bounds a write that bypasses the model or a reader that cached the old rows just as a change was committed.
+A save reaches the next request on every worker that shares the cache store; a `file` store is shared on one server only. The cached map also expires after 60 seconds, which bounds a write that bypasses the model or a reader that cached the old rows just as a change was committed.
+
+While your code has a database transaction open, the rows are read directly and the cache is left alone.
 
 <a name="gotchas"></a>
 ## Gotchas
