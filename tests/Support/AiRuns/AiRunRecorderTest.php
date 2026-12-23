@@ -239,6 +239,46 @@ class AiRunRecorderTest extends TestCase
                 === 'ai_runs_settings_hash_missing');
     }
 
+    public function test_a_run_with_a_hash_and_no_runs_table_warns_about_the_table_only(): void
+    {
+        Log::spy();
+
+        $this->assertNull($this->recorder()->start(new AiRunStart(
+            feature: 'incident.analysis',
+            settingsHash: str_repeat('b', 64),
+        )));
+
+        Log::shouldHaveReceived('warning')
+            ->once()
+            ->withArgs(static fn (string $message, array $context): bool => $context['reason']
+                === 'ai_runs_table_missing');
+    }
+
+    public function test_a_failed_hash_column_check_records_the_run_without_it_and_is_asked_again(): void
+    {
+        $this->migrateAiRuns();
+        $this->migrate('add_settings_hash_to_ai_runs_table.php');
+        Log::spy();
+        $checks = 0;
+        Schema::shouldReceive('hasTable')->andReturnTrue();
+        Schema::shouldReceive('hasColumn')->twice()->andReturnUsing(static function () use (&$checks): bool {
+            return ++$checks > 1
+                ? true
+                : throw new PDOException('server closed the connection');
+        });
+        $start = new AiRunStart(feature: 'incident.analysis', settingsHash: str_repeat('b', 64));
+
+        $unchecked = $this->recorder()->start($start);
+        $checked = $this->recorder()->start($start);
+
+        $this->assertNull(AiRun::query()->findOrFail($unchecked)->settings_hash);
+        $this->assertSame(str_repeat('b', 64), AiRun::query()->findOrFail($checked)->settings_hash);
+        Log::shouldHaveReceived('error')
+            ->once()
+            ->withArgs(static fn (string $message, array $context): bool => $context['table'] === 'ai_runs'
+                && $context['exception'] === 'server closed the connection');
+    }
+
     public function test_a_worker_started_before_the_migration_stores_the_hash_once_it_has_run(): void
     {
         $this->migrateAiRuns();

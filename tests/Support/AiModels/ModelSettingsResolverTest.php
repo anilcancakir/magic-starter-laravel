@@ -81,6 +81,16 @@ class ModelSettingsResolverTest extends TestCase
         $this->assertSame((new ModelSettings('senior', null, 900, 0.7))->hash(), $settings->hash);
     }
 
+    public function test_a_deleted_override_stops_answering_on_the_next_call(): void
+    {
+        $override = $this->override(['model' => 'senior']);
+        $this->assertSame('senior', $this->resolve()->model);
+
+        $override->delete();
+
+        $this->assertCodeDefaults($this->resolve());
+    }
+
     public function test_an_override_equal_to_the_defaults_has_their_hash(): void
     {
         $this->override();

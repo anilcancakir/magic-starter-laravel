@@ -117,6 +117,21 @@ class AiModelOverrideResourceTest extends FilamentTestCase
                 === ['quick' => 'quick', 'senior' => 'senior']);
     }
 
+    public function test_clearing_the_chosen_task_empties_the_fields_it_filled(): void
+    {
+        Livewire::actingAs($this->staff())->test(CreateAiModelOverride::class)
+            ->set('data.key', self::KEY)
+            ->assertFormSet(['model' => 'junior', 'loaded_version' => 0])
+            ->set('data.key', null)
+            ->assertFormSet([
+                'model' => null,
+                'fallback' => null,
+                'max_tokens' => null,
+                'temperature' => null,
+                'loaded_version' => null,
+            ]);
+    }
+
     public function test_the_task_select_leaves_out_a_task_that_has_a_row(): void
     {
         app(ModelRegistry::class)->define('chat', 'Chat', ['quick'], new ModelSettings('quick', null, 800));
@@ -312,6 +327,17 @@ class AiModelOverrideResourceTest extends FilamentTestCase
         $this->versions($override)
             ->assertSee(__('magic-starter::admin_ai.models.changes.reset'))
             ->assertTableActionVisible('restore', AiModelSettingsVersion::query()->where('version', 1)->sole());
+    }
+
+    public function test_restoring_a_reset_version_says_the_task_returns_to_its_code_defaults(): void
+    {
+        $override = $this->save(['model' => 'senior']);
+        app(ResetsAiModelSettings::class)->reset($this->staff(), $override);
+        $this->save(['model' => 'quick', 'fallback' => null]);
+
+        $this->versions($override)
+            ->mountTableAction('restore', AiModelSettingsVersion::query()->where('version', 2)->sole())
+            ->assertMountedActionModalSee(__('magic-starter::admin_ai.models.actions.reset.description'));
     }
 
     private function assertStaleFormNotified(): void
