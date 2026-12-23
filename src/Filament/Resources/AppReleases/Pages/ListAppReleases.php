@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Filament\Resources\AppReleases\Pages;
 
+use AnilcanCakir\MagicStarter\Filament\Actions\MinimumBuildsAction;
 use AnilcanCakir\MagicStarter\Filament\Resources\AppReleases\AppReleaseResource;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\ListRecords;
@@ -22,6 +23,7 @@ class ListAppReleases extends ListRecords
                 ->label(__('magic-starter::admin_misc.releases.actions.create'))
                 ->icon(Heroicon::OutlinedPlus)
                 ->url(static fn (): string => AppReleaseResource::getUrl('create')),
+            MinimumBuildsAction::make(),
         ];
     }
 }
