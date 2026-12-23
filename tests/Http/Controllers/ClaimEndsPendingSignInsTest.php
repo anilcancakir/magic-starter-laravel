@@ -717,6 +717,101 @@ final class ClaimEndsPendingSignInsTest extends TestCase
     }
 
     /**
+     * A notice that schedules the deletion after the request read the account must not outlive the sign-in.
+     *
+     * @param  Closure(self): TestResponse  $signIn
+     */
+    #[DataProvider('signIns')]
+    public function test_a_deletion_scheduled_while_a_sign_in_runs_is_cancelled_by_it(Closure $signIn): void
+    {
+        Event::fake([UserDeletionCancelled::class]);
+
+        $response = $signIn($this)->assertSuccessful()->assertJsonPath('data.deletion_cancelled', true);
+
+        $user = DB::table('users')->sole();
+        $this->assertNull($user->deletion_scheduled_at);
+        $this->assertNull($user->orphaned_at);
+        $this->assertNull($response->json('data.user.deletion_scheduled_at'));
+        Event::assertDispatchedTimes(UserDeletionCancelled::class, 1);
+    }
+
+    /**
+     * @return array<string, array{Closure(self): TestResponse}>
+     */
+    public static function signIns(): array
+    {
+        return [
+            'a password' => [function (self $test): TestResponse {
+                $test->makeUser();
+                $test->scheduleOnceLoaded();
+
+                return $test->postJson('/auth/login', ['email' => self::EMAIL, 'password' => self::PASSWORD]);
+            }],
+            'a second factor' => [function (self $test): TestResponse {
+                $secret = 'ORUGS4ZANFZSAYJA';
+                $user = $test->makeUser(['two_factor_secret' => encrypt($secret)]);
+                $challenge = TwoFactorChallengeToken::issue([
+                    'user_id' => $user->getKey(),
+                    'expires_at' => now()->addMinutes(5)->timestamp,
+                    'stamp' => SignInStamp::of($user),
+                ]);
+                // The limiter loads the account first, then the controller.
+                $test->scheduleOnceLoaded(loads: 2);
+
+                return $test->postJson('/auth/two-factor-challenge', [
+                    'two_factor_token' => $challenge,
+                    'code' => app(TwoFactorAuthenticationProvider::class)->engine->getCurrentOtp($secret),
+                ]);
+            }],
+            'a registration' => [function (self $test): TestResponse {
+                Event::listen(Registered::class, fn () => $test->scheduleNow());
+
+                return $test->postJson('/auth/register', [
+                    'name' => 'Ada',
+                    'email' => self::EMAIL,
+                    'password' => self::PASSWORD,
+                    'password_confirmation' => self::PASSWORD,
+                ]);
+            }],
+        ];
+    }
+
+    public function test_a_sign_in_announces_no_cancellation_another_one_made_while_it_ran(): void
+    {
+        $this->makeUser(['deletion_scheduled_at' => now()]);
+        Event::fake([UserDeletionCancelled::class]);
+        $loads = 1;
+        ClaimEndsPendingSignInsUser::retrieved(function () use (&$loads): void {
+            if (--$loads === 0) {
+                DB::table('users')->update(['deletion_scheduled_at' => null]);
+            }
+        });
+
+        $this->postJson('/auth/login', ['email' => self::EMAIL, 'password' => self::PASSWORD])
+            ->assertOk()
+            ->assertJsonMissingPath('data.deletion_cancelled');
+
+        Event::assertNotDispatched(UserDeletionCancelled::class);
+    }
+
+    private function scheduleOnceLoaded(int $loads = 1): void
+    {
+        ClaimEndsPendingSignInsUser::retrieved(function () use (&$loads): void {
+            if (--$loads === 0) {
+                $this->scheduleNow();
+            }
+        });
+    }
+
+    /**
+     * Schedule the account as an orphan the way another request would, while this one goes on.
+     */
+    private function scheduleNow(): void
+    {
+        DB::table('users')->update(['deletion_scheduled_at' => now(), 'orphaned_at' => now()]);
+    }
+
+    /**
      * Sign the owner in with an emailed code, which claims the account.
      */
     private function claim(): TestResponse

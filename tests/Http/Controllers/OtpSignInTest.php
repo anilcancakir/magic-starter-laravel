@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Actions\Exceptions\OtpSignInRefused;
+use AnilcanCakir\MagicStarter\Actions\LogOtpProvider;
 use AnilcanCakir\MagicStarter\Actions\SendEmailOtpCode;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesOtpUsers;
 use AnilcanCakir\MagicStarter\Contracts\SendsEmailOtpCodes;
@@ -19,6 +20,7 @@ use AnilcanCakir\MagicStarter\Traits\HasGuestSupport;
 use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
 use AnilcanCakir\MagicStarter\Traits\MustVerifyEmail as VerifiesEmail;
 use AnilcanCakir\MagicStarter\Traits\TwoFactorAuthenticatable;
+use Closure;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -1015,6 +1017,262 @@ final class OtpSignInTest extends TestCase
         $this->requestCode([$field => $recipient])->assertOk();
     }
 
+    /**
+     * An address nobody holds is refused at the same send with the same answer, so the cap tells nothing about one.
+     */
+    #[DataProvider('recipients')]
+    public function test_a_recipient_gets_a_day_of_codes_across_addresses(string $field, string $recipient): void
+    {
+        config(['magic-starter.otp.max_sends_per_day' => 3]);
+        $this->freezeSecond();
+        $this->makeUser(['email_verified_at' => now(), 'phone' => self::PHONE]);
+
+        $unknown = $field === 'email' ? 'nobody@example.com' : '+14155550000';
+
+        foreach (['203.0.113.7', '203.0.113.7', '203.0.113.8'] as $address) {
+            $this->requestCode([$field => $recipient], $address)->assertOk();
+            $this->requestCode([$field => $unknown], $address)->assertOk();
+            $this->travel(1)->hours();
+        }
+
+        $known = $this->requestCode([$field => $recipient], '203.0.113.8')
+            ->assertTooManyRequests()
+            ->assertHeader('Retry-After', 21 * 3600);
+        $other = $this->requestCode([$field => $unknown], '203.0.113.8')
+            ->assertTooManyRequests()
+            ->assertHeader('Retry-After', 21 * 3600);
+        $this->assertSame($known->json('message'), $other->json('message'));
+
+        $this->travel(21)->hours();
+        $this->requestCode([$field => $recipient], '203.0.113.8')->assertOk();
+    }
+
+    /**
+     * Past the day's codes a recipient still gets one an hour, for whoever asks
+     * from an address that sent it none that day.
+     */
+    #[DataProvider('recipients')]
+    public function test_past_the_day_limit_a_new_address_gets_one_code_an_hour(string $field, string $recipient): void
+    {
+        config(['magic-starter.otp.max_sends_per_day' => 2]);
+        $this->freezeSecond();
+        $this->makeUser(['email_verified_at' => now(), 'phone' => self::PHONE]);
+        $unknown = $field === 'email' ? 'nobody@example.com' : '+14155550000';
+        $send = function (string $address) use ($field, $recipient, $unknown): TestResponse {
+            $known = $this->requestCode([$field => $recipient], $address);
+            $other = $this->requestCode([$field => $unknown], $address);
+            $this->assertSame($known->status(), $other->status());
+            $this->assertSame($known->headers->get('Retry-After'), $other->headers->get('Retry-After'));
+            $this->travel(1)->minutes();
+
+            return $known;
+        };
+
+        $send('203.0.113.1')->assertOk();
+        $send('203.0.113.2')->assertOk();
+
+        $send('203.0.113.3')->assertOk();
+        $send('203.0.113.4')->assertTooManyRequests()->assertHeader('Retry-After', 59 * 60);
+        $this->travel(1)->hours();
+        $send('203.0.113.3')->assertTooManyRequests();
+        $send('203.0.113.4')->assertOk();
+    }
+
+    /**
+     * A slow delivery must not let a second address have the hour's code as well.
+     */
+    public function test_the_hourly_code_is_counted_before_it_is_delivered(): void
+    {
+        config(['magic-starter.otp.max_sends_per_day' => 1]);
+        $this->requestCode(['phone' => self::PHONE], '203.0.113.1')->assertOk();
+        $this->travel(31)->seconds();
+        $this->app->instance(SendsOtpCodes::class, new class(function (): void {
+            $this->travel(31)->seconds();
+            $this->requestCode(['phone' => self::PHONE], '203.0.113.3')->assertTooManyRequests();
+        }) implements SendsOtpCodes
+        {
+
+            public function __construct(private Closure $whileSending) {}
+
+            public function send(string $phone, string $code): void
+            {
+                ($this->whileSending)();
+            }
+        });
+
+        $this->requestCode(['phone' => self::PHONE], '203.0.113.2')->assertOk();
+    }
+
+    /**
+     * A code nobody was sent costs none of the day, but the wait between two stays.
+     */
+    public function test_a_code_the_sender_failed_to_send_costs_none_of_the_day(): void
+    {
+        config(['magic-starter.otp.max_sends_per_day' => 1]);
+        $this->app->instance(SendsOtpCodes::class, new class implements SendsOtpCodes
+        {
+            public function send(string $phone, string $code): void
+            {
+                throw new RuntimeException('The gateway is down.');
+            }
+        });
+
+        $this->requestCode(['phone' => self::PHONE], '203.0.113.1')->assertInternalServerError();
+
+        $this->app->instance(SendsOtpCodes::class, $this->outbox);
+        $this->requestCode(['phone' => self::PHONE], '203.0.113.1')->assertTooManyRequests();
+        $this->travel(31)->seconds();
+        $this->requestCode(['phone' => self::PHONE], '203.0.113.1')->assertOk();
+        $this->travel(1)->hours();
+        $this->requestCode(['phone' => self::PHONE], '203.0.113.1')->assertTooManyRequests();
+    }
+
+    /**
+     * A gateway may deliver a code and time out after it, so only a few failures a day are taken back.
+     */
+    public function test_a_sixth_failed_code_of_a_day_is_counted(): void
+    {
+        config(['magic-starter.otp.max_sends_per_day' => 1]);
+        $this->app->instance(SendsOtpCodes::class, new class implements SendsOtpCodes
+        {
+            public function send(string $phone, string $code): void
+            {
+                throw new RuntimeException('The gateway timed out.');
+            }
+        });
+
+        foreach (range(1, 6) as $ignored) {
+            $this->requestCode(['phone' => self::PHONE], '203.0.113.1')->assertInternalServerError();
+            $this->travel(20)->minutes();
+        }
+
+        $this->requestCode(['phone' => self::PHONE], '203.0.113.1')->assertTooManyRequests();
+        $this->travel(1)->days();
+        $this->requestCode(['phone' => self::PHONE], '203.0.113.1')->assertInternalServerError();
+    }
+
+    /**
+     * Whoever entered a right code reads the recipient's messages, so their
+     * address keeps a share of its own for thirty days.
+     */
+    #[DataProvider('recipients')]
+    public function test_an_address_that_entered_a_right_code_keeps_its_own_share(
+        string $field,
+        string $recipient,
+    ): void {
+        config(['magic-starter.otp.max_sends_per_day' => 4]);
+        $this->makeUser(['email_verified_at' => now(), 'phone' => self::PHONE]);
+        $this->requestCode([$field => $recipient], '203.0.113.1')->assertOk();
+        $this->submitCode(
+            [$field => $recipient, 'code' => $this->outbox->codes[$recipient]],
+            address: '203.0.113.1',
+        )->assertOk();
+        $this->travel(28)->days();
+
+        $this->spendTheDay($field, $recipient);
+
+        // Its half of the day, and no more; a stranger gets nothing.
+        $this->requestCode([$field => $recipient], '203.0.113.1')->assertOk();
+        $this->travel(10)->minutes();
+        $this->requestCode([$field => $recipient], '203.0.113.1')->assertOk();
+        $this->travel(10)->minutes();
+        $this->requestCode([$field => $recipient], '203.0.113.1')->assertTooManyRequests();
+        $this->requestCode([$field => $recipient], '203.0.113.9')->assertTooManyRequests();
+    }
+
+    public function test_the_share_of_an_address_ends_after_thirty_days_and_a_wrong_code_earns_none(): void
+    {
+        config(['magic-starter.otp.max_sends_per_day' => 4]);
+        $this->makeUser(['email_verified_at' => now()]);
+        $this->requestCode(['email' => self::EMAIL], '203.0.113.1')->assertOk();
+        $code = $this->outbox->codes[self::EMAIL];
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->wrong($code)], address: '203.0.113.2')
+            ->assertUnauthorized();
+        $this->submitCode(['email' => self::EMAIL, 'code' => $code], address: '203.0.113.1')->assertOk();
+
+        $this->travel(1)->days();
+        $this->spendTheDay('email', self::EMAIL);
+        $this->requestCode(['email' => self::EMAIL], '203.0.113.2')->assertTooManyRequests();
+
+        $this->travel(30)->days();
+        $this->spendTheDay('email', self::EMAIL);
+        $this->requestCode(['email' => self::EMAIL], '203.0.113.1')->assertTooManyRequests();
+    }
+
+    /**
+     * A number nobody proved may be somebody else's, so an account buys no sends to it.
+     */
+    public function test_an_account_has_no_sends_of_its_own_to_its_phone(): void
+    {
+        $user = $this->makeUser(['email' => null, 'password' => null, 'phone' => self::PHONE]);
+
+        $this->requestCode(['phone' => self::PHONE])->assertOk();
+        $this->requestCode(['phone' => self::PHONE], headers: $this->bearer($user))->assertTooManyRequests();
+    }
+
+    /**
+     * Whoever is signed in confirms their identity with a code to their own
+     * verified address, whatever was sent to it from elsewhere.
+     */
+    public function test_a_signed_in_account_has_its_own_sends_to_its_own_address(): void
+    {
+        config(['magic-starter.otp.max_sends_per_day' => 2]);
+        $user = $this->makeUser(['password' => null, 'email_verified_at' => now()]);
+        $headers = $this->bearer($user);
+        $payload = ['email' => 'Ada@example.com'];
+
+        foreach (range(1, 3) as $ignored) {
+            $this->requestCode($payload)->assertOk();
+            $this->travel(31)->seconds();
+        }
+
+        $this->requestCode($payload)->assertTooManyRequests();
+        $this->requestCode($payload, headers: $headers)->assertOk();
+
+        // The account's own codes are limited too, one session's to half of them.
+        $this->requestCode($payload, headers: $headers)->assertTooManyRequests();
+        $this->travel(1)->hours();
+        $this->requestCode($payload, headers: $headers)->assertTooManyRequests();
+    }
+
+    /**
+     * Only the address the account confirms with is its own, so a session buys no sends to anybody else.
+     */
+    public function test_a_session_opens_no_second_budget_for_another_recipient(): void
+    {
+        $headers = $this->bearer($this->makeUser(['password' => null, 'email_verified_at' => now()]));
+
+        $this->requestCode(['email' => 'grace@example.com'])->assertOk();
+        $this->requestCode(['email' => 'grace@example.com'], headers: $headers)->assertTooManyRequests();
+    }
+
+    public function test_one_address_gets_half_of_a_recipients_day(): void
+    {
+        config(['magic-starter.otp.max_sends_per_day' => 3]);
+
+        foreach (range(1, 2) as $ignored) {
+            $this->requestCode(['email' => self::EMAIL], address: '203.0.113.7')->assertOk();
+            $this->travel(1)->hours();
+        }
+
+        $this->requestCode(['email' => self::EMAIL], address: '203.0.113.7')->assertTooManyRequests();
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+    }
+
+    public function test_a_config_from_before_the_day_limit_gets_twenty(): void
+    {
+        $otp = config('magic-starter.otp');
+        unset($otp['max_sends_per_day']);
+        config(['magic-starter.otp' => $otp]);
+
+        foreach (range(1, 20) as $send) {
+            $this->requestCode(['email' => self::EMAIL], '203.0.113.' . $send % 2)->assertOk();
+            $this->travel(20)->minutes();
+        }
+
+        $this->requestCode(['email' => self::EMAIL], '203.0.113.1')->assertTooManyRequests();
+    }
+
     public function test_the_case_of_an_email_opens_no_second_send_budget(): void
     {
         $this->requestCode(['email' => self::EMAIL])->assertOk();
@@ -1266,6 +1524,23 @@ final class OtpSignInTest extends TestCase
         ];
     }
 
+    /**
+     * The default sender only writes a log line, so nobody would ever get the code.
+     */
+    public function test_a_phone_is_no_channel_while_no_sender_is_bound(): void
+    {
+        $user = $this->makeUser(['password' => null, 'phone' => self::PHONE]);
+        $headers = $this->bearer($user);
+        $this->getJson('/auth/user', $headers)->assertJsonPath('data.identity_code_channel', 'phone');
+
+        $this->app->bind(SendsOtpCodes::class, LogOtpProvider::class);
+
+        $this->getJson('/auth/user', $headers)->assertJsonPath('data.identity_code_channel', null);
+        $this->confirmIdentity('123456', $headers)
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.code.0', __('magic-starter::social.step_up_required'));
+    }
+
     public function test_guesses_are_limited_per_account(): void
     {
         $user = $this->makeUser(['password' => null, 'email_verified_at' => now()]);
@@ -1294,10 +1569,13 @@ final class OtpSignInTest extends TestCase
 
     /**
      * @param  array<string, mixed>  $payload
+     * @param  array<string, string>  $headers
      */
-    private function requestCode(array $payload, ?string $address = null): TestResponse
+    private function requestCode(array $payload, ?string $address = null, array $headers = []): TestResponse
     {
-        return $this->fromAddress($address)->postJson('/auth/otp/send', $payload);
+        $this->app['auth']->forgetGuards();
+
+        return $this->fromAddress($address)->postJson('/auth/otp/send', $payload, $headers);
     }
 
     /**
@@ -1363,6 +1641,17 @@ final class OtpSignInTest extends TestCase
         return [
             'Authorization' => 'Bearer ' . $user->createToken('test')->plainTextToken,
         ];
+    }
+
+    /**
+     * Use up a day of four codes and the hourly one after it from other addresses.
+     */
+    private function spendTheDay(string $field, string $recipient): void
+    {
+        foreach (['203.0.113.51', '203.0.113.51', '203.0.113.52', '203.0.113.52', '203.0.113.53'] as $address) {
+            $this->requestCode([$field => $recipient], $address)->assertOk();
+            $this->travel(4)->minutes();
+        }
     }
 
     /**

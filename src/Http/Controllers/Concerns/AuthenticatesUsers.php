@@ -11,11 +11,13 @@ use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
 use AnilcanCakir\MagicStarter\Support\ConfiguredMinutes;
 use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use AnilcanCakir\MagicStarter\Support\TwoFactorChallengeToken;
+use Closure;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 
 /**
@@ -142,7 +144,7 @@ trait AuthenticatesUsers
 
         // Guarded here and not in createAuthToken(): the device-code exchange mints
         // through that one while it holds the code's row, and takes the user's first itself.
-        $token = SignInStamp::guard(
+        $token = $this->guardSignIn(
             $user,
             fn (): string => $this->createAuthToken(
                 $user,
@@ -153,6 +155,31 @@ trait AuthenticatesUsers
         );
 
         return $this->authenticatedResponse($user, $request, $token, $message);
+    }
+
+    /**
+     * Issue a sign-in's token under {@see SignInStamp::guard()}, with the deletion schedule of the locked row.
+     *
+     * The user was loaded before the lock, and a deletion scheduled since then
+     * has to be cancelled by the sign-in like any other, or the account is
+     * purged while its token still works.
+     *
+     * @param  Closure(Model&Authenticatable): string  $issue  receives the locked row
+     *
+     * @throws AuthenticationException When the account was claimed, reset or deleted since the user was loaded.
+     */
+    protected function guardSignIn(Model|Authenticatable $user, Closure $issue): string
+    {
+        return SignInStamp::guard($user, function (Model&Authenticatable $locked) use ($user, $issue): string {
+            if ($user instanceof Model) {
+                $schedule = Arr::only($locked->getAttributes(), ['deletion_scheduled_at', 'orphaned_at']);
+
+                $user->setRawAttributes([...$user->getAttributes(), ...$schedule]);
+                $user->syncOriginalAttributes(array_keys($schedule));
+            }
+
+            return $issue($locked);
+        });
     }
 
     /**
@@ -298,7 +325,7 @@ trait AuthenticatesUsers
      * Clear a deletion the user scheduled, and mark the request so the response
      * says so.
      *
-     * The rules (an orphan's schedule stays, the event that lets a host resume)
+     * The rules (what is cleared, the event that lets a host resume)
      * are {@see CancelsUserDeletion}'s. The flag rides on the REQUEST rather
      * than on the controller, because a route caches its controller instance
      * and a long-lived worker would carry one sign-in's flag into the next.

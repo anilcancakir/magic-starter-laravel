@@ -5,8 +5,11 @@ namespace AnilcanCakir\MagicStarter\Actions;
 use AnilcanCakir\MagicStarter\Contracts\ReleasesUserBilling;
 use AnilcanCakir\MagicStarter\Contracts\SchedulesUserDeletion;
 use AnilcanCakir\MagicStarter\Enums\BillingProvider;
+use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
 use AnilcanCakir\MagicStarter\Events\UserDeletionScheduled;
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Jobs\PurgeUserNow;
+use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Models\PushDevice;
 use AnilcanCakir\MagicStarter\Support\BillingReleaseFailed;
 use AnilcanCakir\MagicStarter\Support\OwnedTeams;
@@ -123,6 +126,14 @@ class ScheduleUserDeletion implements SchedulesUserDeletion
         //    a claim can remove just as well, so the caller has to hold the user's
         //    lock and find the link still there before it schedules an orphan.
         $lock = function () use ($user, $orphan): void {
+            // An approval nobody polled yet would still sign its device in, and so cancel the deletion.
+            if (Features::hasDeviceCodeFeatures()) {
+                DeviceCode::query()
+                    ->where('user_id', $user->getAuthIdentifier())
+                    ->where('status', DeviceCodeStatus::APPROVED)
+                    ->delete();
+            }
+
             $user->tokens()->delete();
 
             if (Schema::hasTable((new PushDevice)->getTable())) {
@@ -133,9 +144,10 @@ class ScheduleUserDeletion implements SchedulesUserDeletion
 
             $user->forceFill([
                 'deletion_scheduled_at' => $user->getAttribute('deletion_scheduled_at') ?? $stamp,
+                // A request made for an orphan stands on its own, whatever way in the account still has.
                 'orphaned_at' => $orphan
                     ? ($user->getAttribute('orphaned_at') ?? $stamp)
-                    : $user->getAttribute('orphaned_at'),
+                    : null,
             ])->save();
         };
 

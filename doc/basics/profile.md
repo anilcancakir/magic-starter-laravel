@@ -54,6 +54,7 @@ Updates the authenticated user's profile information.
 | **Method** | `PUT` |
 | **URI** | `user/profile` |
 | **Auth** | `auth:sanctum` |
+| **Middleware** | `throttle:magic-starter-contact-change` |
 | **Controller** | `ProfileController@update` |
 | **Request** | `UpdateProfileRequest` |
 | **Response** | `UserResource` |
@@ -73,6 +74,8 @@ Guest users may additionally pass `password` and `password_confirmation` to upgr
 When the email changes and the `email-verification` feature is enabled, `email_verified_at` is reset to `null` and a new verification notification is sent. With `email-otp` on and `email-verification` off it is reset too, without the notification: a sign-in by code proves the new address.
 
 A field that is not sent keeps its value, so one field can be updated alone.
+
+**Rate Limit:** `profile.contact_changes_per_hour` (5) requests an hour per account that name another email address or phone number, whatever the session, and one that is refused with a `422` counts too. Saving anything else is not limited, and neither is sending the address and the number the account already has. A refusal is a `429` with `Retry-After` in seconds, and nothing of the request is saved.
 
 ### Request Example
 

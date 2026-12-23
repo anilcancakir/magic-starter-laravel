@@ -74,6 +74,23 @@ class ResolveOtpUser implements ResolvesOtpUsers
     }
 
     /**
+     * The account a code to the recipient opens, or null.
+     *
+     * A phone has no unique index in every application, and a code opens the account with the lowest key on it only.
+     *
+     * @param  'email'|'phone'  $field
+     */
+    public static function firstOn(string $field, string $recipient): ?Model
+    {
+        $userModel = MagicStarter::userModel();
+
+        return $userModel::query()
+            ->where($field, $recipient)
+            ->orderBy((new $userModel)->getKeyName())
+            ->first();
+    }
+
+    /**
      * The account on the recipient, or null.
      *
      * The database decides what it calls equal, and MySQL's default collation
@@ -84,7 +101,7 @@ class ResolveOtpUser implements ResolvesOtpUsers
      */
     private function holder(string $field, string $recipient): ?Model
     {
-        $holder = MagicStarter::userModel()::query()->where($field, $recipient)->first();
+        $holder = self::firstOn($field, $recipient);
 
         if ($holder !== null
             && $field === 'email'

@@ -7,7 +7,6 @@ use AnilcanCakir\MagicStarter\Contracts\CreatesGuestUsers;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
 use AnilcanCakir\MagicStarter\Http\Requests\GuestLoginRequest;
 use AnilcanCakir\MagicStarter\Http\Resources\UserResource;
-use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
@@ -46,7 +45,7 @@ class GuestAuthController
             : false;
 
         try {
-            $token = SignInStamp::guard(
+            $token = $this->guardSignIn(
                 $user,
                 function (Model&Authenticatable $locked) use ($user, $request, $wasCreated): string {
                     // 1. The device id is no credential, so it opens nothing but a guest.
