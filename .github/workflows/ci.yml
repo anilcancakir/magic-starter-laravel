@@ -201,8 +201,9 @@ jobs:
       # MinimumBuild rides along: only PostgreSQL aborts a transaction on the read of a table not migrated yet.
       # AiModel rides along: its first-save race commits from a second connection, which SQLite cannot show.
       # AiPromptOverride rides along: only PostgreSQL aborts the save when a racing first save took its key.
+      # PushDevice rides along: a report locks its access token, and a second connection tries to delete it.
       - name: Run support tests
-        run: vendor/bin/phpunit --filter 'Support|AiRunResource|RewriteStoredClassNames|DeviceCode|MinimumBuild|RemoteSwitch|AiModel|AiPromptOverride'
+        run: vendor/bin/phpunit --filter 'Support|AiRunResource|RewriteStoredClassNames|DeviceCode|MinimumBuild|RemoteSwitch|AiModel|PushDevice|AiPromptOverride'
 
   lint:
     runs-on: ubuntu-latest

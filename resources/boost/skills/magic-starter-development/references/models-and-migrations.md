@@ -21,7 +21,7 @@ A relation never names `App\Models\*`. Model classes come from `MagicStarter::us
 ### The user traits
 
 - `HasProfilePhoto`: `getProfilePhotoUrlAttribute()` returns the configured disk's URL when `profile_photo_path` is set, and null otherwise, so the client draws its own initials.
-- `HasNotifications`: `notificationSettings()` (a `MorphMany<NotificationSetting, $this>`), `prefers()` with its three-step fallback (an unregistered type allows, a stored override wins, then the registry defaults), and `routeNotificationForOneSignal()` returning `['external_id' => [MagicStarter::onesignalExternalIdPrefix() . $this->getKey()]]` for the `OneSignalChannel` driver.
+- `HasNotifications`: `notificationSettings()` (a `MorphMany<NotificationSetting, $this>`), `prefers()` with its three-step fallback (an unregistered type allows, a stored override wins, then the registry defaults), and `routeNotificationForOneSignal()` returning `['external_id' => [MagicStarter::onesignalExternalIdPrefix() . $this->getKey()]]`, the alias the account's registered push devices carry.
 - `HasTeams`: `ownedTeams()`, `teams()` (with the pivot), `personalTeam()`, `allTeams()`, `currentTeam()`, `getCurrentTeamOrPersonal()`, `belongsToTeam()`, `ownsTeam()` and `hasTeamRole()`, which reads `pivot->role`.
 - `HasGuestSupport`: `isGuest()` reads `is_guest`; `isRegistered()` is true for a non-guest with an email and password or a phone and password. A guest may have a null email and a null password, so guard both.
 - `TwoFactorAuthenticatable`: `two_factor_secret` and `two_factor_recovery_codes` are encrypted; `twoFactorSecret()` and `recoveryCodes()` decrypt them. Check `hasEnabledTwoFactorAuthentication()` (a non-null `two_factor_confirmed_at`) before you rely on a secret.

@@ -39,11 +39,14 @@
 - `enabled` follows a stored override and falls back to the registry default.
 - A locked channel cannot be toggled, so the client shows it disabled; `NotificationPreferenceRegistry::locked()` lists them per type.
 
-### OneSignal routing targets an alias (SDK v5)
+### A push goes to the registered devices
 
-- `routeNotificationForOneSignal()` returns `['external_id' => [MagicStarter::onesignalExternalIdPrefix() . $this->getKey()]]`.
-- The prefix (`magic-starter.onesignal.external_id_prefix`, default `user_`) exists because OneSignal rejects a bare numeric external id, and it has to match the client's `Notify.initializePush(prefix + user.id)`; a mismatch is accepted and delivered to nobody.
-- The driver is `AnilcanCakir\MagicStarter\Notifications\Channels\OneSignalChannel`, which passes the aliases to `\onesignal\client\model\Notification::setIncludeAliases()`.
+- `AnilcanCakir\MagicStarter\Notifications\Channels\OneSignalChannel` sends a push to a user to `PushDevice::subscriptionIdsFor($user)`: the `push_devices` rows that are `on`, carry a subscription id and carry the user's own external id. No such row means no call to OneSignal; a warning is logged hourly while nothing in the application registers. It never adds the account's alias.
+- The client registers its device through `POST devices/push-state` (needs `notifications` and `onesignal`), so the app sets `notifications.push_state.report_path` and `release_path` and calls `Notify.pushState.watch()` in a provider's `boot()`. Do not work around a missing row by setting `include_aliases` in the notification: that skips the check for a live session.
+- A row belongs to the access token of its report (`personal_access_token_id`) and is deleted with it, by a foreign key: sign-out, an ended session, a revoked or pruned token. It counts only while the token signs in (`Support\TokenLife::isLive()`: `expires_at`, `sanctum.expiration`, the idle limit). A row without a token (from before the column, or from a cookie session) counts for `onesignal.untied_device_days` (30) after its last report.
+- A payload that sets a target itself (`include_aliases`, `include_subscription_ids`, `included_segments`, `filters`, or an email, phone or token list) is sent as it is, because OneSignal takes one targeting method per message.
+- `routeNotificationForOneSignal()` returns `['external_id' => [MagicStarter::onesignalExternalIdPrefix() . $this->getKey()]]`. It is the alias a device has to be subscribed under to count, and the target of a payload whose `target_channel` is not `push` (SMS). A notifiable that is not the user model is addressed through it on push too, and is refused with an `InvalidArgumentException` without it.
+- The prefix (`magic-starter.onesignal.external_id_prefix`, default `user_`) exists because OneSignal rejects a bare numeric external id, and it has to match the client's `Notify.initializePush(prefix + user.id)`; a device reported under another id gets a 422 and no push.
 
 ### Consumer pattern
 

@@ -655,7 +655,7 @@ browser session on an unknown desktop.
 | **Controller** | `SessionController@destroy` |
 | **Request** | `ConfirmPasswordRequest` |
 
-Requires password confirmation. The `{token}` parameter is the token ID. Returns `404` if the token does not belong to the authenticated user.
+Requires password confirmation. The `{token}` parameter is the token ID. Returns `404` if the token does not belong to the authenticated user. The device that session registered for [push](./notifications.md#where-a-push-goes) is removed with it.
 
 #### Request Example
 
@@ -688,7 +688,7 @@ Content-Type: application/json
 | **Controller** | `SessionController@destroyOther` |
 | **Request** | `DestroyOtherSessionsRequest` (extends `ConfirmPasswordRequest`) |
 
-Deletes all tokens except the one making the request. Requires password confirmation. Guest users without a password may skip the password field.
+Deletes all tokens except the one making the request, and the push devices registered with them. Requires password confirmation. Guest users without a password may skip the password field.
 
 #### Request Example
 

@@ -9,6 +9,7 @@ use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\SupportConversation;
 use AnilcanCakir\MagicStarter\Models\SupportMessage;
 use AnilcanCakir\MagicStarter\Support\OwnedTeams;
+use AnilcanCakir\MagicStarter\Support\TokenLife;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -96,16 +97,8 @@ class ClaimGuestAccount implements ClaimsGuestAccounts
         //    token refused by every other route and still able to move an
         //    account's rows.
         //
-        //    The second comparison mirrors `Guard::isValidAccessToken`, falsy
-        //    expiration included: Sanctum reads 0 and null alike as "no window".
-        //    The idle limit needs no line here: `findToken` answers null for it.
-        if ($token->expires_at !== null && $token->expires_at->isPast()) {
-            return null;
-        }
-
-        $expiration = (int) config('sanctum.expiration');
-
-        if ($expiration > 0 && ! $token->created_at?->gt(now()->subMinutes($expiration))) {
+        //    The rules themselves are {@see TokenLife::isLive()}'s.
+        if (! TokenLife::isLive($token)) {
             return null;
         }
 

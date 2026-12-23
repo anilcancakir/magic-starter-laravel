@@ -179,6 +179,7 @@ Every key available in `config/magic-starter.php`:
 | `token_expiration_minutes` | `null` | Lifetime in minutes of every authentication token the package issues (login, registration, the token handed out once a 2FA challenge is completed, OTP, guest, social). The 2FA challenge token itself lives for `two_factor.challenge_token_ttl` only. When both this and `remember_me_expiration_minutes` are `null`, tokens do not expire unless `sanctum.expiration` says so |
 | `remember_me_expiration_minutes` | `null` | Lifetime in minutes that replaces `token_expiration_minutes` for a password sign-in that sent `remember_me: true` (including the 2FA challenge that finishes it); `null`, `0` or an empty value falls back to `token_expiration_minutes`. Set both keys, with this one at least as long as the other, and keep `sanctum.expiration` `null` or at least as long as this one (Sanctum's guard also ages a token by its creation time). With only this key set, a sign-in without `remember_me` gets a token that never expires |
 | `token_idle_minutes` | `env('MAGIC_STARTER_TOKEN_IDLE')`, `null` | Minutes a token may go unused before it is refused with 401, counted from its last use; `null`, `0` or an empty value is off. See [Idle Tokens](#idle-tokens) |
+| `onesignal.untied_device_days` | `env('MAGIC_STARTER_PUSH_UNTIED_DEVICE_DAYS', 30)` | Days a push device tied to no access token counts after its last report. Anything but a positive number reads as 30. See [Where a push goes](../basics/notifications.md#where-a-push-goes) |
 | `auth.email` | `true` | Whether email-based authentication is accepted for login and registration |
 | `auth.phone` | `false` | Whether phone-based authentication is accepted for login and registration |
 | `registration.requires_name` | `env('MAGIC_STARTER_REGISTRATION_REQUIRES_NAME', true)` | Whether `POST auth/register` refuses a request without a `name`, see [Registering Without a Name](../basics/authentication.md#registering-without-a-name) |
@@ -553,6 +554,7 @@ All environment variables recognized by the package:
 | `MAGIC_STARTER_TOKEN_EXPIRATION` | `token_expiration_minutes` | `null` | Lifetime in minutes of every issued token |
 | `MAGIC_STARTER_REMEMBER_ME_EXPIRATION` | `remember_me_expiration_minutes` | `null` | Lifetime in minutes of a token from a password sign-in with `remember_me: true` |
 | `MAGIC_STARTER_TOKEN_IDLE` | `token_idle_minutes` | `null` | Minutes a token may go unused before it is refused |
+| `MAGIC_STARTER_PUSH_UNTIED_DEVICE_DAYS` | `onesignal.untied_device_days` | `30` | Days a push device tied to no access token counts after its last report |
 | `MAGIC_STARTER_AUTH_EMAIL` | `auth.email` | `true` | Enable email-based authentication |
 | `MAGIC_STARTER_AUTH_PHONE` | `auth.phone` | `false` | Enable phone-based authentication |
 | `MAGIC_STARTER_REGISTRATION_REQUIRES_NAME` | `registration.requires_name` | `true` | Refuse a registration without a name |
