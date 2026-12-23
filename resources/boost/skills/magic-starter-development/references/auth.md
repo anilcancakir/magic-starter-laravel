@@ -56,6 +56,12 @@
 - `POST email/verification-notification` is unaffected: its own request, its own instance.
 - With the `email-verification` feature off, the trait sends nothing.
 
+### Holding an account until its address is proven
+
+- The user resource sends `requires_email_verification`, decided by `requiresEmailVerification()` on the user model (`MustVerifyEmail` trait); override it there, not in the resource. True only with the feature on, a non-guest, an address, an empty `email_verified_at` and no confirmed, unrevoked provider link. A phone code leaves no mark, so a phone never counts.
+- `RequireVerifiedEmail` answers 403 `email_unverified` on it. The package puts it on no route; add it after `auth:sanctum` on your own. Laravel's `verified` sends no `code` and also stops an account only a provider proved.
+- Load `socialAccounts` with a list of users, or each unproven one costs a query.
+
 ### Social sign-up and a pre-verified email
 
 - Social sign-up goes through `CreatesUsersFromProvider`, not `CreatesUsers`. It force-creates a passwordless user with `email_verified_at` set to now when the provider vouched for the address, fires `Registered`, and fires `Verified` in that case.

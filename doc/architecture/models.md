@@ -472,6 +472,8 @@ Overrides Laravel's default `MustVerifyEmail` contract implementation with guest
 
 **`hasVerifiedEmail(): bool`** - guests are treated as verified (they have no email address, so the `verified` middleware must not block them). Internally calls `method_exists($this, 'isGuest')` before using `isGuest()` to avoid coupling to `HasGuestSupport`.
 
+**`requiresEmailVerification(): bool`** - whether an app should hold the account until its address is proven, the value of `requires_email_verification` in the user payload and the question `RequireVerifiedEmail` asks. Override it on the model to decide otherwise; the rules are in [Profile Management](../basics/profile.md#requires-email-verification).
+
 **`markEmailAsVerified(): bool`** - sets `email_verified_at` with a quiet save and fires `Verified`.
 
 **`markEmailAsUnverified(): bool`** - clears `email_verified_at` with a plain `save()`. Laravel 13 added it to the contract, so a user model that extends `Model` rather than `Foundation\Auth\User` gets it from this trait.

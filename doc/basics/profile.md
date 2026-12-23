@@ -9,6 +9,7 @@ The JSON endpoints a signed-in user manages their own profile with: details, pas
 - [Profile Photo](#profile-photo)
 - [HasProfilePhoto Trait](#has-profile-photo-trait)
 - [Email Verification](#email-verification)
+  - [Who Has to Verify](#requires-email-verification)
 - [Settings API](#settings-api)
 - [Newsletter Subscription](#newsletter)
   - [Consent Record](#newsletter-consent)
@@ -98,6 +99,7 @@ Content-Type: application/json
         "phone": "+15551234567",
         "is_guest": false,
         "email_verified_at": "2025-01-15T10:30:00.000000Z",
+        "requires_email_verification": false,
         "locale": "en",
         "timezone": "America/New_York",
         "profile_photo_url": null,
@@ -343,6 +345,46 @@ Sends a signed verification link to the authenticated user's email address.
 POST /email/verification-notification
 Authorization: Bearer {token}
 ```
+
+<a name="requires-email-verification"></a>
+### Who Has to Verify
+
+Every user payload carries `requires_email_verification`, a boolean a client can hold an account on. It is `true` only when all of these are so:
+
+- the `email-verification` feature is on and the user model uses the package's `MustVerifyEmail` trait,
+- the account is not a guest and has an email address,
+- `email_verified_at` is empty,
+- no provider link proved the owner of the account. A link counts when it is confirmed (`owner_confirmed`) and not revoked, while `social-login` is on. It proves the owner, not the current address: it still counts after the address changed.
+
+A sign-in with a mailed code sets `email_verified_at`, so it proves the address. A sign-in with a code sent to a phone is not recorded, and a phone number can be typed into the profile, so a phone never counts: an account that signed in by phone and added an address afterwards answers `true`. An application that records the proof itself overrides the method.
+
+`requiresEmailVerification()` on the user model decides it, so override it there:
+
+```php
+// In the class body, with the package's trait imported at the top of the file.
+use MustVerifyEmail {
+    requiresEmailVerification as starterRequiresEmailVerification;
+}
+
+public function requiresEmailVerification(): bool
+{
+    return $this->phone_verified_at === null && $this->starterRequiresEmailVerification();
+}
+```
+
+In a list, load the relation with the users (`User::with('socialAccounts')`); otherwise each unproven account asks for its links.
+
+To refuse such an account on the server too, put the middleware on your own routes. The package puts it on none:
+
+```php
+use AnilcanCakir\MagicStarter\Http\Middleware\RequireVerifiedEmail;
+
+Route::middleware(['auth:sanctum', RequireVerifiedEmail::class])->group(function () {
+    // ...
+});
+```
+
+It answers `403` with `{"message": "...", "code": "email_unverified"}`. Laravel's own `verified` middleware works as well, with two differences: its 403 carries no `code`, and it stops an account that only a provider proved, where `requires_email_verification` is `false`.
 
 ---
 

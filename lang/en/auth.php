@@ -81,6 +81,7 @@ return [
      * Email verification. `already_verified` answers 200 from both the resend
      * and the verify endpoint, so the one sentence has to read sensibly to
      * somebody who just clicked a link and to somebody who just asked for one.
+     * `required` refuses an unproven account on the routes the host gates.
      */
     'verification' => [
         'already_verified' => 'Email already verified.',
@@ -88,6 +89,7 @@ return [
         'link_sent' => 'Verification link sent.',
         'invalid_link' => 'Invalid verification link.',
         'verified' => 'Email verified successfully.',
+        'required' => 'Confirm your email address to continue.',
     ],
 
     /*

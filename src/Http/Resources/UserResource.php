@@ -49,6 +49,10 @@ class UserResource extends JsonResource
             'phone' => $this->phone,
             'is_guest' => (bool) $this->is_guest,
             'email_verified_at' => $this->email_verified_at,
+            // Always sent, so a client can tell "no" from an older server; a model
+            // without the package's `MustVerifyEmail` verifies nothing.
+            'requires_email_verification' => method_exists($this->resource, 'requiresEmailVerification') &&
+                $this->resource->requiresEmailVerification(),
             'locale' => $this->locale,
             'timezone' => $this->timezone,
             'profile_photo_url' => $this->profile_photo_url,

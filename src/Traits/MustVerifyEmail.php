@@ -5,6 +5,7 @@ namespace AnilcanCakir\MagicStarter\Traits;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Notifications\VerifyEmailNotification;
 use Illuminate\Auth\Events\Verified;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
 trait MustVerifyEmail
@@ -24,6 +25,38 @@ trait MustVerifyEmail
         }
 
         return $this->email_verified_at !== null;
+    }
+
+    /**
+     * Whether an app should hold this account until its address is proven.
+     *
+     * The one place that decides it: the user resource publishes it as `requires_email_verification` and
+     * `RequireVerifiedEmail` refuses on it. Override it on the user model to decide otherwise.
+     *
+     * True while `email-verification` is on, for an account whose address is unproven and that no provider link
+     * proved either. Such a link is confirmed (`owner_confirmed`) and not revoked. A mailed sign-in code sets
+     * `email_verified_at`, so it is covered; a code sent to a phone leaves no mark, so a phone never counts here.
+     *
+     * The links are read through the relation, only for an unproven address: load `socialAccounts` with a list.
+     */
+    public function requiresEmailVerification(): bool
+    {
+        if (! Features::hasEmailVerificationFeatures()
+            || (string) $this->email === ''
+            || $this->is_guest
+            || $this->hasVerifiedEmail()
+        ) {
+            return false;
+        }
+
+        if (! Features::hasSocialLoginFeatures() || ! method_exists($this, 'socialAccounts')) {
+            return true;
+        }
+
+        return ! $this->socialAccounts->contains(
+            static fn (Model $link): bool => $link->getAttribute('owner_confirmed')
+                && $link->getAttribute('revoked_at') === null,
+        );
     }
 
     /**
