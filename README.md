@@ -116,7 +116,7 @@ A device without a keyboard (a TV) asks `POST auth/device/code` for a code pair,
 
 ## Profile, sessions and account deletion
 
-Profile and password updates, profile photos, the extended profile fields, and the list of signed-in devices with revocation of one or all the others. Deleting an account schedules it: every token is revoked at once, a sign-in during the grace period (`MAGIC_STARTER_ACCOUNT_DELETION_GRACE_DAYS`, 30 by default) cancels it, and `immediately: true` asks for deletion at once. The purge itself is `magic-starter:purge-deleted-users`, which the package registers and does not schedule: without your schedule line nobody is ever deleted. See [Profile](https://anilcancakir.com/magic-starter-laravel/docs/basics/profile) and [Account deletion](https://anilcancakir.com/magic-starter-laravel/docs/basics/account-deletion).
+Profile and password updates, profile photos, the extended profile fields, and the list of signed-in devices with revocation of one or all the others. Deleting an account schedules it: every token is revoked at once, a sign-in during the grace period (`MAGIC_STARTER_ACCOUNT_DELETION_GRACE_DAYS`, 30 by default) cancels it, and `immediately: true` asks for deletion at once unless `MAGIC_STARTER_ACCOUNT_DELETION_ALLOW_IMMEDIATE` is `false`. The purge itself is `magic-starter:purge-deleted-users`, which the package registers and does not schedule: without your schedule line nobody is ever deleted. See [Profile](https://anilcancakir.com/magic-starter-laravel/docs/basics/profile) and [Account deletion](https://anilcancakir.com/magic-starter-laravel/docs/basics/account-deletion).
 
 ## Teams
 
