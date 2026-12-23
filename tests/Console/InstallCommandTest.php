@@ -603,6 +603,7 @@ final class InstallCommandTest extends TestCase
         $users = glob(database_path('migrations/*_create_users_table.php')) ?: [];
 
         $this->assertCount(1, $announcements);
+        $this->assertCount(1, glob(database_path('migrations/*_create_announcement_changes_table.php')) ?: []);
         $this->assertTrue(basename($announcements[0]) > basename($users[0]));
         $this->assertStringContainsString(
             "\n        \\AnilcanCakir\\MagicStarter\\Features::announcements(),",

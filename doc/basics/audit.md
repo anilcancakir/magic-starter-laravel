@@ -95,6 +95,7 @@ Key columns are strings, so one column holds integer and UUID keys alike. A row 
 | `Audit` | The trail itself. |
 | `AiRun`, `AiRunAttempt` | The AI run log, already a history with its own pruning. |
 | `AiPromptOverrideVersion` | The versions of a prompt override, already a history. |
+| `AnnouncementChange` | The history of an announcement; the `Announcement` it belongs to is recorded. |
 | `AiModelSettingsVersion` | The history of the AI model settings; the `AiModelOverride` it belongs to is recorded. |
 | `BillingEvent` | The billing history, already a history. |
 | `SupportMessageAttachment` | Its rows carry no `user_id`, so an erasure looking up a user's related rows could not find their audit copies (only the ones the user made as the actor). |

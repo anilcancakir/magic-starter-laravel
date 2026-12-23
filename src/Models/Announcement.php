@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 
@@ -121,6 +122,75 @@ class Announcement extends Model
     public function updater(): BelongsTo
     {
         return $this->belongsTo(MagicStarter::userModel(), 'updated_by');
+    }
+
+    /**
+     * Who created, changed and withdrew the notice, kept after it was withdrawn.
+     *
+     * @return HasMany<AnnouncementChange, $this>
+     */
+    public function changes(): HasMany
+    {
+        return $this->hasMany(AnnouncementChange::class);
+    }
+
+    /**
+     * Everything staff decide about the notice, in one order whatever order it was sent in, so two
+     * equal states are identical. Both moments are ISO 8601 in UTC.
+     *
+     * @return array{
+     *     title: array<string, string>,
+     *     body: array<string, string>,
+     *     severity: string,
+     *     audience: string,
+     *     platforms: list<string>|null,
+     *     dismissible: bool,
+     *     starts_at: string,
+     *     ends_at: string,
+     * }
+     */
+    public function historyState(): array
+    {
+        [$title, $body, $platforms] = [$this->title, $this->body, $this->platforms];
+        ksort($title);
+        ksort($body);
+
+        if ($platforms !== null) {
+            sort($platforms);
+        }
+
+        return [
+            'title' => $title,
+            'body' => $body,
+            'severity' => $this->severity->value,
+            'audience' => $this->audience,
+            'platforms' => $platforms,
+            'dismissible' => $this->dismissible,
+            'starts_at' => $this->starts_at->toIso8601ZuluString(),
+            'ends_at' => $this->ends_at->toIso8601ZuluString(),
+        ];
+    }
+
+    /**
+     * Keep who made the change just written and what it replaced. Call it in the transaction of the
+     * change; one that changed nothing leaves no row, nor does any before the history migration has run.
+     *
+     * @param  Authenticatable  $actor  Recorded without a name when it is not of the user model.
+     * @param  array<string, mixed>|null  $before  {@see historyState()} read before the change, null for a new notice.
+     */
+    public function recordChange(Authenticatable $actor, ?array $before): void
+    {
+        $after = $this->trashed() ? null : $this->historyState();
+
+        if ($before === $after || ! AnnouncementChange::tableExists()) {
+            return;
+        }
+
+        $this->changes()->create([
+            'changed_by' => self::actorKey($actor),
+            'old_state' => $before,
+            'new_state' => $after,
+        ]);
     }
 
     /**

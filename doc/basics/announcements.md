@@ -6,6 +6,7 @@ Time-boxed in-app notices that staff publish per locale and audience in the admi
 - [Introduction](#introduction)
 - [Enabling](#enabling)
 - [Managing Announcements](#managing-announcements)
+- [History](#history)
 - [List Announcements](#list-announcements)
 - [Reading Announcements in Your Own Code](#in-process)
 - [Audiences of Your Own](#host-audiences)
@@ -46,19 +47,23 @@ Announcements are opt-in:
 ],
 ```
 
-Run `php artisan magic-starter:install --features=announcements` to publish the migration, then `php artisan migrate`. To add it by hand, copy the one file:
+Run `php artisan magic-starter:install --features=announcements` to publish the two migrations, then `php artisan migrate`. To add them by hand, copy the files:
 
 ```bash
-cp vendor/anilcancakir/magic-starter-laravel/database/migrations/create_announcements_table.php \
-    "database/migrations/$(date +%Y_%m_%d_%H%M%S)_create_announcements_table.php"
+for name in create_announcements_table create_announcement_changes_table; do
+    cp "vendor/anilcancakir/magic-starter-laravel/database/migrations/$name.php" \
+        "database/migrations/$(date +%Y_%m_%d_%H%M%S)_$name.php"
+done
 php artisan migrate
 ```
+
+An application that used announcements before their history existed copies `create_announcement_changes_table` only. Until that migration has run, every write works as before, no history is kept and the panel shows none.
 
 Do not publish the `magic-starter-migrations` tag for this, because that tag publishes the migrations of every feature.
 
 While the feature is off, the route is not registered and the panel shows no resource. The public settings endpoint reports `features.announcements`, so a client can tell whether to ask.
 
-The migration creates `announcements`:
+The first migration creates `announcements`:
 
 | Column | Type | Description |
 |--------|------|-------------|
@@ -74,6 +79,17 @@ The migration creates `announcements`:
 | `created_by`, `updated_by` | string\|null | The staff users who wrote it and changed it last. |
 | `deleted_at` | timestamp\|null | When it was withdrawn. |
 
+The second one creates `announcement_changes`, the [history](#history):
+
+| Column | Type | Description |
+|--------|------|-------------|
+| `id` | string | Primary key (UUID or integer per app config). |
+| `announcement_id` | string | The notice that changed. |
+| `changed_by` | string\|null | The staff user who changed it, `null` once that account is deleted. |
+| `old_state` | json\|null | The notice before the change, `null` when it was created. |
+| `new_state` | json\|null | The notice after the change, `null` when it was withdrawn. |
+| `created_at` | timestamp\|null | When it was changed. |
+
 ---
 
 <a name="managing-announcements"></a>
@@ -87,6 +103,18 @@ With the feature on, the admin panel mounts an Announcements resource under the 
 - Deleting withdraws the notice at once. It is a soft delete: the row stays with whoever withdrew it in `updated_by`, staff can still read it through the list's trashed filter, and it cannot be edited or published again.
 
 Drop the resource with `->withoutResources(['announcements'])`, or swap it with `->resource('announcements', AnnouncementResource::class)`. See [Admin Panel](admin-panel.md#configuring-the-plugin) for the other plugin options. Every write the panel makes goes through the [action contracts](#overriding-the-actions) below.
+
+<a name="history"></a>
+### History
+
+The edit page and the page of a withdrawn notice show a History table, newest change first: when, who, and each value that changed, before and after. A created notice lists every value under After, a withdrawn one under Before.
+
+- One row is written per create, update and delete, in the transaction of the change, so neither is stored without the other. A save that changes nothing and a refused write leave no row.
+- A state holds `title`, `body`, `severity`, `audience`, `platforms`, `dismissible`, `starts_at` and `ends_at`.
+- Deleting a staff account empties `changed_by` and keeps the row.
+- The history of a notice from before it existed starts with the next change. The package prunes no row.
+
+Read it in your own code through `$announcement->changes()`.
 
 ---
 
@@ -221,6 +249,8 @@ $this->app->bind(CreatesAnnouncements::class, \App\Actions\CreateAnnouncement::c
 Bind in `register()`, not `boot()`. The default update action validates through the default create action, so bind both when you change the rules. The actions do not check who calls them: the panel's gate does, so authorise the user yourself before you call one from your own code.
 
 A model event of your app that returns `false` stops the write. The default actions then store nothing and throw a `ValidationException`, which the panel shows as a notification.
+
+The default actions write the [history](#history). An action of your own that does not call them keeps it with `$announcement->recordChange($user, $before)`, in the transaction of the change: `$before` is `$announcement->historyState()` read from the locked row before the write, and `null` for a new notice.
 
 <a name="gotchas"></a>
 ## Gotchas

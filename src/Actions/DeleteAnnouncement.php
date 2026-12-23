@@ -28,6 +28,8 @@ class DeleteAnnouncement implements DeletesAnnouncements
             // The caller's copy may be stale, so the stored row decides and takes the write.
             $stored = Announcement::withTrashed()->lockForUpdate()->findOrFail($announcement->getKey());
 
+            $before = $stored->trashed() ? null : $stored->historyState();
+
             // A soft delete writes only its own timestamps, so the actor is saved first; the
             // refusal rolls that back, or a notice still live would name a withdrawer.
             if (! $stored->trashed()
@@ -37,6 +39,8 @@ class DeleteAnnouncement implements DeletesAnnouncements
                     'announcement' => __('magic-starter::admin_misc.announcements.stopped'),
                 ]);
             }
+
+            $stored->recordChange($user, $before);
 
             $announcement->setRawAttributes($stored->getAttributes(), true);
         });

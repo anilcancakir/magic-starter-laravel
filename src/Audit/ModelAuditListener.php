@@ -7,6 +7,7 @@ use AnilcanCakir\MagicStarter\Models\AiModelSettingsVersion;
 use AnilcanCakir\MagicStarter\Models\AiPromptOverrideVersion;
 use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Models\AiRunAttempt;
+use AnilcanCakir\MagicStarter\Models\AnnouncementChange;
 use AnilcanCakir\MagicStarter\Models\BillingEvent;
 use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Models\SupportFeedback;
@@ -156,6 +157,7 @@ class ModelAuditListener
             || $model instanceof AiPromptOverrideVersion
             || $model instanceof AiRun
             || $model instanceof AiRunAttempt
+            || $model instanceof AnnouncementChange
             || $model instanceof BillingEvent
             || $model instanceof DeviceCode
             || $model instanceof SupportMessageAttachment

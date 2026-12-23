@@ -329,6 +329,15 @@ return [
                 'success' => 'Duyuru silindi',
             ],
         ],
+        'history' => [
+            'title' => 'Geçmiş',
+            'created_at' => 'Ne zaman',
+            'actor' => 'Kim',
+            'old_state' => 'Önce',
+            'new_state' => 'Sonra',
+            'yes' => 'Evet',
+            'no' => 'Hayır',
+        ],
     ],
 
     'dashboard' => [

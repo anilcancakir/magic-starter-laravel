@@ -14,6 +14,7 @@ use AnilcanCakir\MagicStarter\Models\AiPromptOverride;
 use AnilcanCakir\MagicStarter\Models\AiPromptOverrideVersion;
 use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Models\AiRunAttempt;
+use AnilcanCakir\MagicStarter\Models\AnnouncementChange;
 use AnilcanCakir\MagicStarter\Models\BillingEvent;
 use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Models\PushDevice;
@@ -336,6 +337,19 @@ final class ModelAuditListenerTest extends TestCase
             'key' => 'incident.analysis',
             'body' => 'Analyse the incident.',
             'default_hash' => str_repeat('a', 64),
+        ]);
+
+        $this->assertSame(0, Audit::query()->count());
+    }
+
+    public function test_the_history_of_an_announcement_is_never_audited(): void
+    {
+        $this->migrate(true);
+        (require __DIR__ . '/../../database/migrations/create_announcement_changes_table.php')->up();
+
+        AnnouncementChange::query()->create([
+            'announcement_id' => '9f0c2a1e-5f0b-4c55-9a51-0d5b7d0e8a11',
+            'new_state' => ['title' => ['en' => 'Maintenance']],
         ]);
 
         $this->assertSame(0, Audit::query()->count());

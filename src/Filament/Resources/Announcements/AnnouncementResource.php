@@ -11,6 +11,7 @@ use AnilcanCakir\MagicStarter\Filament\Resources\Announcements\Pages\CreateAnnou
 use AnilcanCakir\MagicStarter\Filament\Resources\Announcements\Pages\EditAnnouncement;
 use AnilcanCakir\MagicStarter\Filament\Resources\Announcements\Pages\ListAnnouncements;
 use AnilcanCakir\MagicStarter\Filament\Resources\Announcements\Pages\ViewAnnouncement;
+use AnilcanCakir\MagicStarter\Filament\Resources\Announcements\RelationManagers\ChangesRelationManager;
 use AnilcanCakir\MagicStarter\Filament\Resources\Announcements\Schemas\AnnouncementForm;
 use AnilcanCakir\MagicStarter\Filament\Resources\MagicStarterResource;
 use AnilcanCakir\MagicStarter\Filament\Support\ContractAction;
@@ -114,6 +115,13 @@ class AnnouncementResource extends MagicStarterResource
                 ['record' => $record],
             ))
             ->defaultSort('starts_at', 'desc');
+    }
+
+    public static function getRelations(): array
+    {
+        return [
+            ChangesRelationManager::class,
+        ];
     }
 
     public static function getPages(): array

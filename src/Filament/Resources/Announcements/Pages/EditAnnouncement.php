@@ -5,6 +5,7 @@ namespace AnilcanCakir\MagicStarter\Filament\Resources\Announcements\Pages;
 use AnilcanCakir\MagicStarter\Contracts\DeletesAnnouncements;
 use AnilcanCakir\MagicStarter\Filament\Concerns\WritesThroughContracts;
 use AnilcanCakir\MagicStarter\Filament\Resources\Announcements\AnnouncementResource;
+use AnilcanCakir\MagicStarter\Filament\Resources\Announcements\RelationManagers\ChangesRelationManager;
 use AnilcanCakir\MagicStarter\Filament\Support\ContractAction;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\EditRecord;
@@ -15,6 +16,11 @@ class EditAnnouncement extends EditRecord
     use WritesThroughContracts;
 
     protected static string $resource = AnnouncementResource::class;
+
+    protected function afterSave(): void
+    {
+        $this->dispatch(ChangesRelationManager::ANNOUNCEMENT_SAVED);
+    }
 
     /**
      * A plain action rather than Filament's delete action: that one calls
