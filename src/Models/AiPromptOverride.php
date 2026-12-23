@@ -2,7 +2,9 @@
 
 namespace AnilcanCakir\MagicStarter\Models;
 
+use AnilcanCakir\MagicStarter\Enums\AiPromptOverrideChange;
 use AnilcanCakir\MagicStarter\Support\ConditionallyUsesUuids;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -76,7 +78,7 @@ class AiPromptOverride extends Model
     }
 
     /**
-     * Every body saved under this key, newest first, those of an earlier, deleted override included.
+     * Every save and removal under this key, newest first, those of an earlier, deleted override included.
      *
      * The id decides between two rows of one second: both kinds of key grow with time.
      *
@@ -114,9 +116,32 @@ class AiPromptOverride extends Model
     }
 
     /**
+     * Record that the staff user removed this override, with the body it had. Nothing is recorded until
+     * `add_change_to_ai_prompt_override_versions_table` has run.
+     *
+     * Call it in the transaction of the delete, after it.
+     *
+     * @throws RuntimeException When a listener cancelled the record, so the delete rolls back with it.
+     */
+    public function recordRemoval(Authenticatable $actor): void
+    {
+        if (! AiPromptOverrideVersion::recordsRemovals()) {
+            return;
+        }
+
+        $this->recordVersion([
+            'change' => AiPromptOverrideChange::REMOVED,
+            'body' => $this->body,
+            'default_hash' => $this->default_hash,
+            'saved_by' => $actor->getAuthIdentifier(),
+        ]);
+    }
+
+    /**
      * Add a version of this key and remember it in {@see self::$recordedVersion}.
      *
-     * @param  array<string, mixed>  $attributes  The `body`, its `default_hash`, and `saved_by` or `created_at`.
+     * @param  array<string, mixed>  $attributes  The `body`, its `default_hash`, and `saved_by`, `created_at` or
+     *                                            `change`, which is a save when left out.
      *
      * @throws RuntimeException When a listener cancelled the insert, so the surrounding transaction rolls back.
      */

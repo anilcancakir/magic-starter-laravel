@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Tests\Actions;
 
 use AnilcanCakir\MagicStarter\Contracts\DeletesAiPromptOverrides;
 use AnilcanCakir\MagicStarter\Contracts\SavesAiPromptOverrides;
+use AnilcanCakir\MagicStarter\Enums\AiPromptOverrideChange;
 use AnilcanCakir\MagicStarter\Models\AiPromptOverride;
 use AnilcanCakir\MagicStarter\Models\AiPromptOverrideVersion;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptOverrideWriteFailed;
@@ -96,6 +97,104 @@ class AiPromptOverrideVersionsTest extends TestCase
 
         $this->assertSame(0, AiPromptOverride::query()->count());
         $this->assertSame(['First wording.'], AiPromptOverrideVersion::query()->pluck('body')->all());
+    }
+
+    #[DataProvider('keyModes')]
+    public function test_a_delete_records_who_removed_what_and_when(bool $useUuids): void
+    {
+        $this->migrate($useUuids, removals: true);
+        $staff = $this->staff();
+        $remover = ConcreteUser::query()->create([
+            'name' => 'Remover',
+            'email' => 'remover@example.com',
+            'password' => 'secret-password',
+        ]);
+        $override = $this->save($staff, 'First wording.');
+
+        $this->freezeSecond(function (Carbon $now) use ($remover, $override): void {
+            app(DeletesAiPromptOverrides::class)->delete($remover, $override);
+
+            $removal = AiPromptOverrideVersion::newestFor(self::KEY);
+            $this->assertTrue($removal?->isRemoval());
+            $this->assertTrue($removal->savedBy?->is($remover));
+            $this->assertTrue($now->equalTo($removal->created_at));
+            $this->assertSame('First wording.', $removal->body);
+        });
+
+        $this->assertSame(
+            [AiPromptOverrideChange::SAVED, AiPromptOverrideChange::REMOVED],
+            AiPromptOverrideVersion::query()->orderBy('id')->get()->pluck('change')->all(),
+        );
+    }
+
+    public function test_a_delete_of_an_unversioned_body_keeps_the_body_and_then_the_removal(): void
+    {
+        $this->migrate(removals: true);
+        $staff = $this->staff();
+        $override = $this->unversioned('Wording from before the upgrade.');
+
+        $this->travel(1)->minutes();
+        app(DeletesAiPromptOverrides::class)->delete($staff, $override);
+
+        [$body, $removal] = AiPromptOverrideVersion::query()->orderBy('created_at')->get()->all();
+        $this->assertNull($body->saved_by);
+        $this->assertFalse($body->isRemoval());
+        $this->assertTrue($removal->isRemoval());
+        $this->assertTrue($removal->savedBy?->is($staff));
+    }
+
+    public function test_deleting_an_override_that_is_already_gone_records_no_second_removal(): void
+    {
+        $this->migrate(removals: true);
+        $staff = $this->staff();
+        $override = $this->save($staff, 'First wording.');
+        $again = AiPromptOverride::query()->sole();
+
+        app(DeletesAiPromptOverrides::class)->delete($staff, $override);
+        app(DeletesAiPromptOverrides::class)->delete($staff, $again);
+
+        $this->assertSame(2, AiPromptOverrideVersion::query()->count());
+    }
+
+    public function test_a_form_open_since_before_a_delete_is_refused_and_does_not_bring_the_override_back(): void
+    {
+        $this->migrate(removals: true);
+        $staff = $this->staff();
+        $override = $this->save($staff, 'First wording.');
+        $loaded = AiPromptOverrideVersion::newestFor(self::KEY)?->getKey();
+        app(DeletesAiPromptOverrides::class)->delete($staff, $override);
+
+        $this->assertStale(fn () => $this->save($staff, 'Second wording.', ['loaded_version' => $loaded]));
+
+        $this->assertSame(0, AiPromptOverride::query()->count());
+    }
+
+    public function test_a_cancelled_removal_record_takes_the_delete_with_it(): void
+    {
+        $this->migrate(removals: true);
+        $staff = $this->staff();
+        $override = $this->save($staff, 'First wording.');
+        AiPromptOverrideVersion::creating(static fn (): bool => false);
+
+        $this->assertCancelled(static fn () => app(DeletesAiPromptOverrides::class)->delete($staff, $override));
+
+        $this->assertSame(1, AiPromptOverride::query()->count());
+    }
+
+    public function test_the_change_column_marks_the_rows_from_before_it_as_saves_and_rolls_back(): void
+    {
+        $this->migrate();
+        $this->save($this->staff(), 'First wording.');
+        $migration = require __DIR__
+            . '/../../database/migrations/add_change_to_ai_prompt_override_versions_table.php';
+
+        $migration->up();
+        $migration->up();
+        $this->assertSame(AiPromptOverrideChange::SAVED, AiPromptOverrideVersion::query()->sole()->change);
+
+        $migration->down();
+        $this->assertFalse(Schema::hasColumn('ai_prompt_override_versions', 'change'));
+        $this->assertSame(1, AiPromptOverrideVersion::query()->count());
     }
 
     public function test_the_first_save_over_a_body_without_a_version_records_that_body_with_no_author(): void
@@ -387,7 +486,10 @@ class AiPromptOverrideVersionsTest extends TestCase
         $this->assertNull(AiPromptOverrideVersion::query()->sole()->saved_by);
     }
 
-    private function migrate(bool $useUuids = true): void
+    /**
+     * @param  bool  $removals  Whether the application has run the migration that lets a version be a removal.
+     */
+    private function migrate(bool $useUuids = true, bool $removals = false): void
     {
         config()->set('magic-starter.use_uuids', $useUuids);
 
@@ -395,6 +497,7 @@ class AiPromptOverrideVersionsTest extends TestCase
             'create_users_table',
             'create_ai_prompt_overrides_table',
             'create_ai_prompt_override_versions_table',
+            ...($removals ? ['add_change_to_ai_prompt_override_versions_table'] : []),
         ] as $migration) {
             (require __DIR__ . "/../../database/migrations/{$migration}.php")->up();
         }

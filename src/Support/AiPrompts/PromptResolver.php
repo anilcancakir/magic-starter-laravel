@@ -3,12 +3,13 @@
 namespace AnilcanCakir\MagicStarter\Support\AiPrompts;
 
 use AnilcanCakir\MagicStarter\Contracts\ResolvesPrompts;
+use AnilcanCakir\MagicStarter\Enums\AiPromptOverrideStatus;
 use AnilcanCakir\MagicStarter\Enums\AiPromptSource;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Models\AiPromptOverride;
+use AnilcanCakir\MagicStarter\Support\RareWarning;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use PDOException;
 
 /**
@@ -20,6 +21,7 @@ use PDOException;
  * the body only while its `default_hash` equals the CURRENT code default's hash
  * and it keeps every required phrase; staleness means the code default changed
  * after staff edited, and such an override is ignored until someone re-saves it.
+ * One warning a day for each key says that its override is ignored, without the text.
  * With the ai-prompts feature off nothing is read and the code default answers.
  *
  * The overrides are read as one map through the shared cache under
@@ -38,7 +40,7 @@ use PDOException;
  * Failure mode: a database failure while reading (a missing table, a lost
  * connection, a database-backed cache store;
  * {@see \Illuminate\Database\QueryException} is a PDOException) answers the
- * code default and logs one warning per process. A failure of any other cache
+ * code default and logs one warning an hour. A failure of any other cache
  * store, and anything that is not a database failure, propagates.
  */
 final class PromptResolver implements ResolvesPrompts
@@ -46,7 +48,16 @@ final class PromptResolver implements ResolvesPrompts
     /** How long the cached map of overrides lives at most, however a write reaches the database. */
     public const CACHE_TTL_SECONDS = 300;
 
-    /** Whether this process already warned that the overrides could not be read. */
+    /** How long an override that stays ignored is not warned about again. */
+    public const IGNORED_WARNING_SECONDS = 86400;
+
+    /** How long overrides that stay unreadable are not warned about again. */
+    private const UNREADABLE_WARNING_SECONDS = 3600;
+
+    /**
+     * Whether this process already warned that the overrides could not be read. It stands in for the
+     * shared cache, which may be on the database that failed.
+     */
     private static bool $warnedUnreadable = false;
 
     public function __construct(
@@ -78,15 +89,47 @@ final class PromptResolver implements ResolvesPrompts
 
         $override = $this->overrides($definition->key)[$definition->key] ?? null;
 
-        if ($override === null || $override['default_hash'] !== $defaultHash) {
+        if ($override === null) {
             return null;
+        }
+
+        if ($override['default_hash'] !== $defaultHash) {
+            return self::ignored($definition->key, $override, AiPromptOverrideStatus::STALE);
         }
 
         if (RequiredPhrases::missing($override['body'], $definition->requiredPhrases) !== []) {
-            return null;
+            return self::ignored($definition->key, $override, AiPromptOverrideStatus::INCOMPLETE);
         }
 
         return $override['body'];
+    }
+
+    /**
+     * Say that the stored override does not apply. The marker holds the override and not the code default,
+     * so a default that breaks the rule of being deterministic does not log a line per call.
+     *
+     * @param  array{body: string, default_hash: string}  $override
+     */
+    private static function ignored(string $key, array $override, AiPromptOverrideStatus $status): null
+    {
+        RareWarning::log(
+            implode(':', [
+                'ai-prompt-override-ignored',
+                $key,
+                $status->value,
+                $override['default_hash'],
+                PromptDefinition::hashBody($override['body']),
+            ]),
+            self::IGNORED_WARNING_SECONDS,
+            'A stored AI prompt override does not apply; the code default answers until staff save it again.',
+            [
+                'reason' => 'ai_prompt_override_ignored',
+                'key' => $key,
+                'status' => $status->value,
+            ],
+        );
+
+        return null;
     }
 
     /**
@@ -118,11 +161,17 @@ final class PromptResolver implements ResolvesPrompts
             if (! self::$warnedUnreadable) {
                 self::$warnedUnreadable = true;
 
-                Log::warning('The AI prompt overrides could not be read; the code default answers.', [
-                    'reason' => 'ai_prompt_overrides_unreadable',
-                    'key' => $key,
-                    'exception' => $exception->getMessage(),
-                ]);
+                RareWarning::log(
+                    'ai-prompt-overrides-unreadable',
+                    self::UNREADABLE_WARNING_SECONDS,
+                    'The AI prompt overrides could not be read; the code default answers.',
+                    [
+                        'reason' => 'ai_prompt_overrides_unreadable',
+                        'key' => $key,
+                        // A database-backed cache store binds the bodies, which the whole message repeats.
+                        'exception' => PromptOverrideWriteFailed::reason($exception),
+                    ],
+                );
             }
 
             return [];

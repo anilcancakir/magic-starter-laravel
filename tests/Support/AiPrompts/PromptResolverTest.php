@@ -11,6 +11,8 @@ use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptResolver;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\ResolvedPrompt;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Database\Events\TransactionBeginning;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -25,7 +27,8 @@ use RuntimeException;
  * Locks the resolver's promise to the host's AI call path: the boundary always
  * comes from code exactly once at the end, an override applies only while it
  * still matches the current code default and keeps every required phrase, and
- * a database failure answers the code default with one warning per process.
+ * a database failure answers the code default. What keeps an override from
+ * applying is one warning for all processes together, without the prompt's text.
  *
  * No `RefreshDatabase`, like AiPromptOverrideTest: each test gets a fresh
  * in-memory database, and the dropped-table case must not run inside a
@@ -111,6 +114,64 @@ class PromptResolverTest extends TestCase
         $this->assertSame($this->default . "\n\n" . self::BOUNDARY, $prompt->text);
     }
 
+    public function test_a_dropped_override_is_one_warning_per_key_without_the_prompts_text(): void
+    {
+        $this->app->make(PromptRegistry::class)->define(
+            'digest',
+            'Digest',
+            static fn (): string => 'Write the digest.',
+            static fn (): string => self::BOUNDARY,
+            ['digest'],
+        );
+        AiPromptOverride::query()->create([
+            'key' => 'digest',
+            'body' => 'Secret wording.',
+            'default_hash' => hash('sha256', 'Write the digest.'),
+        ]);
+        $this->override('Secret wording with one of: up, down.');
+        $this->default = 'Triage the check carefully. Answer with one of: up, down.';
+        $logged = [];
+        Log::listen(static function (MessageLogged $line) use (&$logged): void {
+            $logged[] = $line->context;
+            self::assertStringNotContainsString('wording', $line->message);
+        });
+
+        foreach (['triage', 'digest', 'triage', 'digest'] as $key) {
+            $this->app->make(PromptResolver::class)->resolve($key);
+        }
+
+        $this->assertSame([
+            ['reason' => 'ai_prompt_override_ignored', 'key' => 'triage', 'status' => 'stale'],
+            ['reason' => 'ai_prompt_override_ignored', 'key' => 'digest', 'status' => 'incomplete'],
+        ], $logged);
+    }
+
+    public function test_a_dropped_override_warns_again_after_a_day_and_after_a_new_save(): void
+    {
+        $override = $this->override('Look closely, then answer up or down.');
+        Log::spy();
+        $this->resolve();
+
+        $this->travel(PromptResolver::IGNORED_WARNING_SECONDS + 1)->seconds();
+        $this->resolve();
+        $this->resolve();
+        Log::shouldHaveReceived('warning')->twice();
+
+        $override->update(['body' => 'Answer up or down, please.']);
+        $this->resolve();
+        Log::shouldHaveReceived('warning')->times(3);
+    }
+
+    public function test_an_applied_override_logs_nothing(): void
+    {
+        $this->override('Look closely, then answer with one of: up, down.');
+        Log::spy();
+
+        $this->assertSame(AiPromptSource::OVERRIDE, $this->resolve()->source);
+
+        Log::shouldNotHaveReceived('warning');
+    }
+
     public function test_an_override_cannot_remove_or_alter_the_boundary(): void
     {
         $this->override(
@@ -183,6 +244,46 @@ class PromptResolverTest extends TestCase
         Log::shouldHaveReceived('warning')
             ->once()
             ->withArgs(fn (string $message, array $context): bool => ($context['key'] ?? null) === 'triage');
+    }
+
+    public function test_unreadable_overrides_warn_once_across_processes(): void
+    {
+        Schema::drop('ai_prompt_overrides');
+        Log::spy();
+
+        $this->resolve();
+        // Under PHP-FPM every request starts with fresh statics.
+        (new ReflectionProperty(PromptResolver::class, 'warnedUnreadable'))->setValue(null, false);
+        $this->resolve();
+
+        Log::shouldHaveReceived('warning')->once();
+    }
+
+    /**
+     * A database-backed cache store binds the whole map of bodies, and a QueryException repeats its bindings.
+     */
+    public function test_a_failed_cache_write_is_logged_without_the_prompts_text(): void
+    {
+        config([
+            'cache.default' => 'database',
+            'cache.stores.database' => ['driver' => 'database', 'table' => 'cache', 'connection' => null],
+        ]);
+        Schema::create('cache', static function (Blueprint $table): void {
+            $table->string('key')->primary();
+            $table->integer('expiration');
+        });
+        $this->override('Secret wording with one of: up, down.');
+        Log::spy();
+
+        // Without the `value` column the lookup answers nothing and the write of the map fails.
+        $this->assertSame(AiPromptSource::CODE, $this->resolve()->source);
+
+        Log::shouldHaveReceived('warning')
+            ->once()
+            ->withArgs(static fn (string $message, array $context): bool => $context['reason']
+                    === 'ai_prompt_overrides_unreadable'
+                && str_contains($context['exception'], 'value')
+                && ! str_contains($context['exception'], 'Secret wording'));
     }
 
     /**

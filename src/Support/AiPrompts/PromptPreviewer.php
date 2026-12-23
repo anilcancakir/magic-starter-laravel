@@ -6,8 +6,10 @@ use AnilcanCakir\MagicStarter\Contracts\PreviewsPrompts;
 use AnilcanCakir\MagicStarter\Contracts\RecordsAiRuns;
 use AnilcanCakir\MagicStarter\Enums\AiPromptSource;
 use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
+use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunOutcome;
 use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunStart;
+use Closure;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Cache\LockProvider;
@@ -50,7 +52,7 @@ final class PromptPreviewer
      *                                       `sample_input`.
      *
      * @throws ValidationException When the save would refuse the body, the sample input is blank or too long, the
-     *                             staff member's hour is used up, or the host's call failed.
+     *                             staff member's hour is used up, or the host refused or failed.
      */
     public function preview(Authenticatable $staff, #[SensitiveParameter] array $input): PromptPreview
     {
@@ -58,7 +60,8 @@ final class PromptPreviewer
         $definition = PromptOverrideInput::validate($this->registry, $input);
         $sampleInput = $this->sampleInput($input);
 
-        // 2. Every accepted preview counts, a failed one too: the provider may have charged for it.
+        // 2. Every accepted preview counts, a failed one too: the provider may have charged for it. One the
+        //    host refuses gives its place back.
         $this->countAgainstLimit($staff);
 
         // 3. The text a saved body would send.
@@ -95,31 +98,65 @@ final class PromptPreviewer
 
     /**
      * Decides on the count after its own increment, so two requests racing the last one cannot both win.
-     * The file store increments in two steps, so the count is taken under a lock of the limiter's store.
      *
      * @throws ValidationException
      */
     private function countAgainstLimit(Authenticatable $staff): void
     {
         $limit = (int) config('magic-starter.ai_prompts.previews_per_hour', self::DEFAULT_PREVIEWS_PER_HOUR);
-        $key = 'magic-starter:ai-prompt-previews:' . $staff->getAuthIdentifier();
 
-        $hit = fn (): int => $this->limiter->hit($key, self::WINDOW_SECONDS);
-        $store = Cache::store(config('cache.limiter'))->getStore();
+        $this->underLimiterLock($staff, function (string $key) use ($limit): void {
+            if ($this->limiter->hit($key, self::WINDOW_SECONDS) <= $limit) {
+                return;
+            }
 
-        // Not every store has locks (APC, session); those count without one.
-        $hits = $store instanceof LockProvider
-            ? $store->lock($key . ':lock', self::LOCK_SECONDS)->block(self::LOCK_SECONDS, $hit)
-            : $hit();
+            $minutes = max(1, (int) ceil($this->limiter->availableIn($key) / 60));
 
-        if ($hits <= $limit) {
+            // A preview turned away holds no place, or one the host refuses later would free none.
+            $this->uncount($key);
+
+            throw PromptOverrideInput::refusal('sample_input', 'preview_limit', [
+                'limit' => (string) $limit,
+                'minutes' => (string) $minutes,
+            ]);
+        });
+    }
+
+    /**
+     * Take one preview off the count. The last one ends the hour with it, so the next preview starts a new one.
+     */
+    private function uncount(string $key): void
+    {
+        if ((int) $this->limiter->attempts($key) > 1) {
+            $this->limiter->decrement($key, self::WINDOW_SECONDS);
+
             return;
         }
 
-        throw PromptOverrideInput::refusal('sample_input', 'preview_limit', [
-            'limit' => (string) $limit,
-            'minutes' => (string) max(1, (int) ceil($this->limiter->availableIn($key) / 60)),
-        ]);
+        $this->limiter->clear($key);
+    }
+
+    /**
+     * Change a staff member's count under a lock of the limiter's store: the file store does it in two steps.
+     *
+     * @param  Closure(string): void  $change  Takes the limiter's key.
+     */
+    private function underLimiterLock(Authenticatable $staff, Closure $change): void
+    {
+        $key = 'magic-starter:ai-prompt-previews:' . $staff->getAuthIdentifier();
+        $store = Cache::store(config('cache.limiter'))->getStore();
+
+        // Not every store has locks (APC, session); those count without one.
+        if (! $store instanceof LockProvider) {
+            $change($key);
+
+            return;
+        }
+
+        $store->lock($key . ':lock', self::LOCK_SECONDS)->block(
+            self::LOCK_SECONDS,
+            static fn () => $change($key),
+        );
     }
 
     /**
@@ -150,6 +187,10 @@ final class PromptPreviewer
 
         try {
             $preview = $this->host->preview($staff, $key, $prompt->text, $sampleInput);
+        } catch (PromptPreviewRefused $refusal) {
+            $this->withdraw($staff, $run);
+
+            throw ValidationException::withMessages(['sample_input' => $refusal->getMessage()]);
         } catch (Throwable $exception) {
             report(new PromptPreviewFailed($key, $exception));
 
@@ -173,6 +214,19 @@ final class PromptPreviewer
         ));
 
         return $preview->recordedAs($run);
+    }
+
+    /**
+     * Undo what a preview the host refused has left: its place in the hour and its open run. A run log that
+     * cannot be written costs a report, as everywhere, and never the host's message.
+     */
+    private function withdraw(Authenticatable $staff, int|string|null $run): void
+    {
+        if ($run !== null) {
+            rescue(static fn () => AiRun::query()->whereKey($run)->delete());
+        }
+
+        $this->underLimiterLock($staff, $this->uncount(...));
     }
 
     private function elapsedMs(int $began): int

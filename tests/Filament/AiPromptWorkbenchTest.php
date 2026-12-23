@@ -17,6 +17,7 @@ use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreview;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreviewer;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreviewFailed;
+use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreviewRefused;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptRegistry;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
 use Closure;
@@ -126,6 +127,41 @@ class AiPromptWorkbenchTest extends FilamentTestCase
         $this->versions($override)
             ->assertTableActionHidden('restore', $this->version('Second incident wording.'))
             ->assertTableActionVisible('restore', $this->version('First incident wording.'));
+    }
+
+    public function test_a_removal_is_listed_with_who_made_it_and_offers_no_restore(): void
+    {
+        $override = $this->save('First incident wording.');
+        $remover = $this->user('remover@example.com');
+        app(DeletesAiPromptOverrides::class)->delete($remover, $override);
+        $removal = AiPromptOverrideVersion::newestFor(self::KEY);
+
+        // Until the prompt has an override again, the create page says who took the last one away.
+        Livewire::actingAs($this->staff())->test(CreateAiPromptOverride::class)
+            ->assertDontSee('remover@example.com')
+            ->set('data.key', self::KEY)
+            ->assertSee('remover@example.com');
+
+        $override = $this->save('Second incident wording.');
+        $this->versions($override)
+            ->assertCanSeeTableRecords([$removal])
+            ->assertTableColumnStateSet('change', 'Removed', $removal)
+            ->assertTableColumnStateSet('change', 'Saved', $override->recordedVersion)
+            ->assertSee('remover@example.com')
+            ->assertTableActionHidden('restore', $removal);
+
+        app(DeletesAiPromptOverrides::class)->delete($remover, $override);
+        AiPromptOverrideVersion::query()->update(['saved_by' => null]);
+        Livewire::actingAs($this->staff())->test(CreateAiPromptOverride::class)
+            ->set('data.key', self::KEY)
+            ->assertSee(__('magic-starter::admin_ai.prompts.versions.unknown_author'));
+    }
+
+    public function test_a_prompt_nobody_removed_an_override_of_shows_no_removal(): void
+    {
+        Livewire::actingAs($this->staff())->test(CreateAiPromptOverride::class)
+            ->set('data.key', self::KEY)
+            ->assertDontSee(__('magic-starter::admin_ai.prompts.fields.last_removal'));
     }
 
     public function test_a_version_missing_a_phrase_required_since_is_refused_with_the_reason(): void
@@ -275,6 +311,21 @@ class AiPromptWorkbenchTest extends FilamentTestCase
         ));
         Exceptions::assertReported(PromptPreviewFailed::class);
         Exceptions::assertNotReported(RuntimeException::class);
+    }
+
+    public function test_a_refused_preview_shows_the_hosts_message(): void
+    {
+        Exceptions::fake();
+        $this->bindHost(new PromptPreviewRefused('No AI key is configured.'));
+
+        $this->edit($this->save('First incident wording.'))
+            ->callAction('preview', ['sample_input' => 'The api is down.']);
+
+        FilamentNotification::assertNotified(
+            FilamentNotification::make()->danger()->title('No AI key is configured.'),
+        );
+        Exceptions::assertNothingReported();
+        $this->assertSame(0, AiRun::query()->count());
     }
 
     public function test_a_reported_preview_hides_the_sample_from_the_arguments_of_its_frames(): void

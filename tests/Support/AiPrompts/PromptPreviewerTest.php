@@ -12,10 +12,12 @@ use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreview;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreviewer;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreviewFailed;
+use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreviewRefused;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptRegistry;
 use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunAttemptData;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
+use Closure;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Cache;
@@ -42,6 +44,9 @@ class PromptPreviewerTest extends TestCase
     private array $calls = [];
 
     private ?RuntimeException $failure = null;
+
+    /** What happens while the host's call runs. */
+    private ?Closure $during = null;
 
     protected function setUp(): void
     {
@@ -239,6 +244,70 @@ class PromptPreviewerTest extends TestCase
         $this->assertNull($run->error_message);
     }
 
+    public function test_a_refusal_of_the_host_is_shown_and_neither_reported_counted_nor_recorded(): void
+    {
+        Exceptions::fake();
+        config(['magic-starter.ai_prompts.previews_per_hour' => 1]);
+        $this->failure = new PromptPreviewRefused('The AI budget of this month is spent.');
+
+        foreach (range(1, 3) as $ignored) {
+            $this->assertSame(
+                'The AI budget of this month is spent.',
+                $this->assertRefused('sample_input', staff: $this->staff('a')),
+            );
+        }
+
+        Exceptions::assertNothingReported();
+        $this->assertSame(0, AiRun::query()->count());
+
+        $this->failure = null;
+        $this->preview($this->staff('a'));
+        $this->assertStringContainsString('limit', $this->assertRefused('sample_input', staff: $this->staff('a')));
+        $this->assertCount(4, $this->calls);
+    }
+
+    public function test_a_refusal_gives_back_its_own_place_only(): void
+    {
+        config(['magic-starter.ai_prompts.previews_per_hour' => 2]);
+
+        $this->preview($this->staff('a'));
+        $this->failure = new PromptPreviewRefused('No key is configured.');
+        $this->assertRefused('sample_input', staff: $this->staff('a'));
+        $this->failure = null;
+        $this->preview($this->staff('a'));
+
+        $this->assertRefused('sample_input', staff: $this->staff('a'));
+        $this->assertCount(3, $this->calls);
+    }
+
+    /**
+     * Someone turned away at the limit while the last place is held by a preview the host then refuses.
+     */
+    public function test_a_preview_turned_away_at_the_limit_takes_no_place(): void
+    {
+        config(['magic-starter.ai_prompts.previews_per_hour' => 1]);
+        $this->during = fn (): string => $this->assertRefused('sample_input', staff: $this->staff('a'));
+        $this->failure = new PromptPreviewRefused('No key is configured.');
+        $this->assertSame('No key is configured.', $this->assertRefused('sample_input', staff: $this->staff('a')));
+
+        $this->during = $this->failure = null;
+
+        $this->assertSame('The answer.', $this->preview($this->staff('a'))->text);
+    }
+
+    public function test_the_hour_starts_over_after_a_refused_first_preview(): void
+    {
+        config(['magic-starter.ai_prompts.previews_per_hour' => 1]);
+        $this->failure = new PromptPreviewRefused('No key is configured.');
+        $this->assertRefused('sample_input', staff: $this->staff('a'));
+        $this->failure = null;
+
+        $this->travel(50)->minutes();
+        $this->preview($this->staff('a'));
+
+        $this->assertStringContainsString('60 min', $this->assertRefused('sample_input', staff: $this->staff('a')));
+    }
+
     /**
      * @param  array<string, mixed>  $input
      */
@@ -283,6 +352,10 @@ class PromptPreviewerTest extends TestCase
                 'sampleInput' => $sampleInput,
             ];
 
+            if ($this->during !== null) {
+                ($this->during)();
+            }
+
             if ($this->failure !== null) {
                 throw $this->failure;
             }
@@ -302,7 +375,7 @@ class PromptPreviewerTest extends TestCase
         return new class($answer) implements PreviewsPrompts
         {
             public function __construct(
-                private readonly \Closure $answer,
+                private readonly Closure $answer,
             ) {}
 
             public function preview(
