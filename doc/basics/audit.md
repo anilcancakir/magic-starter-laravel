@@ -94,6 +94,7 @@ Key columns are strings, so one column holds integer and UUID keys alike. A row 
 | :---- | :-- |
 | `Audit` | The trail itself. |
 | `AiRun`, `AiRunAttempt` | The AI run log, already a history with its own pruning. |
+| `AiPromptOverrideVersion` | The versions of a prompt override, already a history. |
 | `AiModelSettingsVersion` | The history of the AI model settings; the `AiModelOverride` it belongs to is recorded. |
 | `BillingEvent` | The billing history, already a history. |
 | `SupportMessageAttachment` | Its rows carry no `user_id`, so an erasure looking up a user's related rows could not find their audit copies (only the ones the user made as the actor). |
@@ -135,7 +136,7 @@ A sensitive value is stored as `[redacted]`; the key stays, so a reader can see 
 
 - the model lists it in `$hidden`;
 - it is cast `encrypted`, `encrypted:array` (and the other encrypted casts) or `hashed`;
-- the model names it in its own `$auditExclude` property;
+- the model names it in its own `$auditExclude` property (`AiPromptOverride` does so for its `body`, which its [versions](../guides/ai-prompts.md#versions) keep);
 - it is `password`, `remember_token`, `two_factor_secret`, `two_factor_recovery_codes`, `token` or `device_id` (a guest's `device_id` signs that guest in through `POST auth/guest`, so it is a credential);
 - it is listed in `audit.redact`.
 

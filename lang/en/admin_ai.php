@@ -43,6 +43,12 @@ return [
         'abandoned' => 'Abandoned',
     ],
 
+    'sources' => [
+        'code' => 'Code',
+        'override' => 'Override',
+        'preview' => 'Preview',
+    ],
+
     'filters' => [
         'feature' => 'Feature',
         'status' => 'Status',
@@ -77,12 +83,14 @@ return [
         'failed' => 'Failed share (last :days days)',
         'cost' => 'AI cost (last :days days)',
         'cache_hit_rate' => 'Cache hit rate (last :days days)',
+        'preview_cost' => 'Prompt previews, not included: :cost',
     ],
 
     /*
-     * The five refusals saving a prompt override raises, each on the body or
-     * key field. `missing_phrases` names every phrase the body dropped, because
-     * the host's parser or its injection fence depends on them.
+     * The refusals saving or previewing a prompt override raises, each on its
+     * field. `missing_phrases` names every phrase the body dropped, because
+     * the host's parser or its injection fence depends on them. The last four
+     * belong to the preview alone.
      */
     'refusals' => [
         'unknown_key' => 'No prompt is registered as [:key].',
@@ -90,7 +98,13 @@ return [
         'body_too_long' => 'The prompt body cannot be longer than :max characters.',
         'default_changed' => 'The code default of this prompt changed while you were editing. '
             . 'Reload it and review the new default before saving.',
+        'changed_since_loaded' => 'Someone saved this prompt after you opened it. '
+            . 'Copy your text, reload the page and try again.',
         'missing_phrases' => 'The body must keep these phrases: :phrases.',
+        'blank_sample' => 'The sample input cannot be blank.',
+        'sample_too_long' => 'The sample input cannot be longer than :max characters.',
+        'preview_limit' => 'You have reached the limit of :limit previews an hour. Try again in :minutes min.',
+        'preview_failed' => 'The preview failed. The error has been reported; try again later.',
     ],
 
     /*
@@ -124,6 +138,9 @@ return [
             'reviewed' => 'I reviewed the diff against the new code default',
             'default_body' => 'Code default',
             'boundary' => 'Boundary (always appended, not editable)',
+            'sample_input' => 'Sample input',
+            'answer' => 'Answer',
+            'run' => 'AI run',
         ],
 
         'validation' => [
@@ -134,11 +151,36 @@ return [
             'from' => 'code default',
             'to' => 'override',
             'identical' => 'The body is the same as the code default.',
+            'current' => 'current override',
+            'version' => 'this version',
+        ],
+
+        'versions' => [
+            'title' => 'Versions',
+            'created_at' => 'Saved',
+            'saved_by' => 'Saved by',
+            'unknown_author' => 'Unknown',
+            'diff_current' => 'What restoring changes in the current body',
+            'restore' => [
+                'label' => 'Restore this version',
+                'heading' => 'Restore this version?',
+                'description' => 'Its body is saved as a new version and applies from the next call. Unsaved '
+                    . 'changes in the editor are lost.',
+                'success' => 'Version restored.',
+            ],
         ],
 
         'actions' => [
             'create' => 'Override a prompt',
             'download' => 'Download body',
+            'preview' => [
+                'label' => 'Test this body',
+                'heading' => 'Test the unsaved body',
+                'description' => 'Runs the body in the editor, with the boundary, against your sample input. '
+                    . 'The body is not saved as an override and no user sees the answer. When it is on, '
+                    . 'the AI run log keeps the prompt, the sample input and the answer.',
+                'submit' => 'Run',
+            ],
             'promoted' => [
                 'label' => 'Promoted to code, delete',
                 'heading' => 'Delete this override?',

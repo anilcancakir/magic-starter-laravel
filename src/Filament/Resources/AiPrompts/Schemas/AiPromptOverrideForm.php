@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Actions\SaveAiPromptOverride;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\AiPromptOverrideResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiRuns\AiRunResource;
 use AnilcanCakir\MagicStarter\Models\AiPromptOverride;
+use AnilcanCakir\MagicStarter\Models\AiPromptOverrideVersion;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptDefinition;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptRegistry;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\RequiredPhrases;
@@ -30,6 +31,7 @@ use SebastianBergmann\Diff\Output\StrictUnifiedDiffOutputBuilder;
  * Only the body is a field. The boundary block and the code default are read-only entries, and
  * `loaded_default_hash` is hidden state that tells the contract which code default the editor
  * opened on; the contract compares it with the live one and stores its own hash, never this one.
+ * `loaded_version` does the same for the version, so a save never undoes one the editor did not see.
  * On edit the diff of the code default against the stored body is shown, and a stale or an
  * incomplete row asks for a tick that the diff was reviewed before it can be saved.
  */
@@ -49,9 +51,13 @@ class AiPromptOverrideForm
 
                         $set('body', $definition?->body());
                         $set('loaded_default_hash', $definition?->defaultHash());
+                        $set('loaded_version', $definition === null
+                            ? null
+                            : AiPromptOverrideVersion::newestFor($definition->key)?->getKey());
                     })
                     ->visible(static fn (string $operation): bool => $operation === 'create'),
                 Hidden::make('loaded_default_hash'),
+                Hidden::make('loaded_version'),
                 Textarea::make('body')
                     ->label(__('magic-starter::admin_ai.prompts.fields.body'))
                     ->required()
@@ -112,7 +118,7 @@ class AiPromptOverrideForm
      * Larastan boots no package provider, so a literal at the call site is rejected as a `view-string`
      * it cannot resolve; the namespace is real at runtime.
      */
-    protected static function diffView(): string
+    public static function diffView(): string
     {
         return 'magic-starter::filament.ai-prompt-diff';
     }
@@ -183,16 +189,33 @@ class AiPromptOverrideForm
 
         $default = AiPromptOverrideResource::definition($record->key)?->body();
 
-        if ($default === null || $default === $record->body) {
+        if ($default === null) {
+            return '';
+        }
+
+        return static::unifiedDiff(
+            $default,
+            $record->body,
+            (string) __('magic-starter::admin_ai.prompts.diff.from'),
+            (string) __('magic-starter::admin_ai.prompts.diff.to'),
+        );
+    }
+
+    /**
+     * The unified diff between two bodies, empty when they are the same text.
+     */
+    public static function unifiedDiff(string $from, string $to, string $fromLabel, string $toLabel): string
+    {
+        if ($from === $to) {
             return '';
         }
 
         // The strict builder is the one every supported sebastian/diff major ships; 9.0 removed the lenient one.
         $builder = new StrictUnifiedDiffOutputBuilder([
-            'fromFile' => __('magic-starter::admin_ai.prompts.diff.from'),
-            'toFile' => __('magic-starter::admin_ai.prompts.diff.to'),
+            'fromFile' => $fromLabel,
+            'toFile' => $toLabel,
         ]);
 
-        return (new Differ($builder))->diff($default, $record->body);
+        return (new Differ($builder))->diff($from, $to);
     }
 }

@@ -43,6 +43,12 @@ return [
         'abandoned' => 'Yarım kaldı',
     ],
 
+    'sources' => [
+        'code' => 'Kod',
+        'override' => 'Geçersiz kılma',
+        'preview' => 'Deneme',
+    ],
+
     'filters' => [
         'feature' => 'Özellik',
         'status' => 'Durum',
@@ -77,13 +83,14 @@ return [
         'failed' => 'Başarısız payı (son :days gün)',
         'cost' => 'AI maliyeti (son :days gün)',
         'cache_hit_rate' => 'Önbellek isabet oranı (son :days gün)',
+        'preview_cost' => 'Prompt denemeleri, dahil değil: :cost',
     ],
 
     /*
-     * Bir prompt geçersiz kılma kaydedilirken çıkan beş ret; her biri gövde
-     * ya da anahtar alanına bağlanır. `missing_phrases` gövdenin düşürdüğü her
+     * Bir prompt geçersiz kılma kaydedilirken ya da denenirken çıkan retler;
+     * her biri kendi alanına bağlanır. `missing_phrases` gövdenin düşürdüğü her
      * ifadeyi sayar, çünkü uygulamanın ayrıştırıcısı ya da enjeksiyon çiti
-     * onlara dayanır.
+     * onlara dayanır. Son dördü yalnızca denemeye aittir.
      */
     'refusals' => [
         'unknown_key' => '[:key] adıyla kayıtlı bir prompt yok.',
@@ -91,7 +98,13 @@ return [
         'body_too_long' => 'Prompt gövdesi :max karakterden uzun olamaz.',
         'default_changed' => 'Bu promptun koddaki varsayılanı siz düzenlerken değişti. '
             . 'Yeniden yükleyip yeni varsayılanı gözden geçirin, sonra kaydedin.',
+        'changed_since_loaded' => 'Bu prompt siz açtıktan sonra başka biri tarafından kaydedildi. '
+            . 'Metninizi kopyalayın, sayfayı yeniden yükleyip tekrar deneyin.',
         'missing_phrases' => 'Gövde şu ifadeleri korumalıdır: :phrases.',
+        'blank_sample' => 'Örnek girdi boş olamaz.',
+        'sample_too_long' => 'Örnek girdi :max karakterden uzun olamaz.',
+        'preview_limit' => 'Saatlik deneme sınırına ulaştınız (:limit). :minutes dk sonra yeniden deneyin.',
+        'preview_failed' => 'Deneme başarısız oldu. Hata bildirildi; daha sonra yeniden deneyin.',
     ],
 
     /*
@@ -126,6 +139,9 @@ return [
             'reviewed' => 'Yeni koddaki varsayılana göre farkı gözden geçirdim',
             'default_body' => 'Koddaki varsayılan',
             'boundary' => 'Sınır bloğu (her zaman eklenir, düzenlenemez)',
+            'sample_input' => 'Örnek girdi',
+            'answer' => 'Yanıt',
+            'run' => 'AI çalıştırması',
         ],
 
         'validation' => [
@@ -136,11 +152,36 @@ return [
             'from' => 'koddaki varsayılan',
             'to' => 'geçersiz kılma',
             'identical' => 'Gövde koddaki varsayılanla aynı.',
+            'current' => 'şu anki gövde',
+            'version' => 'bu sürüm',
+        ],
+
+        'versions' => [
+            'title' => 'Sürümler',
+            'created_at' => 'Kaydedildi',
+            'saved_by' => 'Kaydeden',
+            'unknown_author' => 'Bilinmiyor',
+            'diff_current' => 'Geri yüklemenin şu anki gövdede değiştireceği yerler',
+            'restore' => [
+                'label' => 'Bu sürümü geri yükle',
+                'heading' => 'Bu sürüm geri yüklensin mi?',
+                'description' => 'Gövdesi yeni bir sürüm olarak kaydedilir ve bir sonraki çağrıdan itibaren geçerli '
+                    . 'olur. Düzenleyicideki kaydedilmemiş değişiklikler kaybolur.',
+                'success' => 'Sürüm geri yüklendi.',
+            ],
         ],
 
         'actions' => [
             'create' => 'Bir promptu geçersiz kıl',
             'download' => 'Gövdeyi indir',
+            'preview' => [
+                'label' => 'Bu gövdeyi dene',
+                'heading' => 'Kaydedilmemiş gövdeyi dene',
+                'description' => 'Düzenleyicideki gövdeyi sınır bloğuyla birlikte örnek girdinizle çalıştırır. '
+                    . 'Gövde geçersiz kılma olarak kaydedilmez ve yanıtı hiçbir kullanıcı görmez. Açıksa '
+                    . 'AI çalıştırma günlüğü promptu, örnek girdiyi ve yanıtı saklar.',
+                'submit' => 'Çalıştır',
+            ],
             'promoted' => [
                 'label' => 'Koda taşındı, sil',
                 'heading' => 'Bu geçersiz kılma silinsin mi?',

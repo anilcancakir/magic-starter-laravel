@@ -1,5 +1,5 @@
 {{--
-    The unified diff of a prompt's code default against its stored body.
+    The unified diff between two bodies of a prompt: its code default, its stored body or a version.
 
     Filament does not compile Tailwind for package views, so this view carries its own small
     stylesheet (prefixed `msl-diff`). Every line is escaped, and each one is a block element with

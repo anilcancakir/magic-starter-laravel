@@ -42,7 +42,7 @@ class AppServiceProvider extends ServiceProvider
 - `Support\MigrationHelper`: `usesUuids()`, `primaryKey()`, `foreignKey()`, `morphColumns()`, which follow `magic-starter.use_uuids`.
 - `NotificationPreferenceRegistry`: the per-type, per-channel preference matrix that gates notification channels.
 - Support AI: `Support\SupportAi\Tools\SupportToolRegistry`, the `SupportTool` contract, `UntrustedText`, `ProposeBillingChangeTool`.
-- AI prompts and runs: `Support\AiPrompts\PromptRegistry`, the `ResolvesPrompts` and `RecordsAiRuns` contracts.
+- AI prompts and runs: `Support\AiPrompts\PromptRegistry`, the `ResolvesPrompts` and `RecordsAiRuns` contracts, and `PreviewsPrompts`, which ships unbound and adds a test run to the prompt workbench when the host binds it.
 - AI model settings: `Support\AiModels\ModelRegistry`, `ModelSettings` and the `ResolvesModelSettings` contract.
 - Remote switches: `Support\RemoteSwitches\RemoteSwitchRegistry`, `RemoteSwitches`, `ClientContext`, the `remote-switch:<key>` middleware and the `UpdatesRemoteSwitches` contract.
 - Admin panel: `Filament\MagicStarterPlugin` (`horizon()`, `pulse()`, `telescope()`), `Filament\Concerns\AuthorizesAdminPanel`.

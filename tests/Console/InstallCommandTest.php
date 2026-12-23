@@ -648,6 +648,7 @@ final class InstallCommandTest extends TestCase
         ])->assertExitCode(0);
 
         $this->assertCount(1, glob(database_path('migrations/*_create_ai_prompt_overrides_table.php')) ?: []);
+        $this->assertCount(1, glob(database_path('migrations/*_create_ai_prompt_override_versions_table.php')) ?: []);
         $this->assertStringContainsString(
             "\n        \\AnilcanCakir\\MagicStarter\\Features::aiPrompts(),",
             (string) file_get_contents(config_path('magic-starter.php')),
@@ -684,6 +685,7 @@ final class InstallCommandTest extends TestCase
         ])->assertExitCode(0);
 
         $this->assertSame([], glob(database_path('migrations/*_create_ai_prompt_overrides_table.php')) ?: []);
+        $this->assertSame([], glob(database_path('migrations/*_create_ai_prompt_override_versions_table.php')) ?: []);
     }
 
     public function test_remote_switches_feature_publishes_its_migrations_and_enables_the_flag(): void

@@ -137,7 +137,7 @@ final class AiRunInfolist
                     ->color(static fn (AiRunStatus $state): string => AiRunResource::statusColor($state)),
                 TextEntry::make('source')
                     ->label(__('magic-starter::admin_ai.columns.source'))
-                    ->formatStateUsing(static fn (AiPromptSource $state): string => $state->value),
+                    ->formatStateUsing(static fn (AiPromptSource $state): string => AiRunResource::sourceLabel($state)),
                 TextEntry::make('team')
                     ->label(__('magic-starter::admin_ai.columns.team'))
                     ->state(static fn (AiRun $record): ?string => AiRunResource::teamLabel($record))
