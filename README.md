@@ -89,6 +89,7 @@ Every feature is off until its key is in the `features` array of `config/magic-s
 | `campaigns` | Time-boxed Stripe promotion codes staff run from the admin panel | yes |
 | `audit` | A trail of model changes and admin panel actions | yes |
 | `releases` | Release notes and the minimum supported build staff set in the admin panel, read from a public `GET releases` | yes |
+| `announcements` | Time-boxed in-app notices staff publish per locale and audience, read from a public `GET announcements` | yes |
 | `support` | A support desk: customer conversations and a staff inbox | yes |
 | `support-csat`, `support-feedback`, `support-attachments`, `support-client-context` | Satisfaction rating, the in-app feedback card, attachments, and the client info a conversation carries | no, add by hand |
 | `support-proposals` | Subscription changes the support AI asks for and staff approve; needs `support` and `billing` | no, add by hand |
@@ -157,7 +158,7 @@ The package registers an `onesignal` mail transport and a router transport. Lara
 
 ## Admin panel and audit trail
 
-`php artisan magic-starter:filament:install` adds a Filament panel (`^4.13.3` or `^5.8.3`) with a dashboard and resources for users, plus teams, billing, newsletter subscribers, audits, releases, campaigns, support and the AI features, each shown only while its feature is on. Add `implements FilamentUser` and `use AuthorizesAdminPanel` to the user model and list staff in `MAGIC_STARTER_ADMIN_EMAILS`: an empty list admits nobody. `MagicStarterPlugin` can put Horizon, Pulse and Telescope behind the same gate, and every write goes through the action contract the API calls. `magic-starter:filament:eject` copies a resource into the app to change it.
+`php artisan magic-starter:filament:install` adds a Filament panel (`^4.13.3` or `^5.8.3`) with a dashboard and resources for users, plus teams, billing, newsletter subscribers, audits, releases, campaigns, announcements, support and the AI features, each shown only while its feature is on. Add `implements FilamentUser` and `use AuthorizesAdminPanel` to the user model and list staff in `MAGIC_STARTER_ADMIN_EMAILS`: an empty list admits nobody. `MagicStarterPlugin` can put Horizon, Pulse and Telescope behind the same gate, and every write goes through the action contract the API calls. `magic-starter:filament:eject` copies a resource into the app to change it.
 
 With `audit` on, every Eloquent create, update and delete is written to `magic_starter_audits` after commit with the actor and request; passwords, hidden attributes and encrypted casts are redacted, and `magic-starter:audit:prune` runs daily against `audit.retention_days`. Query-builder bulk writes and pivot rows are not captured. See [Admin panel](https://anilcancakir.com/magic-starter-laravel/docs/basics/admin-panel) and [Audit trail](https://anilcancakir.com/magic-starter-laravel/docs/basics/audit).
 

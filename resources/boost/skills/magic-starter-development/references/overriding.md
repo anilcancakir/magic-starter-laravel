@@ -69,7 +69,9 @@ Most apps override nothing. Extend a model with your domain relations (a `Team` 
 | `GeneratesNewRecoveryCodes` | `GenerateNewRecoveryCodes` | `generate(mixed $user): array` |
 | `UpdatesRemoteSwitches` | `UpdateRemoteSwitch` | `update(Authenticatable $actor, array $input): RemoteSwitch` |
 
-`MagicStarterServiceProvider::register()` binds more (social sign-in, sign-in handoff, support, releases, campaigns, billing); read it for the full list.
+`MagicStarterServiceProvider::register()` binds more (social sign-in, sign-in handoff, support, releases, campaigns, announcements, billing); read it for the full list.
+
+Announcements have one optional contract with no default binding: `ResolvesAnnouncementAudience::includes(?Authenticatable $user, string $audience): bool` decides the audiences listed in `magic-starter.announcements.audiences` (`'paid' => 'Paid members'`). Without the binding, or when it throws, those notices are hidden. To serve the live notices from your own endpoint, call `AnnouncementFeed::liveFor(?Authenticatable $user, ?AnnouncementPlatform $platform = null)` and wrap the result in `AnnouncementResource::collection()`; `title` and `body` are plain text, never HTML.
 
 ### Team owner guards live in the actions
 

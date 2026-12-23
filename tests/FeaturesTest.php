@@ -321,6 +321,17 @@ class FeaturesTest extends TestCase
         $this->assertNotContains(Features::releases(), config('magic-starter.features'));
     }
 
+    public function test_announcements_feature_is_off_until_it_is_listed(): void
+    {
+        $this->assertSame('announcements', Features::announcements());
+        $this->assertNotContains(Features::announcements(), config('magic-starter.features'));
+        $this->assertFalse(Features::hasAnnouncementFeatures());
+
+        config(['magic-starter.features' => [Features::announcements()]]);
+
+        $this->assertTrue(Features::hasAnnouncementFeatures());
+    }
+
     public function test_ai_runs_feature_constant(): void
     {
         $this->assertSame('ai-runs', Features::aiRuns());

@@ -593,6 +593,32 @@ final class InstallCommandTest extends TestCase
         $this->assertSame([], glob(database_path('migrations/*_create_app_releases_table.php')) ?: []);
     }
 
+    public function test_announcements_feature_publishes_its_migration_after_the_users_table(): void
+    {
+        $this->artisan('magic-starter:install', [
+            '--features' => ['announcements'],
+        ])->assertExitCode(0);
+
+        $announcements = glob(database_path('migrations/*_create_announcements_table.php')) ?: [];
+        $users = glob(database_path('migrations/*_create_users_table.php')) ?: [];
+
+        $this->assertCount(1, $announcements);
+        $this->assertTrue(basename($announcements[0]) > basename($users[0]));
+        $this->assertStringContainsString(
+            "\n        \\AnilcanCakir\\MagicStarter\\Features::announcements(),",
+            (string) file_get_contents(config_path('magic-starter.php')),
+        );
+    }
+
+    public function test_without_announcements_the_migration_is_skipped(): void
+    {
+        $this->artisan('magic-starter:install', [
+            '--features' => ['teams'],
+        ])->assertExitCode(0);
+
+        $this->assertSame([], glob(database_path('migrations/*_create_announcements_table.php')) ?: []);
+    }
+
     public function test_ai_runs_feature_publishes_both_migrations_runs_before_attempts(): void
     {
         $this->artisan('magic-starter:install', [

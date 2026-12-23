@@ -107,6 +107,7 @@ The main features and their toggle methods:
 | `email-otp` | `Features::emailOtp()` | `Features::hasEmailOtpFeatures()` | Sign-in with a one-time code mailed to the address ([details](../basics/authentication.md#one-time-codes)) |
 | `timezones` | `Features::timezones()` | `Features::hasTimezoneFeatures()` | Timezone detection and per-user timezone storage |
 | `releases` | `Features::releases()` | `Features::hasReleaseFeatures()` | Release notes staff curate and clients read from `GET releases` |
+| `announcements` | `Features::announcements()` | `Features::hasAnnouncementFeatures()` | Time-boxed [notices](../basics/announcements.md) staff publish and clients read from `GET announcements` |
 | `remote-switches` | `Features::remoteSwitches()` | `Features::hasRemoteSwitchFeatures()` | Capabilities staff turn off in the admin panel and the server refuses on the route ([details](../guides/remote-switches.md)) |
 | `campaigns` | `Features::campaigns()` | `Features::hasCampaignFeatures()` | Time-boxed Stripe promotion codes staff run from the admin panel, applied at checkout and served at `GET billing/campaign` (needs `billing`) |
 | `ai-models` | `Features::aiModels()` | `Features::hasAiModelFeatures()` | The model, fallback and limits of each AI task, chosen by staff ([details](../guides/ai-models.md)) |

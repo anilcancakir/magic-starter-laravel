@@ -95,6 +95,7 @@ MagicStarter::useTeamModel(\App\Models\Team::class);
 | Billing | `Features::hasBillingFeatures()` | `billing` |
 | Audit trail | `Features::hasAuditFeatures()` | `audit` |
 | Releases | `Features::hasReleaseFeatures()` | `releases` |
+| Announcements | `Features::hasAnnouncementFeatures()` | `announcements` |
 | AI model settings | `Features::hasAiModelFeatures()` | `ai-models` |
 | Remote switches | `Features::hasRemoteSwitchFeatures()` | `remote-switches` |
 
