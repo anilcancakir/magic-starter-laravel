@@ -53,11 +53,9 @@ class AnnouncementForm
                     ->required(),
                 DateTimePicker::make('starts_at')
                     ->label(__('magic-starter::admin_misc.announcements.fields.starts_at'))
-                    ->seconds(false)
                     ->required(),
                 DateTimePicker::make('ends_at')
                     ->label(__('magic-starter::admin_misc.announcements.fields.ends_at'))
-                    ->seconds(false)
                     ->after('starts_at')
                     ->required(),
                 CheckboxList::make('platforms')

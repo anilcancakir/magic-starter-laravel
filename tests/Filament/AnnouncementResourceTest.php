@@ -148,21 +148,21 @@ class AnnouncementResourceTest extends FilamentTestCase
         config()->set('magic-starter.admin.timezone', 'Europe/Istanbul');
         Filament::bootCurrentPanel();
         $announcement = Announcement::factory()->create([
-            'starts_at' => Carbon::parse('2027-01-10 05:00:00', 'UTC'),
-            'ends_at' => Carbon::parse('2027-01-10 06:00:00', 'UTC'),
+            'starts_at' => Carbon::parse('2027-01-10 05:00:15', 'UTC'),
+            'ends_at' => Carbon::parse('2027-01-10 06:00:45', 'UTC'),
         ]);
 
         Livewire::actingAs($this->staff())->test(EditAnnouncement::class, ['record' => $announcement->getKey()])
             ->assertFormSet(['title.en' => $announcement->title['en']])
-            ->assertSet('data.starts_at', '2027-01-10 08:00')
+            ->assertSet('data.starts_at', '2027-01-10 08:00:15')
             ->fillForm(['title' => ['en' => 'Moved']])
             ->call('save')
             ->assertHasNoFormErrors();
 
         $announcement->refresh();
         $this->assertSame('Moved', $announcement->title['en']);
-        $this->assertSame('2027-01-10T05:00:00Z', $announcement->starts_at->toIso8601ZuluString());
-        $this->assertSame('2027-01-10T06:00:00Z', $announcement->ends_at->toIso8601ZuluString());
+        $this->assertSame('2027-01-10T05:00:15Z', $announcement->starts_at->toIso8601ZuluString());
+        $this->assertSame('2027-01-10T06:00:45Z', $announcement->ends_at->toIso8601ZuluString());
     }
 
     public function test_deleting_withdraws_the_notice_and_staff_can_still_read_it(): void
