@@ -331,6 +331,8 @@ final class BillingManifest
                 'prices' => [],
             ];
 
+            $intervalCount = $product['cycle']->stripeIntervalCount();
+
             $tiers[$product['tier']]['prices'][] = [
                 'key' => $product['key'],
                 'lookup_key' => $product['key'],
@@ -339,6 +341,8 @@ final class BillingManifest
                 'currency_options' => JsonObject::map($options),
                 'recurring' => [
                     'interval' => $product['cycle']->stripeInterval(),
+                    // Stripe reads an absent count as 1.
+                    ...($intervalCount > 1 ? ['interval_count' => $intervalCount] : []),
                 ],
                 'env_key' => self::stripePriceEnvKey($product['key']),
             ];

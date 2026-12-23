@@ -21,6 +21,7 @@ use Stripe\Price;
  *     unit_amount: ?int,
  *     currency_options: array<string, ?int>,
  *     interval: ?string,
+ *     interval_count: ?int,
  * }
  */
 class StripePriceReader
@@ -97,6 +98,7 @@ class StripePriceReader
             'unit_amount' => $price->unit_amount,
             'currency_options' => $options,
             'interval' => $price->recurring?->interval,
+            'interval_count' => $price->recurring?->interval_count,
         ];
     }
 }

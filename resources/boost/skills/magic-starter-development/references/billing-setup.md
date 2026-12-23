@@ -47,7 +47,7 @@ asc subscriptions setup --app APP_ID --group-id GROUP_ID \
   --subscription-period ONE_MONTH --price 29.00 --price-territory "United States"
 ```
 
-The first product of a new group may pass `--group-reference-name NAME` instead of `--group-id`. `--subscription-period` is `ONE_MONTH` or `ONE_YEAR`. Without a review screenshot and localizations Apple reports `MISSING_METADATA`; add `--review-screenshot` and the localization flags, or pass `--no-verify` and finish with `asc validate subscriptions`.
+The first product of a new group may pass `--group-reference-name NAME` instead of `--group-id`. `--subscription-period` is `ONE_MONTH`, `THREE_MONTHS` or `ONE_YEAR`. Without a review screenshot and localizations Apple reports `MISSING_METADATA`; add `--review-screenshot` and the localization flags, or pass `--no-verify` and finish with `asc validate subscriptions`.
 
 Set the ordering inside the group from `group_level` (level 1 is the highest tier):
 
@@ -59,7 +59,7 @@ asc subscriptions update --id SUB_ID --group-level 1
 
 `requires_human`: the Play payments profile, and the first app upload that makes subscriptions available.
 
-One subscription per entry of `play.subscriptions`, with a base plan per `base_plans` entry (`base_plan_id`, `billing_period` `P1M` or `P1Y`). Build the JSON from the manifest:
+One subscription per entry of `play.subscriptions`, with a base plan per `base_plans` entry (`base_plan_id`, `billing_period` `P1M`, `P3M` or `P1Y`). Build the JSON from the manifest:
 
 ```bash
 gplay subscriptions create --package com.example.app --product-id pro \
@@ -120,7 +120,7 @@ stripe prices create --product prod_X --currency usd --unit-amount 2900 \
   -d "recurring[interval]=month"
 ```
 
-Take `currency`, `unit_amount`, `currency_options` and `recurring.interval` from the manifest, never recomputed. Run `stripe prices list --lookup-keys pro_monthly` first: a lookup key already in use is refused unless you pass `--transfer-lookup-key`, which moves it from the old price and is a decision for the owner.
+Take `currency`, `unit_amount`, `currency_options`, `recurring.interval` and, when the manifest lists it, `recurring.interval_count` from the manifest, never recomputed: a `quarterly` price adds `-d "recurring[interval_count]=3"`, and without it Stripe bills it every month. Run `stripe prices list --lookup-keys pro_monthly` first: a lookup key already in use is refused unless you pass `--transfer-lookup-key`, which moves it from the old price and is a decision for the owner.
 
 Then ask the owner to set each price id in the env variable the manifest names as `env_key` (`CASHIER_PRICE_<KEY uppercased>`, for example `CASHIER_PRICE_PRO_MONTHLY`). The Stripe webhook endpoint (`<app.url>/stripe/webhook`, Cashier's own path) and its signing secret in `STRIPE_WEBHOOK_SECRET` are the owner's to create and set.
 

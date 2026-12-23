@@ -24,6 +24,7 @@ use Illuminate\Support\Sleep;
 use Laravel\Cashier\Cashier;
 use Laravel\Cashier\Subscription as CashierSubscription;
 use Laravel\Cashier\SubscriptionItem as CashierSubscriptionItem;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Stripe\Exception\AuthenticationException;
 
 /**
@@ -993,6 +994,7 @@ class BillingDoctorCommandTest extends TestCase
         $prices = $this->stripePrices();
         $prices['pro_annual']['interval'] = 'month';
         $prices['business_annual']['interval'] = null;
+        $prices['business_annual']['interval_count'] = null;
         $this->app->instance(StripePriceReader::class, $this->stripe($prices));
 
         $doctor = $this->doctor(['--remote' => true]);
@@ -1005,6 +1007,57 @@ class BillingDoctorCommandTest extends TestCase
         $this->assertSame(
             'Lookup key [business_annual]: interval is [none], expected [year].',
             $doctor['checks']['stripe.remote.price.business_annual']['message'],
+        );
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: int, 2: ?string}>
+     */
+    public static function quarterlyPrices(): array
+    {
+        return [
+            'every three months' => ['month', 3, null],
+            'every month' => ['month', 1, 'interval is [month], expected [3 months].'],
+            'every two months' => ['month', 2, 'interval is [2 months], expected [3 months].'],
+            'every six months' => ['month', 6, 'interval is [6 months], expected [3 months].'],
+            'every three years' => ['year', 3, 'interval is [3 years], expected [3 months].'],
+        ];
+    }
+
+    #[DataProvider('quarterlyPrices')]
+    public function test_remote_reads_a_quarterly_price_by_its_interval_and_count(
+        string $interval,
+        int $count,
+        ?string $problem,
+    ): void {
+        config(['magic-starter.billing.products.pro_annual.cycle' => 'quarterly']);
+        $this->fakeRevenueCat();
+        $prices = $this->stripePrices();
+        $prices['pro_annual']['interval'] = $interval;
+        $prices['pro_annual']['interval_count'] = $count;
+        $this->app->instance(StripePriceReader::class, $this->stripe($prices));
+
+        $check = $this->doctor(['--remote' => true])['checks']['stripe.remote.price.pro_annual'];
+
+        $this->assertSame($problem === null ? 'ok' : 'error', $check['status']);
+        $this->assertSame(
+            $problem === null ? 'Lookup key [pro_annual] matches.' : "Lookup key [pro_annual]: {$problem}",
+            $check['message'],
+        );
+    }
+
+    public function test_remote_never_reads_a_three_month_price_as_monthly(): void
+    {
+        $this->fakeRevenueCat();
+        $prices = $this->stripePrices();
+        $prices['pro_monthly']['interval_count'] = 3;
+        $this->app->instance(StripePriceReader::class, $this->stripe($prices));
+
+        $doctor = $this->doctor(['--remote' => true]);
+
+        $this->assertSame(
+            'Lookup key [pro_monthly]: interval is [3 months], expected [month].',
+            $doctor['checks']['stripe.remote.price.pro_monthly']['message'],
         );
     }
 
@@ -1664,6 +1717,7 @@ class BillingDoctorCommandTest extends TestCase
                     'try' => $product['prices']['web']['TRY'],
                 ],
                 'interval' => $product['cycle'] === 'annual' ? 'year' : 'month',
+                'interval_count' => 1,
             ];
         }
 
