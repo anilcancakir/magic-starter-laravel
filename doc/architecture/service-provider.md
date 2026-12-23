@@ -169,6 +169,7 @@ The route prefix is read from `config('magic-starter.route_prefix')` (default: `
 | `magic-starter-confirm-identity` | `otp.max_guesses` / 5 minutes | `user.id` |
 | `magic-starter-identity-check` | 10 / minute and 30 / hour | `user.id\|token.id` |
 | `magic-starter-identity-check` | 100 / hour | `user.id` |
+| `magic-starter-contact-change` | `profile.contact_changes_per_hour` / hour, only for a changed email or phone | `user.id` |
 | `magic-starter-settings` | 30 / minute | `ip` |
 | `magic-starter-email-verification` | 1 / minute | `user.id` or `ip` |
 | `magic-starter-auth-handoff` | 10 / minute | `user.id\|ip` |

@@ -17,6 +17,8 @@ All notable changes to this project will be documented in this file.
 
 - **One recipient is sent at most 20 one-time codes a day.** The new `otp.max_sends_per_day` counts for 24 hours from the first code, whatever address the requests come from, and one address gets half of it, rounded up. A refusal is the same `429` with `Retry-After` as the other send limits, whether or not an account holds the recipient. An application with an older published config gets 20; add the key to its own `otp` block to change it. (`src/MagicStarterServiceProvider.php`, `config/magic-starter.php`)
 
+- **An account changes its email address or phone number at most 5 times an hour.** `PUT user/profile` answers `429` with `Retry-After` after that, and a change that was refused counts too. Saving a name, a language or a timezone is not limited, and neither is sending the address and the number the account already has. `profile.contact_changes_per_hour` holds the number. (`src/routes/api.php`, `src/MagicStarterServiceProvider.php`, `config/magic-starter.php`)
+
 ### Fixed
 
 - **Cache and limiter keys no longer spell an email address, a phone number or a device id.** They hold a hash keyed with `APP_KEY`, and the default phone sender masks the number in its log line. A code sent before the update is not found after it, so whoever is waiting for one asks for a new code; the counts of these limits start again once. A test that seeds a code uses `CacheOtpVerifier::key()`. (`src/Support/KeyedHash.php`, `src/Actions/CacheOtpVerifier.php`, `src/Actions/LogOtpProvider.php`, `src/MagicStarterServiceProvider.php`)

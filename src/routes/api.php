@@ -245,7 +245,8 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
             }
 
             Route::prefix('user')->group(function (): void {
-                Route::put('profile', [ProfileController::class, 'update']);
+                Route::put('profile', [ProfileController::class, 'update'])
+                    ->middleware('throttle:magic-starter-contact-change');
                 Route::put('password', [ProfileController::class, 'updatePassword'])
                     ->middleware('throttle:magic-starter-identity-check');
                 Route::match(['post', 'delete'], '/', [ProfileController::class, 'destroy'])

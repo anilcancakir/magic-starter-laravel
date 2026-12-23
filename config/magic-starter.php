@@ -598,6 +598,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Profile
+    |--------------------------------------------------------------------------
+    |
+    | How many times an hour one account may send `PUT user/profile` with another
+    | email address or phone number, a refused one included. Saving anything else,
+    | or the same address and number again, is not limited. A positive whole number.
+    |
+    */
+
+    'profile' => [
+        'contact_changes_per_hour' => 5,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | One-Time Codes
     |--------------------------------------------------------------------------
     |

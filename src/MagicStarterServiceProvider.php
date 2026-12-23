@@ -1347,6 +1347,31 @@ class MagicStarterServiceProvider extends ServiceProvider
     }
 
     /**
+     * Whether a profile request names another email address or phone number than the account has.
+     *
+     * The email is compared as the endpoint stores it, in lower case, and the phone only where the endpoint reads
+     * it. It runs before validation, so a value that is no string counts as a change.
+     */
+    private function changesContact(Request $request, Authenticatable $caller): bool
+    {
+        $phoneIsRead = Features::hasExtendedProfileFeatures() || Features::phoneSignsIn();
+
+        foreach ($phoneIsRead ? ['email', 'phone'] : ['email'] as $field) {
+            if (! $request->exists($field)) {
+                continue;
+            }
+
+            $sent = $request->input($field) ?? '';
+
+            if (! is_string($sent) || Str::lower(trim($sent)) !== Str::lower((string) ($caller->{$field} ?? ''))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * The recipient an OTP request names, spelled as the endpoints read it.
      *
      * The phone comes first: with the phone channel alone an email beside it is
@@ -1508,7 +1533,9 @@ class MagicStarterServiceProvider extends ServiceProvider
 
             return [
                 Limit::perMinute(60)->by('guest-ip|' . $address),
-                Limit::perMinute(10)->by($address . '|' . Support\KeyedHash::of($this->inputKey($request, 'device_id'))),
+                Limit::perMinute(10)->by(
+                    $address . '|' . Support\KeyedHash::of($this->inputKey($request, 'device_id')),
+                ),
             ];
         });
 
@@ -1605,6 +1632,23 @@ class MagicStarterServiceProvider extends ServiceProvider
             return $asksForAbility && ! Http\Middleware\RequireTokenAbility::allows($caller)
                 ? $limits
                 : [...$limits, Limit::perHour(100)->by('account-hour|' . $account)];
+        });
+
+        // A new email address is sent a mail and is looked up, so a profile save
+        // that changes it or the phone is limited per account; any other save is
+        // not. A token the route refuses anyway must not spend what the account has.
+        RateLimiter::for('magic-starter-contact-change', function ($request) {
+            $caller = $request->user();
+
+            if ($caller === null
+                || ! Http\Middleware\RequireTokenAbility::allows($caller)
+                || ! $this->changesContact($request, $caller)
+            ) {
+                return Limit::none();
+            }
+
+            return Limit::perHour((int) config('magic-starter.profile.contact_changes_per_hour', 5))
+                ->by($caller::class . '|' . $caller->getAuthIdentifier());
         });
 
         // Public settings
