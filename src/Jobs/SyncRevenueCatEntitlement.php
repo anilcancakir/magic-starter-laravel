@@ -161,6 +161,20 @@ class SyncRevenueCatEntitlement implements ShouldQueue
     public const CLAIM_PREFIX = 'rc:';
 
     /**
+     * How many days after its expiry a store may still charge a subscription
+     * whose renewal failed: Apple's billing retry period, and Google Play's
+     * account hold together with its grace period.
+     */
+    protected const BILLING_RETRY_DAYS = 60;
+
+    /**
+     * How many hours after its expiry a subscription with neither a
+     * cancellation nor a failed charge on record is taken for a renewal
+     * RevenueCat has not reported yet.
+     */
+    protected const RENEWAL_REPORT_HOURS = 24;
+
+    /**
      * The refusals that leave a `delivery_refused` row, as an allow-list rather
      * than a deny-list: a reason added later stays log-only until somebody
      * decides it deserves history, because a wrong inclusion writes a row on
@@ -946,8 +960,16 @@ class SyncRevenueCatEntitlement implements ShouldQueue
         $pending = array_filter($ranked, fn (array $subscription): bool => $this->mayStillCharge($subscription));
 
         // The store that will charge again is a fact of this read, whatever the
-        // write below decides, so it is pinned beside the claim.
-        $this->pinChargingProvider($billable, $this->chargingProvider($pending));
+        // write below decides, so it is pinned beside the claim. An ended
+        // subscription the store may still charge counts here and not in
+        // `$pending`: the plan is over for the tier, and the customer gets
+        // billed when a retry goes through, so nobody may sell them a second
+        // one meanwhile.
+        $this->pinChargingProvider($billable, $this->chargingProvider(array_filter(
+            $ranked,
+            fn (array $subscription): bool => $this->mayStillCharge($subscription)
+                || $this->mayChargeAfterItsEnd($subscription),
+        )));
 
         // 4. The subscription that decides is the live one reaching furthest
         //    into the future. Deliberately NOT "the highest tier among the live
@@ -1499,6 +1521,46 @@ class SyncRevenueCatEntitlement implements ShouldQueue
         }
 
         return false;
+    }
+
+    /**
+     * Whether an ended subscription may still be charged.
+     *
+     * Either the store is retrying a failed renewal, or the renewal is due and
+     * not reported yet: the read can fall between the expiry and RevenueCat
+     * learning what became of it.
+     *
+     * RevenueCat clears `billing_issues_detected_at` when a charge succeeds and
+     * says nothing when the store gives up, so the end is worked out from
+     * {@see self::BILLING_RETRY_DAYS}. A customer who cancels during the retry
+     * reads the same as one who does not, and stays on record until then. A
+     * refund ends it only when it came after the failure: one given for an
+     * earlier period leaves the subscription renewing.
+     *
+     * @param  array<string, mixed>  $subscription
+     */
+    protected function mayChargeAfterItsEnd(array $subscription): bool
+    {
+        $expires = $this->instant($subscription['expires_date'] ?? null);
+
+        if ($expires === null) {
+            return false;
+        }
+
+        $failed = $this->instant($subscription['billing_issues_detected_at'] ?? null);
+        $refunded = $this->instant($subscription['refunded_at'] ?? null);
+
+        if ($failed === null) {
+            return $refunded === null
+                && $this->renews($subscription) === true
+                && $expires->addHours(self::RENEWAL_REPORT_HOURS)->greaterThan(CarbonImmutable::now());
+        }
+
+        if ($refunded !== null && $refunded->greaterThanOrEqualTo($failed)) {
+            return false;
+        }
+
+        return $expires->addDays(self::BILLING_RETRY_DAYS)->greaterThan(CarbonImmutable::now());
     }
 
     /**

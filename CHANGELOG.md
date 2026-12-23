@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **An application can read which tier an account holds.** `HasEntitlement::entitlementTier()` is public: the stored tier while the plan is entitled, otherwise the floor, the first entry of `billing.tier_order`. Before, a host had to ask `onTier()` for every tier in turn. A model whose parent class uses the trait and which overrides the method as `protected` has to make it `public`. (`src/Traits/HasEntitlement.php`, `doc/basics/billing.md`)
+
+### Fixed
+
+- **An account whose store subscription has ended can buy on the web again.** `POST billing/checkout`, `swap` and `cancel` and `GET billing/portal` answered 409 `managed_by_store` for every account whose `plan_provider` is a store, also months after the plan had ended. A `canceled` or `expired` store plan now goes through. The refusal stays while the plan grants (`trialing`, `active`, `past_due`, `grace`), while it is `paused`, while its status is missing or unknown, and while `plan_charging_provider` names a store that will charge again; `billing.provider` then names that store. A plan that ended on a failed renewal keeps its store on record for 60 days after its expiry, because Apple and Google retry the charge that long and a second plan bought on the web would then be paid twice. The first `billing:reconcile` sweep after those 60 days takes it off. The column comes with `add_plan_charging_provider_to_billable_table.php`: if your table lacks it, publish it (`php artisan magic-starter:install`) and run `php artisan migrate`, or a `canceled` or `expired` store plan goes through without this check. **After the upgrade, and after that migration, run `php artisan billing:reconcile` once, before customers check out again**: the column is empty for every plan that ended before it, and the sweep fills it. (`src/Http/Controllers/BillingController.php`, `src/Jobs/SyncRevenueCatEntitlement.php`, `doc/basics/billing.md`)
+
 ## [1.4.0] - 2026-12-23
 
 ### Added

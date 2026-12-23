@@ -638,6 +638,28 @@ class BillingControllerTest extends TestCase
     }
 
     /**
+     * A customer whose store plan has finished reaches the portal again: the
+     * invoices and the card of an earlier web subscription live nowhere else.
+     */
+    public function test_the_portal_opens_once_the_store_plan_has_finished(): void
+    {
+        $this->bootBillingRoutes('user');
+
+        $user = $this->createUser('store-lapsed@example.test', [
+            'plan_status' => 'expired',
+            'plan_provider' => 'app_store',
+            'stripe_id' => self::STRIPE_ID,
+        ]);
+
+        BillingTestRail::$hasStripeId = true;
+        BillingTestRail::$portalUrl = 'https://billing.stripe.test/session/lapsed';
+
+        $this->ask($user, '/billing/portal')
+            ->assertOk()
+            ->assertJsonPath('portal_url', 'https://billing.stripe.test/session/lapsed');
+    }
+
+    /**
      * A subject nothing has ever charged is refused with the OTHER reason.
      *
      * The two refusals are distinct facts leading to opposite next steps, so the

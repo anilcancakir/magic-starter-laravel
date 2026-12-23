@@ -256,6 +256,7 @@ Under team billing the trait belongs on the team model instead.
 | Method | Answers |
 |--------|---------|
 | `entitled()` | Whether somebody is paying for a tier above the floor right now. Dunning statuses count. |
+| `entitlementTier()` | The tier the customer holds: the stored one while entitled, otherwise the floor, the first entry of `tier_order`. `null` only when nothing grants and no ranking is published. |
 | `onTier('pro')` | Whether the held tier is exactly that one. A lapsed customer holds the floor. |
 | `tierAtLeast('pro')` | Whether the held tier ranks at or above it in `tier_order`. A tier outside the ranking answers `false` on either side. |
 | `onGracePeriod()` | Whether `plan_grace_period_ends_at` is still in the future. |
@@ -372,7 +373,7 @@ Each refusal drives a different next step in the client, so they carry a machine
 
 | Status | Reason | Meaning |
 |--------|--------|---------|
-| 409 | `managed_by_store` | A store is billing the subject. `checkout`, `swap`, `cancel` and `portal` refuse, and `billing.provider` names `app_store` or `play_store`. Manage it where it was bought. |
+| 409 | `managed_by_store` | A store is billing the subject, or will again. `checkout`, `swap`, `cancel` and `portal` refuse, and `billing.provider` names `app_store` or `play_store`. Manage it where it was bought. A `paused` store plan refuses, and so does one whose status is missing or unknown. A `canceled` or `expired` one does not, unless `plan_charging_provider` names a store that may charge again: one with a renewing or paused subscription, or one still retrying a failed renewal, which Apple and Google do for up to 60 days after the plan ended. The next `billing:reconcile` sweep takes that store off the record, so the refusal can outlast the 60 days by one sweep interval. |
 | 409 | `subscription_exists` | The card rail already bills the subject, including a cancelled subscription still inside its paid period. A second checkout would bill twice. Use `swap`, which un-cancels. |
 | 409 | `no_billing_account` | There is nothing to manage: no Stripe customer, or the billable has no Cashier trait. |
 | 404 | none | `swap` or `cancel` with no card subscription (checked after the store guard, so it never claims there is nothing to cancel while a store charges), or no billing subject at all. |

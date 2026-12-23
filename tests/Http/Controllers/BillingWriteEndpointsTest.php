@@ -39,6 +39,7 @@ use Laravel\Cashier\Checkout;
 use Laravel\Cashier\Exceptions\IncompletePayment;
 use Laravel\Cashier\Payment;
 use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Stripe\Checkout\Session as StripeCheckoutSession;
 use Stripe\Customer as StripeCustomer;
 use Stripe\Exception\ApiConnectionException;
@@ -1043,6 +1044,123 @@ class BillingWriteEndpointsTest extends TestCase
         $this->write($user, '/billing/swap', ['product' => 'business_monthly'])
             ->assertStatus(409)
             ->assertJsonPath('billing.reason', BillingController::REASON_MANAGED_BY_STORE);
+    }
+
+    /**
+     * A store on record refuses a checkout in every state it may still charge
+     * in, and in every state this build cannot read; only a finished
+     * subscription lets the customer buy on the web again.
+     *
+     * The tier is null where the store feeder writes null: it names no tier on
+     * a revocation, a pause in effect included.
+     *
+     * @param  string|null  $status  The stored `plan_status`, verbatim.
+     */
+    #[DataProvider('storePlanStatuses')]
+    public function test_a_store_record_refuses_a_checkout_until_its_subscription_has_finished(
+        ?string $status,
+        ?string $plan,
+        bool $sells,
+    ): void {
+        $this->bootBillingRoutes('user');
+
+        $user = $this->createUser('store-status@example.test', [
+            'plan' => $plan,
+            'plan_status' => $status,
+            'plan_provider' => 'app_store',
+        ]);
+
+        $response = $this->buy($user, 'pro_monthly');
+
+        if ($sells) {
+            $response->assertOk();
+            $this->assertSame(['price_pro' => 1], BillingWriteRail::$checkoutItems);
+
+            return;
+        }
+
+        $response
+            ->assertStatus(409)
+            ->assertJsonPath('billing.reason', BillingController::REASON_MANAGED_BY_STORE)
+            ->assertJsonPath('billing.provider', 'app_store');
+        $this->assertNull(BillingWriteRail::$checkoutItems, 'A refused checkout must open no session at all.');
+    }
+
+    /**
+     * @return array<string, array{string|null, string|null, bool}>
+     */
+    public static function storePlanStatuses(): array
+    {
+        return [
+            'none' => ['none', null, false],
+            'trialing' => ['trialing', 'pro', false],
+            'active' => ['active', 'pro', false],
+            'past_due' => ['past_due', 'pro', false],
+            'grace' => ['grace', 'pro', false],
+            'canceled' => ['canceled', null, true],
+            'expired' => ['expired', null, true],
+            'paused' => ['paused', null, false],
+            'a status this build does not know' => ['on_hold', null, false],
+            'no status at all' => [null, null, false],
+        ];
+    }
+
+    /**
+     * A finished subscription does not open the web while a store has said it
+     * will charge again: `plan_charging_provider` names that store, and the
+     * refusal names it too, since it need not be the one that sold the tier.
+     */
+    public function test_a_finished_store_plan_is_still_refused_while_a_store_will_charge_again(): void
+    {
+        $this->bootBillingRoutes('user');
+
+        app('db.schema')->table('users', function (Blueprint $table): void {
+            $table->string('plan_charging_provider')->nullable();
+        });
+
+        $user = $this->createUser('store-charging@example.test', [
+            'plan_status' => 'canceled',
+            'plan_provider' => 'app_store',
+            'plan_charging_provider' => 'play_store',
+        ]);
+
+        $this->buy($user, 'pro_monthly')
+            ->assertStatus(409)
+            ->assertJsonPath('billing.reason', BillingController::REASON_MANAGED_BY_STORE)
+            ->assertJsonPath('billing.provider', 'play_store');
+        $this->assertNull(BillingWriteRail::$checkoutItems);
+
+        // The accepting limb: the column is there and no store will charge.
+        $user->forceFill(['plan_charging_provider' => null])->save();
+
+        $this->buy($user, 'pro_monthly')->assertOk();
+    }
+
+    /**
+     * Once the store plan has finished, swap and cancel answer for the card
+     * rail alone: they act on the subscription bought there, and say there is
+     * none before it exists.
+     */
+    public function test_a_finished_store_plan_leaves_swap_and_cancel_to_the_card_rail(): void
+    {
+        $this->bootBillingRoutes('user');
+
+        $user = $this->createUser('store-lapsed-writes@example.test', [
+            'plan_status' => 'expired',
+            'plan_provider' => 'app_store',
+        ]);
+
+        BillingWriteRail::$subscription = null;
+
+        $this->write($user, '/billing/swap', ['product' => 'pro_monthly'])->assertNotFound();
+        $this->write($user, '/billing/cancel')->assertNotFound();
+
+        // Bought on the web, with the webhook that moves the record still on
+        // its way: the subscription is real and must be cancellable.
+        BillingWriteRail::$subscription = new BillingWriteSubscription;
+
+        $this->write($user, '/billing/cancel')->assertOk();
+        $this->assertTrue(BillingWriteSubscription::$cancelled);
     }
 
     /**

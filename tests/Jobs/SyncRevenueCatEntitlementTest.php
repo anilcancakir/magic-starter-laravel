@@ -31,6 +31,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 
 /**
@@ -484,6 +485,105 @@ class SyncRevenueCatEntitlementTest extends TestCase
         $billable->refresh();
         $this->assertSame('business', $billable->getAttribute('plan'));
         $this->assertNull($billable->getAttribute('plan_renews'), 'An unknown renewal answer was recorded as known.');
+    }
+
+    /**
+     * A subscription that ended on a failed charge no longer grants, but the
+     * store keeps trying the card for up to 60 days, and a retry that goes
+     * through bills the customer. The store therefore stays on record, so that
+     * nobody is sold a second plan on the web meanwhile. One refunded after the
+     * failure is over, and so is one past the retry period. A plan that ended a
+     * moment ago, with neither a cancellation nor a failure reported, may only
+     * be a renewal RevenueCat has not seen yet.
+     *
+     * @param  array<string, mixed>  $overrides
+     */
+    #[DataProvider('endedOnAFailedCharge')]
+    public function test_the_store_stays_on_record_while_it_may_retry_a_failed_charge(
+        int $endedDaysAgo,
+        array $overrides,
+        ?string $charging,
+    ): void {
+        $billable = $this->makeBillable([
+            'plan' => 'business',
+            'plan_status' => PlanStatus::PAST_DUE->value,
+            'plan_provider' => BillingProvider::APP_STORE->value,
+        ]);
+        $ended = CarbonImmutable::now()->subDays($endedDaysAgo)->toIso8601ZuluString();
+
+        $this->fakeAuthoritativeReads([
+            (string) $billable->getKey() => $this->subscriber([
+                self::APP_STORE_BUSINESS => $this->subscription([
+                    'purchase_date' => CarbonImmutable::now()->subDays($endedDaysAgo + 30)->toIso8601ZuluString(),
+                    'expires_date' => $ended,
+                    'unsubscribe_detected_at' => $ended,
+                    'billing_issues_detected_at' => $ended,
+                    ...$overrides,
+                ]),
+            ]),
+        ]);
+
+        $this->sync($this->event('EXPIRATION', $billable));
+
+        $billable->refresh();
+        $this->assertNull($billable->getAttribute('plan'), 'A retry does not grant.');
+        $this->assertSame($charging, $billable->getAttribute('plan_charging_provider'));
+    }
+
+    /**
+     * The retry period is counted from the expiry, so a failed charge on a
+     * subscription known only by a grace period that is over names no store.
+     */
+    public function test_a_failed_charge_without_an_expiry_names_no_store(): void
+    {
+        $billable = $this->makeBillable([
+            'plan' => 'business',
+            'plan_status' => PlanStatus::PAST_DUE->value,
+            'plan_provider' => BillingProvider::APP_STORE->value,
+        ]);
+        $failed = CarbonImmutable::now()->subDay()->toIso8601ZuluString();
+
+        $this->fakeAuthoritativeReads([
+            (string) $billable->getKey() => $this->subscriber([
+                self::APP_STORE_BUSINESS => $this->subscription([
+                    'expires_date' => null,
+                    'grace_period_expires_date' => $failed,
+                    'unsubscribe_detected_at' => $failed,
+                    'billing_issues_detected_at' => $failed,
+                ]),
+            ]),
+        ]);
+
+        $this->sync($this->event('EXPIRATION', $billable));
+
+        $billable->refresh();
+        $this->assertNull($billable->getAttribute('plan'), 'The read was refused, so it proves nothing here.');
+        $this->assertNull($billable->getAttribute('plan_charging_provider'));
+    }
+
+    /**
+     * @return array<string, array{int, array<string, mixed>, string|null}>
+     */
+    public static function endedOnAFailedCharge(): array
+    {
+        return [
+            'a day into the retry period' => [1, [], 'app_store'],
+            'near its end' => [59, [], 'app_store'],
+            'past it' => [61, [], null],
+            'refunded after the failure' => [1, ['refunded_at' => '2099-01-01T00:00:00Z'], null],
+            'an old refund, then a failed renewal' => [1, ['refunded_at' => '2020-01-01T00:00:00Z'], 'app_store'],
+            'cancelled by the customer, no failed charge' => [1, ['billing_issues_detected_at' => null], null],
+            'just ended, the renewal not reported yet' => [
+                0,
+                ['billing_issues_detected_at' => null, 'unsubscribe_detected_at' => null],
+                'app_store',
+            ],
+            'ended days ago, never reported as cancelled' => [
+                2,
+                ['billing_issues_detected_at' => null, 'unsubscribe_detected_at' => null],
+                null,
+            ],
+        ];
     }
 
     /**

@@ -108,13 +108,19 @@ trait HasEntitlement
     }
 
     /**
-     * The tier the customer holds: the stored one while entitled, otherwise the
-     * floor.
+     * The tier the customer holds right now: the stored one while entitled,
+     * otherwise the floor, the first entry of `billing.tier_order`.
+     *
+     * A finished or paused plan answers the floor even while its tier is still
+     * stored, so this can differ from the `plan` the billing endpoint sends,
+     * which is the raw column. A tier outside the ranking is answered as
+     * stored. Null only when nothing grants and no ranking is published, which
+     * the billing feature refuses to boot with.
      *
      * Named for the concern because a model using this trait may already have
      * methods of its own, and a clash here would silently replace the rule.
      */
-    protected function entitlementTier(): ?string
+    public function entitlementTier(): ?string
     {
         return $this->entitled() ? $this->stringAttribute($this, 'plan') : BillingCatalogue::floor();
     }
