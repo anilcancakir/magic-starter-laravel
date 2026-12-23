@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Filament\Resources\AiRuns;
 
+use AnilcanCakir\MagicStarter\Enums\AiPromptSource;
 use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Filament\AdminNavigationGroup;
@@ -110,6 +111,9 @@ class AiRunResource extends MagicStarterResource
                     ->badge()
                     ->formatStateUsing(static fn (AiRunStatus $state): string => static::statusLabel($state))
                     ->color(static fn (AiRunStatus $state): string => static::statusColor($state)),
+                TextColumn::make('source')
+                    ->label(__('magic-starter::admin_ai.columns.source'))
+                    ->formatStateUsing(static fn (AiPromptSource $state): string => static::sourceLabel($state)),
                 TextColumn::make('team')
                     ->label(__('magic-starter::admin_ai.columns.team'))
                     ->state(static fn (AiRun $record): ?string => static::teamLabel($record))
@@ -155,6 +159,9 @@ class AiRunResource extends MagicStarterResource
                 SelectFilter::make('status')
                     ->label(__('magic-starter::admin_ai.filters.status'))
                     ->options(static::statusOptions()),
+                SelectFilter::make('source')
+                    ->label(__('magic-starter::admin_ai.columns.source'))
+                    ->options(static::sourceOptions()),
                 SelectFilter::make('team_id')
                     ->label(__('magic-starter::admin_ai.filters.team'))
                     ->searchable()
@@ -248,6 +255,14 @@ class AiRunResource extends MagicStarterResource
     }
 
     /**
+     * Where the run's prompt came from, in the staff user's language.
+     */
+    public static function sourceLabel(AiPromptSource $source): string
+    {
+        return (string) __("magic-starter::admin_ai.sources.{$source->value}");
+    }
+
+    /**
      * A sort by a figure a run may not have reported, with those runs last in both directions:
      * PostgreSQL lists nulls first descending and SQLite first ascending.
      *
@@ -287,6 +302,20 @@ class AiRunResource extends MagicStarterResource
 
         foreach (AiRunStatus::cases() as $status) {
             $options[$status->value] = static::statusLabel($status);
+        }
+
+        return $options;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected static function sourceOptions(): array
+    {
+        $options = [];
+
+        foreach (AiPromptSource::cases() as $source) {
+            $options[$source->value] = static::sourceLabel($source);
         }
 
         return $options;

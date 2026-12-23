@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Filament;
 
+use AnilcanCakir\MagicStarter\Enums\AiPromptSource;
 use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Filament\MagicStarterPlugin;
@@ -480,7 +481,7 @@ class AiRunResourceTest extends FilamentTestCase
             ->assertSuccessful()
             ->assertSee('Failed')
             ->assertSee('Succeeded')
-            ->assertSee('override')
+            ->assertSee('Override')
             ->assertSee('computed');
     }
 
@@ -544,6 +545,43 @@ class AiRunResourceTest extends FilamentTestCase
         $this->assertSame('$3.7500', $stats[$this->label('cost', 30)]);
     }
 
+    public function test_the_widget_leaves_previews_out_and_shows_their_cost_apart(): void
+    {
+        $this->aiRun(['cost_usd' => '1.25000000', 'input_tokens' => 100, 'cache_read_tokens' => 50]);
+        $this->aiRun(['source' => AiPromptSource::OVERRIDE, 'cost_usd' => '0.50000000']);
+
+        $this->assertNull($this->costNote(7));
+
+        $preview = ['source' => AiPromptSource::PREVIEW, 'input_tokens' => 900, 'cache_read_tokens' => 0];
+        $this->aiRun([...$preview, 'status' => AiRunStatus::FAILED, 'cost_usd' => '0.20000000']);
+        $this->aiRun([...$preview, 'cost_usd' => '3.00000000', 'started_at' => now()->subDays(20)]);
+
+        $stats = $this->stats();
+
+        foreach ([7, 30] as $days) {
+            $this->assertSame(2, $stats[$this->label('runs', $days)]);
+            $this->assertSame('0%', $stats[$this->label('failed', $days)]);
+            $this->assertSame('$1.7500', $stats[$this->label('cost', $days)]);
+            $this->assertSame('50%', $stats[$this->label('cache_hit_rate', $days)]);
+        }
+
+        $this->assertSame('Prompt previews, not included: $0.2000', $this->costNote(7));
+        $this->assertSame('Prompt previews, not included: $3.2000', $this->costNote(30));
+    }
+
+    public function test_the_list_shows_the_source_and_filters_by_it(): void
+    {
+        $code = $this->aiRun();
+        $preview = $this->aiRun(['source' => AiPromptSource::PREVIEW]);
+
+        Livewire::actingAs($this->staff())
+            ->test(ListAiRuns::class)
+            ->assertTableColumnFormattedStateSet('source', 'Preview', $preview)
+            ->filterTable('source', AiPromptSource::PREVIEW->value)
+            ->assertCanSeeTableRecords([$preview])
+            ->assertCanNotSeeTableRecords([$code]);
+    }
+
     public function test_the_widget_shows_zero_runs_and_a_dash_for_the_failed_share_on_an_empty_log(): void
     {
         $stats = $this->stats();
@@ -568,6 +606,22 @@ class AiRunResourceTest extends FilamentTestCase
         }
 
         return $figures;
+    }
+
+    /**
+     * The line under the cost of a window, or null when it has none.
+     */
+    private function costNote(int $days): ?string
+    {
+        $widget = new AiRunStatsWidget;
+
+        foreach ((new ReflectionMethod($widget, 'getStats'))->invoke($widget) as $stat) {
+            if ((string) $stat->getLabel() === $this->label('cost', $days)) {
+                return $stat->getDescription();
+            }
+        }
+
+        return null;
     }
 
     private function label(string $key, int $days): string

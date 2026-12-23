@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Filament\Widgets;
 
+use AnilcanCakir\MagicStarter\Enums\AiPromptSource;
 use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiRuns\AiRunResource;
 use AnilcanCakir\MagicStarter\Models\AiRun;
@@ -19,6 +20,9 @@ use stdClass;
  * the cache and is left out of both sums. With no such run the rate is a dash,
  * as is the failed share of an empty window. Mounted only with the ai-runs
  * feature.
+ *
+ * A prompt preview serves no user, so it counts in none of these figures. Its
+ * cost is real money, so a window that had any names it under the cost.
  */
 class AiRunStatsWidget extends StatsOverviewWidget
 {
@@ -59,7 +63,8 @@ class AiRunStatsWidget extends StatsOverviewWidget
         return [
             Stat::make($this->label('runs', $days), $runs),
             Stat::make($this->label('failed', $days), $this->share((float) $totals->failed, (float) $runs)),
-            Stat::make($this->label('cost', $days), AiRunResource::usd((float) $totals->cost, 4)),
+            Stat::make($this->label('cost', $days), AiRunResource::usd((float) $totals->cost, 4))
+                ->description($this->previewCostNote($days)),
             Stat::make(
                 $this->label('cache_hit_rate', $days),
                 $this->share((float) $totals->cache_read, (float) $totals->cache_input),
@@ -68,7 +73,7 @@ class AiRunStatsWidget extends StatsOverviewWidget
     }
 
     /**
-     * One aggregate over the runs started inside the window.
+     * One aggregate over the runs started inside the window, previews left out.
      */
     protected function totals(int $days): stdClass
     {
@@ -78,6 +83,7 @@ class AiRunStatsWidget extends StatsOverviewWidget
         $totals = AiRun::query()
             ->toBase()
             ->where('started_at', '>=', now()->subDays($days))
+            ->where('source', '!=', AiPromptSource::PREVIEW->value)
             ->selectRaw(
                 "count(*) as runs,
                 coalesce(sum(case when status = ? then 1 else 0 end), 0) as failed,
@@ -89,6 +95,21 @@ class AiRunStatsWidget extends StatsOverviewWidget
             ->first();
 
         return $totals;
+    }
+
+    /**
+     * What the window's prompt previews cost, or null when they cost nothing.
+     */
+    protected function previewCostNote(int $days): ?string
+    {
+        $cost = (float) AiRun::query()
+            ->where('started_at', '>=', now()->subDays($days))
+            ->where('source', AiPromptSource::PREVIEW)
+            ->sum('cost_usd');
+
+        return $cost > 0
+            ? (string) __('magic-starter::admin_ai.widget.preview_cost', ['cost' => AiRunResource::usd($cost, 4)])
+            : null;
     }
 
     /**
