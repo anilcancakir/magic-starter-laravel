@@ -181,7 +181,7 @@ Schedules the authenticated user's account for deletion. Nothing is deleted in t
 | `password` | string | Required for a user with a password |
 | `code` | string | A current TOTP code, for a password-less user with confirmed 2FA |
 | `confirmation_token` | string | A step-up token from the social confirm flow or a [one-time code](authentication.md#otp-confirm-identity), for a password-less user |
-| `immediately` | boolean | Optional. `true` queues the purge now instead of after the grace period |
+| `immediately` | boolean | Optional. `true` queues the purge now instead of after the grace period; 422 when [`allow_immediate`](account-deletion.md#refusing-immediate-deletion) is off |
 
 A user with a password confirms with it. A guest without a password needs no proof. Any other password-less user sends `code` or `confirmation_token`, or the request answers 422 `step_up_required`.
 
@@ -383,7 +383,8 @@ This endpoint intentionally does not require authentication. It only exposes all
         "notifications": true,
         "timezones": true,
         "releases": false,
-        "announcements": false
+        "announcements": false,
+        "immediate_account_deletion": true
     },
     "auth": {
         "email": true,

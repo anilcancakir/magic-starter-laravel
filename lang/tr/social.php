@@ -36,6 +36,8 @@ return [
 
     'deletion_immediate' => 'Hesabınız siliniyor. Bu işlem geri alınamaz.',
 
+    'immediate_deletion_not_allowed' => 'Hesabınız hemen silinemez. Yalnızca silinmek üzere planlanabilir.',
+
     'deletion_cancelled' => 'Hesap silme işlemi iptal edildi. Hesabınız yeniden aktif.',
 
     'step_up_required' => 'Devam etmek için lütfen kimliğinizi onaylayınız.',

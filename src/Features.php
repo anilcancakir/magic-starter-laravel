@@ -437,6 +437,21 @@ class Features
     }
 
     /**
+     * Determine whether `DELETE user` accepts `immediately`.
+     *
+     * True when the key is absent: a config file published before it existed
+     * replaces the whole `account_deletion` array. A string such as `'false'`
+     * written into a published file reads as off.
+     */
+    public static function allowsImmediateAccountDeletion(): bool
+    {
+        return filter_var(
+            Config::get('magic-starter.account_deletion.allow_immediate', true),
+            FILTER_VALIDATE_BOOL,
+        );
+    }
+
+    /**
      * Determine whether the timezones feature is enabled.
      */
     public static function hasTimezoneFeatures(): bool

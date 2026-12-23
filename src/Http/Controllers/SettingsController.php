@@ -74,6 +74,7 @@ class SettingsController
                 'timezones' => Features::hasTimezoneFeatures(),
                 'releases' => Features::hasReleaseFeatures(),
                 'announcements' => Features::hasAnnouncementFeatures(),
+                'immediate_account_deletion' => Features::allowsImmediateAccountDeletion(),
             ],
             'auth' => [
                 'email' => Features::emailIdentity(),
