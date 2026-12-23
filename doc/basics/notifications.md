@@ -73,7 +73,7 @@ Returns a paginated list of all database notifications for the authenticated use
 
 | Parameter  | Type    | Default | Description                        |
 |------------|---------|---------|------------------------------------|
-| `per_page` | integer | `15`    | Number of notifications per page.  |
+| `per_page` | integer | `15`    | Notifications per page, 1 to 50. A smaller or larger number is clamped, anything else reads as the default. |
 
 ### Response
 

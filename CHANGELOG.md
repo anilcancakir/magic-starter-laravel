@@ -8,6 +8,10 @@ All notable changes to this project will be documented in this file.
 
 - **An app can draw its help page from the knowledge base.** While `support.articles.enabled` is on, two routes serve the public, published and approved articles to a signed-in user, each with an optional `locale`. `GET support/article-sections` lists them by section as `section`, `articles_count` and `articles` (`id`, `slug`, `question`, never a body), at most 50 sections with 50 articles each. `GET support/articles/{slug}` answers one article with its `body`, its public `url` and up to three `related` articles of the same section. `body` is the Markdown staff wrote (`body_format` is `markdown`), with the host's placeholder values filled in and uploaded images as absolute urls; draw it with raw HTML turned off. A hidden, draft, unpublished or future article answers the same 404 as an unknown slug. Both routes share a limit of 60 requests a minute per user, apart from the suggestions. The new `support.articles.section_labels` names a section, sent as `section_label`; an app that published `config/magic-starter.php` earlier adds the key to its own `support.articles` block to use it. The suggestions are unchanged. (`src/Http/Controllers/SupportArticleController.php`, `src/Support/SupportArticleBrowser.php`, `src/routes/support.php`, `config/magic-starter.php`, `doc/basics/support.md`)
 
+### Fixed
+
+- **`per_page` is bounded on every list.** `GET notifications` passed it on as sent: a large size returned the caller's whole list at once, and a word or an array failed with a 500. It is now held between 1 and 50, so a client that asked for more has to read the next page. A negative size lifted the limit of `GET teams` and `GET teams/{team}/invitations`, which now hold it between 1 and 100, and `0` failed on `GET timezones`, which now holds it between 1 and 500. On these and on `GET support/conversations` a value that is not a number reads as the default of 15. (`src/Http/Controllers/Concerns/ReadsPageSize.php`, `src/Http/Controllers/NotificationController.php`, `doc/basics/notifications.md`)
+
 ## [1.5.0] - 2026-12-23
 
 ### Added

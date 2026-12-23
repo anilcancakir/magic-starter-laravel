@@ -130,6 +130,18 @@ final class TeamControllerTest extends TestCase
         $this->assertTrue(\call_user_func('collect', $response->json('data'))->contains('id', $memberTeam->id));
     }
 
+    public function test_index_bounds_the_page_size(): void
+    {
+        $owner = TeamControllerTestUser::query()->create(['name' => 'Owner', 'email' => 'owner@test.dev']);
+
+        foreach (['101' => 100, '0' => 1, '-1' => 1, 'abc' => 15] as $asked => $expected) {
+            $this->actingAs($owner)
+                ->getJson("/teams?per_page={$asked}")
+                ->assertOk()
+                ->assertJsonPath('meta.per_page', $expected);
+        }
+    }
+
     public function test_store_creates_team_and_sets_current_team(): void
     {
         $user = TeamControllerTestUser::query()->create(['name' => 'Owner', 'email' => 'owner@test.dev']);

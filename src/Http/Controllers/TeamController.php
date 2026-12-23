@@ -8,6 +8,7 @@ use AnilcanCakir\MagicStarter\Contracts\TrashesTeams;
 use AnilcanCakir\MagicStarter\Contracts\UpdatesTeams;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\FindsRecords;
+use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\ReadsPageSize;
 use AnilcanCakir\MagicStarter\Http\Requests\StoreTeamRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\UpdateTeamRequest;
 use AnilcanCakir\MagicStarter\Http\Resources\TeamResource;
@@ -25,17 +26,13 @@ use Illuminate\Validation\ValidationException;
 class TeamController
 {
     use FindsRecords;
+    use ReadsPageSize;
 
     /**
      * List all teams for the authenticated user with pagination.
      */
     public function index(Request $request): AnonymousResourceCollection
     {
-        $perPage = min(
-            (int) $request->input('per_page', 15),
-            100,
-        );
-
         $user = $request->user();
         $ownedTeamIds = $user->ownedTeams()->pluck('teams.id');
         $memberTeamIds = $user->teams()->pluck('teams.id');
@@ -44,7 +41,7 @@ class TeamController
         $teams = MagicStarter::teamModel()::query()
             ->whereIn('id', $allTeamIds)
             ->orderBy('name')
-            ->paginate($perPage);
+            ->paginate($this->pageSize($request, max: 100));
 
         return TeamResource::collection($teams);
     }

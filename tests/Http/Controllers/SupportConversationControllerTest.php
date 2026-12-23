@@ -523,6 +523,7 @@ class SupportConversationControllerTest extends TestCase
             ->assertJsonPath('meta.last_page', 2)
             ->assertJsonCount(1, 'data');
         $this->getJson('/support/conversations')->assertJsonPath('meta.per_page', 15);
+        $this->getJson('/support/conversations?per_page=abc')->assertJsonPath('meta.per_page', 15);
         $this->getJson('/support/conversations?per_page=1&page=2')
             ->assertJsonPath('meta.current_page', 2)
             ->assertJsonCount(1, 'data');
