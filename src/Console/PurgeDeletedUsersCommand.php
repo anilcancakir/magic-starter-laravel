@@ -10,6 +10,7 @@ use AnilcanCakir\MagicStarter\Enums\Role;
 use AnilcanCakir\MagicStarter\Jobs\PurgeUserNow;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Support\OwnedTeams;
+use AnilcanCakir\MagicStarter\Support\WaysIn;
 use Carbon\CarbonInterface;
 use Illuminate\Console\Command;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -30,6 +31,9 @@ use Throwable;
  *
  * - an account whose schedule was cleared since the walk loaded it (a sign-in)
  *   is left alone, read again under a row lock;
+ * - an orphan somebody can sign in to after all ({@see WaysIn::remain()}) is
+ *   un-scheduled and reported, unless the person had asked for the deletion
+ *   before the provider's notice came: that request stands;
  * - a user who asked, and whose team has since gained a member, is un-scheduled
  *   and reported, since deleting them would take that member's team with them,
  *   unless `account_deletion.hand_on_shared_teams` is on, which hands the team
@@ -185,12 +189,30 @@ class PurgeDeletedUsersCommand extends Command
                 return 'cancelled';
             }
 
+            // 2. An orphan is deleted because nobody can sign in to it, which a schedule from before the
+            //    account gained a way in does not know. The notice stamps both dates at once and keeps an
+            //    earlier request's date, so two different ones mean the person asked.
+            $onlyOrphaned = $user->getRawOriginal('orphaned_at') !== null
+                && $user->getRawOriginal('deletion_scheduled_at') === $user->getRawOriginal('orphaned_at');
+
+            if ($onlyOrphaned && WaysIn::remain($user)) {
+                $this->cancellations->cancel($user);
+
+                $this->reportSkipped(
+                    $user,
+                    'un-scheduled: somebody can still sign in to it',
+                    new Collection,
+                );
+
+                return 'unscheduled';
+            }
+
             // An orphan's teams are always handed on, since nobody is left to resolve
             // them; a user who asked has them handed on only when the host chose that.
             $handOn = $user->getAttribute('orphaned_at') !== null || OwnedTeams::handsOnShared();
             $shared = OwnedTeams::shared($user);
 
-            // 2. The user can still resolve a shared team themselves, and deleting
+            // 3. The user can still resolve a shared team themselves, and deleting
             //    it would take its other members' data with it.
             if (! $handOn && $shared->isNotEmpty()) {
                 $this->cancellations->cancel($user);
@@ -204,7 +226,7 @@ class PurgeDeletedUsersCommand extends Command
                 return 'unscheduled';
             }
 
-            // 3. Before any hand-on, so a held account is left exactly as it was.
+            // 4. Before any hand-on, so a held account is left exactly as it was.
             //    An orphan is held too: nobody may delete a paying subscriber.
             $billing = OwnedTeams::billing($user);
 
@@ -220,7 +242,7 @@ class PurgeDeletedUsersCommand extends Command
                 return 'held';
             }
 
-            // 4. Hand on and delete together, so a failed hand-on or deletion does
+            // 5. Hand on and delete together, so a failed hand-on or deletion does
             //    not leave some of the user's teams transferred to someone else
             //    and the account still scheduled.
             foreach ($shared as $team) {

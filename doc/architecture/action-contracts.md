@@ -555,7 +555,13 @@ public function send(string $phone, string $code): void;
 ```
 
 Delivers `$code` to `$phone` (E.164 format). Override with Twilio, Vonage, AWS SNS, or any other
-SMS gateway. It never receives an email address.
+SMS gateway. It never receives an email address. The default masks the number in the log line, all but
+its last two digits, and while it is bound a phone is never named in `identity_code_channel`.
+
+The package builds the bound sender to see that it is not the default, also when it only serialises a
+user without a password (`GET auth/user`). Its constructor must not throw or do any work: read
+credentials and open connections in `send()`. An exception from `send()` reaches the client as an
+error, and the code then costs none of the recipient's day, for the first five failures of that day.
 
 ---
 

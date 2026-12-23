@@ -14,6 +14,8 @@
 
 `UpdateUserProfile` compares the email with the locked row, not with the user it was given, and saves on that row; the user it was given ends up with the same values, `wasChanged()` included. Model events carry the locked instance. When the `email-verification` feature is on and the email changed, it force-fills `email_verified_at` to null and sends a new verification mail. `email-otp` alone clears it as well, without a mail, so nobody keeps a verified flag for an address they never proved. A replacement that writes `email_verified_at` does the same under `SignInStamp::guard()`. A guest may set a password in the same call; a registered user changes it through `PUT user/password`.
 
+`PUT user/profile` takes `profile.contact_changes_per_hour` (5) requests an hour per account that name another email or phone, refused ones included; every other save is free (`magic-starter-contact-change`).
+
 ### Guest conversion
 
 A guest becomes a registered account when it has an email or a phone and a password. `UpdateUserProfile`, `UpdateUserPassword` and `SetUserPassword` check this after they save and promote the user (`is_guest` false, `device_id` released) and dispatch `GuestConverted`. `UpdateUserPassword` skips the `current_password` check for a guest that has no password yet.

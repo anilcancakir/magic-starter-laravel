@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Actions;
 
 use AnilcanCakir\MagicStarter\Contracts\VerifiesOtpCodes;
+use AnilcanCakir\MagicStarter\Support\KeyedHash;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use SensitiveParameter;
@@ -27,13 +28,13 @@ class CacheOtpVerifier implements VerifiesOtpCodes
     /**
      * The cache key a recipient's current code is stored under.
      *
-     * An email is hashed because it may be longer than a cache store's key.
+     * The recipient is hashed: a key turns up in logs and traces, and an email may be longer than a store's key.
      *
      * @param  string  $recipient  A phone number in E.164 format or a lower-cased email address.
      */
     public static function key(string $recipient): string
     {
-        return 'otp_' . (str_contains($recipient, '@') ? hash('sha256', $recipient) : $recipient);
+        return 'otp_' . KeyedHash::of($recipient);
     }
 
     /**
@@ -67,7 +68,7 @@ class CacheOtpVerifier implements VerifiesOtpCodes
 
         // 1. Take a guess before comparing, so parallel guesses share one count.
         //    It is counted per code: a newly sent one starts from zero.
-        $attempt = hash('sha256', $recipient . '|' . $storedCode);
+        $attempt = KeyedHash::of($recipient . '|' . $storedCode);
         $guesses = RateLimiter::hit('otp_guesses_' . $attempt, self::TTL_SECONDS);
 
         if ($guesses > 2 * (int) config('magic-starter.otp.max_guesses', 5)) {
