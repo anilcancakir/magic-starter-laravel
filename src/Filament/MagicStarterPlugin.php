@@ -123,7 +123,8 @@ class MagicStarterPlugin implements Plugin
      *
      * A default key (`users`, `teams`, `subscriptions`, `billing_grants`, `billing_events`,
      * `webhook_deliveries`, `newsletter_subscribers`, `audits`, `support`, `support_articles`, `releases`,
-     * `campaigns`, `ai_runs`, `ai_prompts`) keeps its feature gate; any other key is registered unconditionally.
+     * `campaigns`, `ai_runs`, `ai_prompts`, `remote_switches`) keeps its feature gate; any other key is
+     * registered unconditionally.
      */
     public function resource(string $key, string $class): static
     {
@@ -542,6 +543,8 @@ class MagicStarterPlugin implements Plugin
             'campaigns' => 'AnilcanCakir\\MagicStarter\\Filament\\Resources\\Campaigns\\CampaignResource',
             'ai_runs' => 'AnilcanCakir\\MagicStarter\\Filament\\Resources\\AiRuns\\AiRunResource',
             'ai_prompts' => 'AnilcanCakir\\MagicStarter\\Filament\\Resources\\AiPrompts\\AiPromptOverrideResource',
+            'remote_switches' => 'AnilcanCakir\\MagicStarter\\Filament\\Resources\\RemoteSwitches\\'
+                . 'RemoteSwitchResource',
             ...$this->resources,
         ];
 
@@ -581,6 +584,7 @@ class MagicStarterPlugin implements Plugin
             'campaigns' => Features::hasCampaignFeatures(),
             'ai_runs' => Features::hasAiRunFeatures(),
             'ai_prompts' => Features::hasAiPromptFeatures(),
+            'remote_switches' => Features::hasRemoteSwitchFeatures(),
             default => true,
         };
     }
