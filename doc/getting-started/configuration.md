@@ -185,12 +185,12 @@ Every key available in `config/magic-starter.php`:
 | `registration.requires_name` | `env('MAGIC_STARTER_REGISTRATION_REQUIRES_NAME', true)` | Whether `POST auth/register` refuses a request without a `name`, see [Registering Without a Name](../basics/authentication.md#registering-without-a-name) |
 | `otp.registration` | `env('MAGIC_STARTER_OTP_REGISTRATION', false)` | Whether a right one-time code for an unknown phone or email creates the account, see [Account Creation](../basics/authentication.md#otp-account-creation) |
 | `otp.max_sends` | `5` | Codes one recipient is sent per `otp.send_window_minutes`, whatever the IP; one IP gets half of them, rounded up |
-| `profile.contact_changes_per_hour` | `5` | Requests an hour in which one account may send another email or phone to `PUT user/profile`; any other save is not limited |
 | `otp.max_sends_per_day` | `20` | Codes one recipient is sent in the 24 hours from the first of them, whatever the IP; one IP gets half of them, rounded up |
 | `otp.max_sends_per_ip` | `30` | Codes one IP sends to all recipients together per `otp.send_window_minutes`. Raise it when many of your users share an IP |
 | `otp.send_window_minutes` | `15` | Minutes the send limit counts over |
 | `otp.resend_seconds` | `30` | Seconds one recipient waits between two codes |
 | `otp.max_guesses` | `5` | Guesses one IP has at one code; a newly sent code starts from zero. Twice as many wrong ones from all IPs together kill the code |
+| `profile.contact_changes_per_hour` | `5` | Requests an hour in which one account may send another email or phone to `PUT user/profile`; any other save is not limited |
 | `two_factor.company_name` | `env('APP_NAME', 'Laravel')` | Company name displayed in authenticator apps (Google Authenticator, Authy, etc.) |
 | `two_factor.recovery_codes_count` | `8` | Number of recovery codes generated when a user enables 2FA |
 | `two_factor.geoip_db_path` | `null` | Absolute path to MaxMind GeoIP2 `.mmdb` database file; read only for the location shown in the sessions list, and `null` disables it |

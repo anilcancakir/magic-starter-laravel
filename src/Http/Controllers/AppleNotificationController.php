@@ -9,6 +9,7 @@ use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Social\AppleNotificationVerifier;
 use AnilcanCakir\MagicStarter\Social\InvalidIdentityException;
+use AnilcanCakir\MagicStarter\Support\IdentityCodeRecipient;
 use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
@@ -179,7 +180,7 @@ class AppleNotificationController
     }
 
     /**
-     * Whether the user has no password, no mailed code and no other active provider link.
+     * Whether the user has no password, no code by email or phone and no other active provider link.
      *
      * A user model without {@see HasSocialAccounts}
      * cannot say whether it has a password, so it is treated as having one: a
@@ -187,7 +188,11 @@ class AppleNotificationController
      */
     protected function wasLastWayIn(Authenticatable $user, Model $account): bool
     {
-        if (! method_exists($user, 'hasPassword') || $user->hasPassword() || $this->signsInByMailedCode($user)) {
+        if (! method_exists($user, 'hasPassword')
+            || $user->hasPassword()
+            || $this->signsInByMailedCode($user)
+            || IdentityCodeRecipient::reachablePhone($user) !== null
+        ) {
             return false;
         }
 
@@ -201,7 +206,7 @@ class AppleNotificationController
     /**
      * Whether a mailed code still opens the account: the address is proven, and the mail arrives.
      *
-     * A guest is signed in by no code, and Apple's relay stops forwarding with the Apple account it belonged to.
+     * A guest is signed in by no mailed code, and Apple's relay stops forwarding with the Apple account it belonged to.
      */
     private function signsInByMailedCode(Authenticatable $user): bool
     {

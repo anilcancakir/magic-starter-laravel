@@ -86,7 +86,7 @@
 - The `magic-starter-otp` limiter also limits sends per recipient across addresses: `otp.max_sends` per `otp.send_window_minutes`, `otp.resend_seconds` apart, and `otp.max_sends_per_day`; one IP gets half of each, rounded up, and `otp.max_sends_per_ip` over all recipients.
 - `Support\KeyedHash::of()` stands in for an email, a phone or a device id in a cache or limiter key; never write one as typed.
 - A password-less account with no second factor proves itself for a sensitive action with a code: the user resource names the address in `identity_code_channel` (`email` once verified, else `phone` once a real `SendsOtpCodes` is bound, else null), `POST auth/otp/send` sends it, and `POST user/confirm-identity` turns the `code` into the `confirmation_token` that `ConfirmsIdentity` spends.
-- An Apple `account-deleted` notification schedules the account for deletion only when no password, other active link or mailed code (`email-otp`, a verified address, no Apple relay) opens it, and any sign-in in the grace period cancels that.
+- An Apple `account-deleted` notification schedules the account for deletion only when no password, other active link, mailed code (`email-otp`, a verified address, no Apple relay) or phone code (`phone-otp`, a number, your own `SendsOtpCodes` bound) opens it, and any sign-in in the grace period cancels that.
 
 ### The auth response (`AuthenticatesUsers`)
 

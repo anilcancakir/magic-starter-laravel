@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Contracts\ReleasesUserBilling;
+use AnilcanCakir\MagicStarter\Contracts\SendsOtpCodes;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
@@ -105,6 +106,7 @@ class AppleNotificationTest extends TestCase
             $table->timestamp('email_verified_at')->nullable();
             $table->string('password')->nullable();
             $table->boolean('is_guest')->default(false);
+            $table->string('phone')->nullable();
             $table->timestamps();
         });
 
@@ -324,6 +326,49 @@ class AppleNotificationTest extends TestCase
         yield 'a guest, which no code signs in' => [['is_guest' => true], true, true];
         // Apple stops forwarding to its relay address with the account.
         yield 'an Apple relay address' => [['email' => 'Jane@PrivateRelay.AppleId.com'], true, true];
+    }
+
+    #[DataProvider('phoneCodeAccounts')]
+    public function test_account_deleted_schedules_nothing_only_where_a_phone_code_still_signs_in(
+        ?string $phone,
+        bool $phoneOtp,
+        bool $senderBound,
+        bool $scheduled,
+    ): void {
+        $this->fakeAppleKeys();
+        config(['magic-starter.features' => [
+            Features::socialLogin(),
+            ...($phoneOtp ? [Features::phoneOtp()] : []),
+        ]]);
+
+        if ($senderBound) {
+            $this->app->bind(SendsOtpCodes::class, fn (): SendsOtpCodes => new class implements SendsOtpCodes
+            {
+                public function send(string $phone, string $code): void {}
+            });
+        }
+
+        [$user, $account] = $this->appleUser(password: null);
+        $user->forceFill(['phone' => $phone])->save();
+
+        $this->notify($this->payload('account-deleted'))->assertOk();
+
+        $user->refresh();
+        $this->assertSame($scheduled, $user->getAttribute('deletion_scheduled_at') !== null);
+        $this->assertSame($scheduled, $user->getAttribute('orphaned_at') !== null);
+        $this->assertNotNull($account->fresh()?->revoked_at);
+        $this->assertSame(0, $user->tokens()->count());
+    }
+
+    /**
+     * @return iterable<string, array{string|null, bool, bool, bool}>
+     */
+    public static function phoneCodeAccounts(): iterable
+    {
+        yield 'a number a code reaches' => ['+14155552671', true, true, false];
+        yield 'the feature off' => ['+14155552671', false, true, true];
+        yield 'no sender bound' => ['+14155552671', true, false, true];
+        yield 'no number' => [null, true, true, true];
     }
 
     public function test_account_deleted_that_schedules_a_deletion_revokes_the_tokens_once(): void

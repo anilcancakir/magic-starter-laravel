@@ -200,7 +200,7 @@ Signing in during the grace period cancels the deletion, by any method: password
 
 The user resource exposes `deletion_scheduled_at`, so a client that holds a token can tell that a deletion is pending.
 
-An **orphan** is an account whose identity provider deleted it: Apple's `account-deleted` [notification](social-login.md#apple-notifications) for a user with no password, no other active provider and no mailed code to sign in with. Its deletion is scheduled without the refusals above, since nobody is left to act on them. Somebody who signs in by another way during the grace period, a code to a phone for example, still uses the account: that cancels the deletion as for any other user, and the account is no orphan any more.
+An **orphan** is an account whose identity provider deleted it: Apple's `account-deleted` [notification](social-login.md#apple-notifications) for a user with no password, no other active provider and no code by email or phone to sign in with. Its deletion is scheduled without the refusals above, since nobody is left to act on them. Somebody who signs in by another way during the grace period, with a password set through a reset for example, still uses the account: that cancels the deletion as for any other user, and the account is no orphan any more.
 
 ---
 

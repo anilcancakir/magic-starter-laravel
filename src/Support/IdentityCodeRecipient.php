@@ -49,16 +49,26 @@ final readonly class IdentityCodeRecipient
             return new self('email', $email);
         }
 
+        $phone = self::reachablePhone($user);
+
+        return $phone === null ? null : new self('phone', $phone);
+    }
+
+    /**
+     * The account's number when a code sent to it arrives, which also signs the account in; null otherwise.
+     *
+     * The number itself counts, proven or not: the package records no proof of
+     * one, and a phone code opens whichever account holds the number.
+     */
+    public static function reachablePhone(Authenticatable $user): ?string
+    {
         $phone = (string) ($user->phone ?? '');
 
         // The exact class: a host's own sender may extend the default one.
-        if (Features::hasPhoneOtpFeatures()
+        return Features::hasPhoneOtpFeatures()
             && $phone !== ''
             && app(SendsOtpCodes::class)::class !== LogOtpProvider::class
-        ) {
-            return new self('phone', $phone);
-        }
-
-        return null;
+                ? $phone
+                : null;
     }
 }

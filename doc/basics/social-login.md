@@ -533,7 +533,7 @@ The route has no prefix and no middleware. The JWS signature is the only credent
 | Event | Effect |
 |-------|--------|
 | `consent-revoked` | The link is kept with `revoked_at` set and signs nobody in. The stored refresh token is dropped and the user's sessions are revoked. The next sign-in with the same subject reactivates it. |
-| `account-deleted` | As `consent-revoked`, and when Apple was the user's last way in an [orphan deletion](account-deletion.md#grace-period) is scheduled. Another way in is a password, another active link, or with `email-otp` on a verified email that is not an Apple relay address, which stops forwarding with the Apple account. |
+| `account-deleted` | As `consent-revoked`, and when Apple was the user's last way in an [orphan deletion](account-deletion.md#grace-period) is scheduled. Another way in is a password, another active link, with `email-otp` on a verified email that is not an Apple relay address (which stops forwarding with the Apple account), or with `phone-otp` on and your own `SendsOtpCodes` bound the account's phone number, since a code to it signs the account in. |
 | Either, when the link was removed while the notification was processed | Nothing. The account is not signed out and no deletion is scheduled. |
 | `email-enabled`, `email-disabled` | `email_at_link` is updated to the relay address. |
 
