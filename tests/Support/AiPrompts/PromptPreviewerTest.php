@@ -21,8 +21,11 @@ use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunStart;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Closure;
+use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\RateLimiter;
+use Illuminate\Cache\Repository;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Cache\Store;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Validation\ValidationException;
@@ -304,6 +307,56 @@ class PromptPreviewerTest extends TestCase
         $this->assertCount(3, $this->calls);
     }
 
+    public function test_a_refusal_after_its_hour_takes_nothing_from_the_next_one(): void
+    {
+        config(['magic-starter.ai_prompts.previews_per_hour' => 1]);
+        $refusal = new PromptPreviewRefused('No key is configured.');
+        $this->failure = $refusal;
+        $this->during = function () use ($refusal): void {
+            $this->during = $this->failure = null;
+            $this->travel(61)->minutes();
+            $this->preview($this->staff('a'));
+            $this->failure = $refusal;
+        };
+
+        $this->assertSame('No key is configured.', $this->assertRefused('sample_input', staff: $this->staff('a')));
+
+        $this->failure = null;
+        $this->assertStringContainsString('limit', $this->assertRefused('sample_input', staff: $this->staff('a')));
+    }
+
+    public function test_a_refusal_on_a_store_without_locks_keeps_a_place_taken_meanwhile(): void
+    {
+        $store = $this->storeWithoutLocks();
+        // Not static: the cache manager binds the closure to itself.
+        Cache::extend('lockless', fn (): Repository => new Repository($store));
+        config(['cache.limiter' => 'lockless', 'cache.stores.lockless' => ['driver' => 'lockless']]);
+        $limiter = new class(Cache::store('lockless')) extends RateLimiter
+        {
+            public ?string $key = null;
+
+            /** A rival takes a place right after the first read of the count. */
+            public function attempts($key)
+            {
+                $attempts = parent::attempts($key);
+
+                if ($this->key === null) {
+                    $this->key = $key;
+                    $this->hit($key, 3600);
+                }
+
+                return $attempts;
+            }
+        };
+        $this->app->instance(RateLimiter::class, $limiter);
+        $this->failure = new PromptPreviewRefused('No key is configured.');
+
+        $this->assertRefused('sample_input', staff: $this->staff('a'));
+
+        $this->assertNotNull($limiter->key);
+        $this->assertSame(1, (int) $limiter->attempts($limiter->key));
+    }
+
     /**
      * Before Laravel took an amount into account, a decrement that lands on one stored the count anew for the
      * seconds it was given.
@@ -388,6 +441,72 @@ class PromptPreviewerTest extends TestCase
         }
 
         $this->fail('Expected the preview to be refused with a ValidationException.');
+    }
+
+    private function storeWithoutLocks(): Store
+    {
+        return new class(new ArrayStore) implements Store
+        {
+            public function __construct(
+                private readonly ArrayStore $store,
+            ) {}
+
+            public function get($key)
+            {
+                return $this->store->get($key);
+            }
+
+            public function many(array $keys)
+            {
+                return $this->store->many($keys);
+            }
+
+            public function put($key, $value, $seconds)
+            {
+                return $this->store->put($key, $value, $seconds);
+            }
+
+            public function putMany(array $values, $seconds)
+            {
+                return $this->store->putMany($values, $seconds);
+            }
+
+            public function increment($key, $value = 1)
+            {
+                return $this->store->increment($key, $value);
+            }
+
+            public function decrement($key, $value = 1)
+            {
+                return $this->store->decrement($key, $value);
+            }
+
+            public function forever($key, $value)
+            {
+                return $this->store->forever($key, $value);
+            }
+
+            /** Part of the contract from Laravel 13 on. */
+            public function touch($key, $seconds)
+            {
+                return $this->store->put($key, $this->store->get($key), $seconds);
+            }
+
+            public function forget($key)
+            {
+                return $this->store->forget($key);
+            }
+
+            public function flush()
+            {
+                return $this->store->flush();
+            }
+
+            public function getPrefix()
+            {
+                return $this->store->getPrefix();
+            }
+        };
     }
 
     private function staff(string $id): ConcreteUser
