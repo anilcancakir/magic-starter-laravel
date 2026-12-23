@@ -373,7 +373,7 @@ Each refusal drives a different next step in the client, so they carry a machine
 
 | Status | Reason | Meaning |
 |--------|--------|---------|
-| 409 | `managed_by_store` | A store is billing the subject. `checkout`, `swap`, `cancel` and `portal` refuse, and `billing.provider` names `app_store` or `play_store`. Manage it where it was bought. |
+| 409 | `managed_by_store` | A store is billing the subject, or will again. `checkout`, `swap`, `cancel` and `portal` refuse, and `billing.provider` names `app_store` or `play_store`. Manage it where it was bought. A `paused` store plan refuses, and so does one whose status is missing or unknown. A `canceled` or `expired` one does not, unless `plan_charging_provider` names a store that will charge again. |
 | 409 | `subscription_exists` | The card rail already bills the subject, including a cancelled subscription still inside its paid period. A second checkout would bill twice. Use `swap`, which un-cancels. |
 | 409 | `no_billing_account` | There is nothing to manage: no Stripe customer, or the billable has no Cashier trait. |
 | 404 | none | `swap` or `cancel` with no card subscription (checked after the store guard, so it never claims there is nothing to cancel while a store charges), or no billing subject at all. |

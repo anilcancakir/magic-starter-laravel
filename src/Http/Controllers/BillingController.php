@@ -1350,13 +1350,22 @@ class BillingController
     }
 
     /**
-     * Refuse a change to a subscription a store sold and therefore manages.
+     * Refuse a change to a subscription a store sold and therefore manages,
+     * for as long as that store holds it or is recorded to charge again.
      *
      * Read through {@see BillingProvider::fromWire()} because `plan_provider` is
      * an UNCAST column by design: a rail this build has never heard of has to
      * land on `NONE` rather than raise, so it cannot turn a billing screen into
      * an outage. `NONE` and `STRIPE` both fall through to the caller, which is
      * correct: nothing is being managed elsewhere in either case.
+     *
+     * The rail alone is not enough: `plan_provider` is provenance and survives
+     * the subscription ending, so a guard on it alone would keep a customer
+     * whose store plan ended months ago from ever buying on the web. Only a
+     * finished plan ({@see self::storePlanHasFinished()}) is let through, and
+     * not while `plan_charging_provider` names a store that will charge again;
+     * the refusal then names that store, which need not be the one that sold
+     * the tier.
      */
     protected function guardStoreOwnedSubscription(Model $billable): void
     {
@@ -1366,12 +1375,59 @@ class BillingController
             return;
         }
 
+        if ($this->storePlanHasFinished($billable)) {
+            $provider = $this->chargingStore($billable);
+
+            if ($provider === null) {
+                return;
+            }
+        }
+
         $this->abortWithBillingConflict(
             $billable,
             self::REASON_MANAGED_BY_STORE,
             $provider,
             __('magic-starter::billing.refusals.managed_by_store'),
         );
+    }
+
+    /**
+     * Whether the status on record says the store subscription is over.
+     *
+     * Narrower than "does not grant": a refused checkout costs one sale and a
+     * wrong pass charges the customer twice. A paused plan bills again when it
+     * resumes, and `NONE` beside a store is a status that is missing or that
+     * this build does not know, so both keep the refusal. No `default` arm, so
+     * a ninth status is decided here.
+     */
+    protected function storePlanHasFinished(Model $billable): bool
+    {
+        return match (PlanStatus::fromWire($this->stringAttribute($billable, 'plan_status'))) {
+            PlanStatus::CANCELED, PlanStatus::EXPIRED => true,
+            PlanStatus::NONE,
+            PlanStatus::TRIALING,
+            PlanStatus::ACTIVE,
+            PlanStatus::PAST_DUE,
+            PlanStatus::GRACE,
+            PlanStatus::PAUSED => false,
+        };
+    }
+
+    /**
+     * The store recorded to charge this billable again, or null when none is.
+     *
+     * Null as well while the adopter has not published the column's migration:
+     * a strict model throws on reading an attribute its row does not carry.
+     */
+    protected function chargingStore(Model $billable): ?BillingProvider
+    {
+        if (! array_key_exists('plan_charging_provider', $billable->getAttributes())) {
+            return null;
+        }
+
+        $provider = BillingProvider::fromWire($this->stringAttribute($billable, 'plan_charging_provider'));
+
+        return $provider->isStore() ? $provider : null;
     }
 
     /**

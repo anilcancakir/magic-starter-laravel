@@ -8,6 +8,10 @@ All notable changes to this project will be documented in this file.
 
 - **An application can read which tier an account holds.** `HasEntitlement::entitlementTier()` is public: the stored tier while the plan is entitled, otherwise the floor, the first entry of `billing.tier_order`. Before, a host had to ask `onTier()` for every tier in turn. A model whose parent class uses the trait and which overrides the method as `protected` has to make it `public`. (`src/Traits/HasEntitlement.php`, `doc/basics/billing.md`)
 
+### Fixed
+
+- **An account whose store subscription has ended can buy on the web again.** `POST billing/checkout`, `swap` and `cancel` and `GET billing/portal` answered 409 `managed_by_store` for every account whose `plan_provider` is a store, also months after the plan had ended. A `canceled` or `expired` store plan now goes through. The refusal stays while the plan grants (`trialing`, `active`, `past_due`, `grace`), while it is `paused`, while its status is missing or unknown, and while `plan_charging_provider` names a store that will charge again; `billing.provider` then names that store. (`src/Http/Controllers/BillingController.php`, `doc/basics/billing.md`)
+
 ## [1.4.0] - 2026-12-23
 
 ### Added
