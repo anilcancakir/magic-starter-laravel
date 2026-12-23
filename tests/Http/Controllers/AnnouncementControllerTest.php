@@ -17,10 +17,12 @@ use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Closure;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -365,6 +367,52 @@ class AnnouncementControllerTest extends TestCase
         $this->assertSame(['everyone'], $this->titles());
 
         Log::shouldHaveReceived('error')->once();
+    }
+
+    /**
+     * A query exception's own message repeats the SQL with its bound values.
+     */
+    public function test_a_failing_resolver_query_is_logged_without_its_bound_values(): void
+    {
+        $context = $this->loggedFailureOf(
+            static fn (): bool => DB::table('members')->where('email', 'ada@example.com')->exists(),
+        );
+
+        $this->assertSame(QueryException::class, $context['exception']);
+        $this->assertStringContainsString('no such table', $context['message']);
+        $this->assertStringNotContainsString('ada@example.com', (string) json_encode($context));
+    }
+
+    public function test_a_failing_resolver_is_logged_without_a_message_of_the_hosts_own(): void
+    {
+        $context = $this->loggedFailureOf(
+            static fn (): bool => throw new RuntimeException('ada@example.com is unknown.'),
+        );
+
+        $this->assertSame(RuntimeException::class, $context['exception']);
+        $this->assertStringNotContainsString('ada@example.com', (string) json_encode($context));
+    }
+
+    /**
+     * @param  Closure(): bool  $failure
+     * @return array<string, mixed>
+     */
+    private function loggedFailureOf(Closure $failure): array
+    {
+        config(['magic-starter.announcements.audiences' => ['paid' => 'Paid members']]);
+        $this->bindResolver($failure);
+        $this->announce(['audience' => 'paid']);
+
+        $logged = [];
+        Log::shouldReceive('error')->once()->andReturnUsing(
+            static function (string $message, array $context) use (&$logged): void {
+                $logged = $context;
+            },
+        );
+
+        $this->assertSame([], $this->titles());
+
+        return $logged;
     }
 
     public function test_index_is_throttled_by_its_own_limiter(): void

@@ -5,7 +5,9 @@ namespace AnilcanCakir\MagicStarter\Support;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesAnnouncementAudience;
 use AnilcanCakir\MagicStarter\Enums\AnnouncementAudience;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Log;
+use PDOException;
 use Throwable;
 
 /**
@@ -86,6 +88,10 @@ final class AnnouncementAudiences
         return ! (method_exists($user, 'isGuest') ? $user->isGuest() : (bool) ($user->is_guest ?? false));
     }
 
+    /**
+     * Logs the class, and a message only from the database driver: a {@see QueryException}'s own
+     * repeats the SQL with its bound values, and a host's may name the user.
+     */
     private static function logFailure(string $audience, Throwable $exception): void
     {
         if (self::$loggedFailure) {
@@ -93,11 +99,19 @@ final class AnnouncementAudiences
         }
 
         self::$loggedFailure = true;
+        $root = $exception;
+
+        while ($root->getPrevious() !== null) {
+            $root = $root->getPrevious();
+        }
 
         Log::error('The announcement audience resolver failed; the notices it decides are hidden.', [
             'reason' => 'announcement_audience_unresolved',
             'audience' => $audience,
-            'exception' => $exception->getMessage(),
+            'exception' => $exception::class,
+            ...($root instanceof PDOException && ! $root instanceof QueryException
+                ? ['message' => $root->getMessage()]
+                : []),
         ]);
     }
 }
