@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
+use RuntimeException;
 
 /**
  * A notice staff put in front of the app's users for a while.
@@ -177,20 +178,27 @@ class Announcement extends Model
      *
      * @param  Authenticatable  $actor  Recorded without a name when it is not of the user model.
      * @param  array<string, mixed>|null  $before  {@see historyState()} read before the change, null for a new notice.
+     *
+     * @throws RuntimeException When a listener cancelled the insert, so the surrounding transaction rolls back.
      */
     public function recordChange(Authenticatable $actor, ?array $before): void
     {
-        $after = $this->trashed() ? null : $this->historyState();
+        // A notice deleted for good is gone without ever being trashed.
+        $after = $this->trashed() || ! $this->exists ? null : $this->historyState();
 
         if ($before === $after || ! AnnouncementChange::tableExists()) {
             return;
         }
 
-        $this->changes()->create([
+        $change = $this->changes()->create([
             'changed_by' => self::actorKey($actor),
             'old_state' => $before,
             'new_state' => $after,
         ]);
+
+        if (! $change->exists) {
+            throw new RuntimeException("A listener cancelled the history of the announcement [{$this->getKey()}].");
+        }
     }
 
     /**

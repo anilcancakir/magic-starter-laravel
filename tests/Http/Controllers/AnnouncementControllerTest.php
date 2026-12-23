@@ -404,7 +404,8 @@ class AnnouncementControllerTest extends TestCase
         );
 
         $this->assertSame(QueryException::class, $context['exception']);
-        $this->assertStringContainsString('no such table', $context['message']);
+        // SQLite and PostgreSQL word the missing table differently, and both name it.
+        $this->assertStringContainsString('members', $context['message']);
         $this->assertStringNotContainsString('ada@example.com', (string) json_encode($context));
     }
 

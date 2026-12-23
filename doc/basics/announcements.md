@@ -87,7 +87,7 @@ The second one creates `announcement_changes`, the [history](#history):
 | `announcement_id` | string | The notice that changed. |
 | `changed_by` | string\|null | The staff user who changed it, `null` once that account is deleted. |
 | `old_state` | json\|null | The notice before the change, `null` when it was created. |
-| `new_state` | json\|null | The notice after the change, `null` when it was withdrawn. |
+| `new_state` | json\|null | The notice after the change, `null` when it was withdrawn or deleted for good. |
 | `created_at` | timestamp\|null | When it was changed. |
 
 ---
@@ -109,7 +109,7 @@ Drop the resource with `->withoutResources(['announcements'])`, or swap it with 
 
 The edit page and the page of a withdrawn notice show a History table, newest change first: when, who, and each value that changed, before and after. A created notice lists every value under After, a withdrawn one under Before.
 
-- One row is written per create, update and delete, in the transaction of the change, so neither is stored without the other. A save that changes nothing and a refused write leave no row.
+- One row is written per create, update and delete, in the transaction of the change, so neither is stored without the other. A save that changes nothing and a refused write leave no row, and a listener that cancels the row makes the change fail with a `RuntimeException`.
 - A state holds `title`, `body`, `severity`, `audience`, `platforms`, `dismissible`, `starts_at` and `ends_at`.
 - Deleting a staff account empties `changed_by` and keeps the row.
 - The history of a notice from before it existed starts with the next change. The package prunes no row.

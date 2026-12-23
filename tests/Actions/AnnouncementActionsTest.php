@@ -430,6 +430,42 @@ class AnnouncementActionsTest extends TestCase
         $this->assertSame(['en' => 'Maintenance'], Announcement::query()->sole()->title);
     }
 
+    public function test_a_change_whose_history_a_listener_cancels_is_not_made(): void
+    {
+        $this->migrateHistory();
+        $announcement = $this->create($this->staff());
+        AnnouncementChange::creating(static fn (): bool => false);
+
+        $this->assertThrows(
+            fn () => app(UpdatesAnnouncements::class)->update(
+                $this->staff(),
+                $announcement,
+                $this->input(['title' => ['en' => 'Moved']]),
+            ),
+            RuntimeException::class,
+        );
+
+        $this->assertSame(['en' => 'Maintenance'], Announcement::query()->sole()->title);
+    }
+
+    /**
+     * An action of the app's own that deletes for good: the row is gone, and was never trashed.
+     */
+    public function test_a_notice_deleted_for_good_leaves_its_history(): void
+    {
+        $this->migrateHistory();
+        $staff = $this->staff();
+        $announcement = $this->create($staff);
+        $before = $announcement->historyState();
+
+        $announcement->forceDelete();
+        $announcement->recordChange($staff, $before);
+
+        $change = AnnouncementChange::query()->whereNull('new_state')->sole();
+        $this->assertEquals($before, $change->old_state);
+        $this->assertEquals($announcement->getKey(), $change->announcement_id);
+    }
+
     public function test_deleting_the_staff_user_keeps_the_history_without_a_name(): void
     {
         Schema::enableForeignKeyConstraints();

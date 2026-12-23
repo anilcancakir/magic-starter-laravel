@@ -24,6 +24,7 @@ All notable changes to this project will be documented in this file.
 - **A signed-in account has its own limits for the codes it confirms its identity with by email.** `POST auth/otp/send` with the account's bearer, to its verified email, is counted per account and apart from the other codes sent to that address. A phone, and a client that sends no bearer there, stay under the recipient's limits. (`src/MagicStarterServiceProvider.php`)
 - **A phone code opens the account with the lowest key when several hold one number.** Which one it opened was left to the database. (`src/Actions/ResolveOtpUser.php`)
 - **Scheduling a deletion also ends the account's approved device codes.** (`src/Actions/ScheduleUserDeletion.php`)
+- **The `created` event of an announcement fires before its transaction commits.** A listener of yours that queues a job or calls another service from it should wait for the commit, with `afterCommit()` or `ShouldHandleEventsAfterCommit`. (`src/Actions/CreateAnnouncement.php`)
 - **An account changes its email address or phone number at most 5 times an hour.** `PUT user/profile` answers `429` with `Retry-After` after that, and a change that was refused counts too. Saving a name, a language or a timezone is not limited, and neither is sending the address and the number the account already has. `profile.contact_changes_per_hour` holds the number. (`src/routes/api.php`, `src/MagicStarterServiceProvider.php`, `config/magic-starter.php`)
 
 ### Fixed
