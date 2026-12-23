@@ -45,6 +45,8 @@ $run = app(RecordsAiRuns::class)->start(new AiRunStart(
 - `define()` throws at boot for defaults staff could not save, a `maxTokens` above `ai_models.max_tokens_cap` (32768) included, whether the feature is on or off.
 - An override applies whole or not at all. Once its model or fallback leaves `allowed`, or its max tokens exceed a lowered cap, the code defaults answer and the panel badges it "Not applied".
 - Never write `AiModelOverride` directly: a save, a restore and a reset each write a version in the same transaction, and a direct write leaves the history without it. A replacement action calls `ModelSettingsGuard::ensureAccepted()` and `ModelSettingsWriter::write()`.
+- A screen of the host's own that edits settings passes `loaded_version` to the save, the number of the latest version it loaded (0 for none), so a stale form is refused. Without it the save overwrites.
+- Two task keys may not differ only by letter case.
 - `fallback` is a value, not behaviour: trying it after a failure is the host's code.
 - `ai_runs.settings_hash` has its own migration, `add_settings_hash_to_ai_runs_table`. Without it runs are still recorded, without the hash.
 - The settings are cached, so the workers need a shared cache store.

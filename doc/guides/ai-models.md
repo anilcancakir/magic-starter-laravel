@@ -114,7 +114,7 @@ class AiModelServiceProvider extends ServiceProvider
 
 | Argument | Purpose |
 |:---------|:--------|
-| `key` | Your own name for the task, unique, up to 100 characters; the one `resolve()` takes |
+| `key` | Your own name for the task, unique even with letter case ignored, up to 100 characters; the one `resolve()` takes |
 | `label` | What staff read in the panel |
 | `allowed` | The model names staff may choose from, for the model and the fallback alike, up to 128 characters each |
 | `defaults` | The settings the task is called with until staff change them |
@@ -186,6 +186,8 @@ The list badges each task:
 | Orphaned | The host no longer registers the task, so nothing applies its settings |
 
 The writes go through three contracts, `SavesAiModelSettings`, `RestoresAiModelSettings` and `ResetsAiModelSettings`, which you can swap like any other [action contract](../architecture/action-contracts.md). The default save and restore refuse a value the task does not accept with a `ValidationException` on its field.
+
+Two people can have the same task open. When one of them saves, restores or resets it, the other's save is refused with a message to reload the page, so an old form never undoes a newer change. The form does this by sending `loaded_version`, the number of the latest version it opened on (0 for a task without one). It is an optional key of the save's input: a caller that leaves it out overwrites whatever is stored.
 
 ---
 
