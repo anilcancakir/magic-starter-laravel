@@ -573,6 +573,11 @@ final class InstallCommandTest extends TestCase
         ])->assertExitCode(0);
 
         $this->assertCount(1, glob(database_path('migrations/*_create_app_releases_table.php')) ?: []);
+        $this->assertCount(1, glob(database_path('migrations/*_create_release_minimum_builds_table.php')) ?: []);
+        $this->assertCount(
+            1,
+            glob(database_path('migrations/*_create_release_minimum_build_changes_table.php')) ?: [],
+        );
         $this->assertStringContainsString(
             "\n        \\AnilcanCakir\\MagicStarter\\Features::releases(),",
             (string) file_get_contents(config_path('magic-starter.php')),

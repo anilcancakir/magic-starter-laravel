@@ -88,7 +88,7 @@ Every feature is off until its key is in the `features` array of `config/magic-s
 | `billing` | Subscriptions on Stripe and the stores with one entitlement | yes |
 | `campaigns` | Time-boxed Stripe promotion codes staff run from the admin panel | yes |
 | `audit` | A trail of model changes and admin panel actions | yes |
-| `releases` | Release notes staff write in the admin panel, read from a public `GET releases` | yes |
+| `releases` | Release notes and the minimum supported build staff set in the admin panel, read from a public `GET releases` | yes |
 | `announcements` | Time-boxed in-app notices staff publish per locale and audience, read from a public `GET announcements` | yes |
 | `support` | A support desk: customer conversations and a staff inbox | yes |
 | `support-csat`, `support-feedback`, `support-attachments`, `support-client-context` | Satisfaction rating, the in-app feedback card, attachments, and the client info a conversation carries | no, add by hand |
