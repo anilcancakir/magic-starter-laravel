@@ -40,21 +40,32 @@ class DeleteAiPromptOverride implements DeletesAiPromptOverrides
         try {
             DB::transaction(static function () use ($actor, $override, $keepsVersions): void {
                 // Read again under the lock: the given model may hold a body replaced since, or a row
-                // somebody else removed, which is no removal of this actor's.
-                $stored = $keepsVersions
-                    ? AiPromptOverride::query()->lockForUpdate()->find($override->getKey())
-                    : null;
+                // somebody else removed, which is no removal of this actor's. Each attempt deletes the
+                // model it read: one deleted by an attempt that was rolled back no longer exists to
+                // Eloquent, and its second delete would leave the row and report success.
+                $stored = AiPromptOverride::query()->lockForUpdate()->find($override->getKey());
 
-                $stored?->keepUnversionedBody();
-
-                if ($override->delete() === false) {
-                    throw new RuntimeException("A listener cancelled the delete of the prompt [{$override->key}].");
+                if ($stored === null) {
+                    return;
                 }
 
-                $stored?->recordRemoval($actor);
+                if ($keepsVersions) {
+                    $stored->keepUnversionedBody();
+                }
+
+                if ($stored->delete() === false) {
+                    throw new RuntimeException("A listener cancelled the delete of the prompt [{$stored->key}].");
+                }
+
+                if ($keepsVersions) {
+                    $stored->recordRemoval($actor);
+                }
             }, self::ATTEMPTS);
         } catch (PDOException $exception) {
             throw new PromptOverrideWriteFailed($exception);
         }
+
+        // The caller's model stands for the deleted row: Filament drops the page's record on this.
+        $override->exists = false;
     }
 }

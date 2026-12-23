@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 
@@ -166,6 +167,46 @@ class AiPromptOverrideVersionsTest extends TestCase
 
         $this->assertStale(fn () => $this->save($staff, 'Second wording.', ['loaded_version' => $loaded]));
 
+        $this->assertSame(0, AiPromptOverride::query()->count());
+    }
+
+    public function test_a_delete_that_lost_a_deadlock_on_its_removal_runs_again_whole(): void
+    {
+        $this->migrate(removals: true);
+        $staff = $this->staff();
+        $override = $this->save($staff, 'First wording.');
+        $attempts = 0;
+        AiPromptOverrideVersion::creating(static function () use (&$attempts): void {
+            if (++$attempts === 1) {
+                throw new PDOException('Deadlock found when trying to get lock; try restarting transaction');
+            }
+        });
+
+        app(DeletesAiPromptOverrides::class)->delete($staff, $override);
+
+        $this->assertSame(2, $attempts);
+        $this->assertSame(0, AiPromptOverride::query()->count());
+        $this->assertFalse($override->exists);
+        $this->assertSame(
+            [AiPromptOverrideChange::SAVED, AiPromptOverrideChange::REMOVED],
+            AiPromptOverrideVersion::query()->orderBy('id')->get()->pluck('change')->all(),
+        );
+    }
+
+    public function test_a_delete_without_the_versions_table_runs_again_whole_too(): void
+    {
+        $this->migrate();
+        Schema::drop('ai_prompt_override_versions');
+        $attempts = 0;
+        AiPromptOverride::deleted(static function () use (&$attempts): void {
+            if (++$attempts === 1) {
+                throw new PDOException('Deadlock found when trying to get lock; try restarting transaction');
+            }
+        });
+
+        app(DeletesAiPromptOverrides::class)->delete($this->staff(), $this->unversioned('Any wording.'));
+
+        $this->assertSame(2, $attempts);
         $this->assertSame(0, AiPromptOverride::query()->count());
     }
 
