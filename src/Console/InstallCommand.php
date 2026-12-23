@@ -210,6 +210,8 @@ class InstallCommand extends Command
         ],
         'releases' => [
             'create_app_releases_table.php',
+            'create_release_minimum_builds_table.php',
+            'create_release_minimum_build_changes_table.php',
         ],
         'campaigns' => [
             'create_campaigns_table.php',

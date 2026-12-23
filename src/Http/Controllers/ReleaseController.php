@@ -16,7 +16,7 @@ class ReleaseController
 {
     /**
      * Return the feed of published releases: the cached `{data, meta.latest_build}` body plus
-     * `meta.minimum_build`, which is read from config on every request.
+     * `meta.minimum_build`, which is read on every request: the value staff stored, else config.
      */
     public function index(): JsonResponse
     {
