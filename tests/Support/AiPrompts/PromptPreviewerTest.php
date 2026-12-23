@@ -305,6 +305,35 @@ class PromptPreviewerTest extends TestCase
     }
 
     /**
+     * Before Laravel took an amount into account, a decrement that lands on one stored the count anew for the
+     * seconds it was given.
+     */
+    public function test_a_refusal_keeps_the_end_of_the_hour(): void
+    {
+        $limiter = new class($this->app->make('cache')->store()) extends RateLimiter
+        {
+            /** @var list<int> */
+            public array $decays = [];
+
+            public function decrement($key, $decaySeconds = 60, $amount = 1)
+            {
+                $this->decays[] = $decaySeconds;
+
+                return parent::decrement($key, $decaySeconds, $amount);
+            }
+        };
+        $this->app->instance(RateLimiter::class, $limiter);
+        $this->freezeSecond();
+
+        $this->preview($this->staff('a'));
+        $this->travel(50)->minutes();
+        $this->failure = new PromptPreviewRefused('No key is configured.');
+        $this->assertRefused('sample_input', staff: $this->staff('a'));
+
+        $this->assertSame([600], $limiter->decays);
+    }
+
+    /**
      * Someone turned away at the limit while the last place is held by a preview the host then refuses.
      */
     public function test_a_preview_turned_away_at_the_limit_takes_no_place(): void

@@ -128,7 +128,8 @@ final class PromptPreviewer
     private function uncount(string $key): void
     {
         if ((int) $this->limiter->attempts($key) > 1) {
-            $this->limiter->decrement($key, self::WINDOW_SECONDS);
+            // Laravel stores a count that lands on one anew, for the seconds given here.
+            $this->limiter->decrement($key, max(1, $this->limiter->availableIn($key)));
 
             return;
         }
