@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **An app can draw its help page from the knowledge base.** While `support.articles.enabled` is on, two routes serve the public, published and approved articles to a signed-in user, each with an optional `locale`. `GET support/article-sections` lists them by section as `section`, `articles_count` and `articles` (`id`, `slug`, `question`, never a body), at most 50 sections with 50 articles each. `GET support/articles/{slug}` answers one article with its `body`, its public `url` and up to three `related` articles of the same section. `body` is the Markdown staff wrote (`body_format` is `markdown`), with the host's placeholder values filled in and uploaded images as absolute urls; draw it with raw HTML turned off. Text not approved in the requested locale is read in the default one. An article that is hidden, unpublished, dated in the future or approved in neither locale answers the same 404 as an unknown slug. Both routes share a limit of 60 requests a minute per user, apart from the suggestions. The new `support.articles.section_labels` names a section, sent as `section_label`; an app that published `config/magic-starter.php` earlier adds the key to its own `support.articles` block to use it. While the switch is on, an application with its own `support/articles/{x}` or `support/article-sections` route under the package's prefix can now get the package's answer there, so move your route before you update. (`src/Http/Controllers/SupportArticleController.php`, `src/Support/SupportArticleBrowser.php`, `src/routes/support.php`, `config/magic-starter.php`, `doc/basics/support.md`)
+
+### Fixed
+
+- **The question of a support article is no longer cut or emptied.** The panel accepts 255 characters while the suggestions, the article cards and the AI's article tools cut a question at 240; they now keep up to 300, which leaves room for placeholder values. A `<` that opens no HTML tag, as in "Why are orders <5 kg refused?", dropped the rest of the text, in an excerpt and in the body the AI reads too; only real tags are removed now. (`src/Support/SupportAi/Tools/SupportArticleText.php`)
+- **A huge `page` no longer fails or answers the first page.** `GET timezones` answered a 500, and `GET notifications`, `GET teams`, `GET teams/{team}/invitations` and `GET support/conversations` could return the first page's rows, because the offset ran past the integer range. `page` is now held between 1 and 1,000,000. (`src/Http/Controllers/Concerns/ReadsPagination.php`)
+- **`per_page` is bounded on every list.** `GET notifications` passed it on as sent: a large size returned the caller's whole list at once, and a word or an array failed with a 500. It is now held between 1 and 50, so a client that asked for more has to read the next page. A negative size lifted the limit of `GET teams` and `GET teams/{team}/invitations`, which now hold it between 1 and 100, and `0` failed on `GET timezones`, which now holds it between 1 and 500. On these and on `GET support/conversations` a value that is not a number reads as the default of 15. (`src/Http/Controllers/Concerns/ReadsPagination.php`, `src/Http/Controllers/NotificationController.php`, `doc/basics/notifications.md`)
+
 ## [1.5.0] - 2026-12-23
 
 ### Added

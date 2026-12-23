@@ -155,10 +155,15 @@ return [
     | an array of urls keyed by locale (`['en' => '.../faq', 'tr' => '.../tr/faq']`);
     | a suggestion links the page of its requested locale, an AI card the page
     | of the locale it was read in, and a locale with no entry the default
-    | locale's page. The suggestions route
-    | (`support/articles`) is only registered while `enabled` is true, so it
-    | answers 404 otherwise. The same `public_url` anchors the article cards on
+    | locale's page. The suggestions route (`support/articles`) and the two
+    | browse routes (`support/article-sections`, `support/articles/{slug}`) are
+    | only registered while `enabled` is true, so they answer 404 otherwise.
+    | The same `public_url` anchors the article cards on
     | an AI answer, which are stored only while `enabled` is true.
+    | `section_labels` names a section for the reader, keyed by the section as
+    | staff typed it: one label, or labels keyed by locale
+    | (`['billing' => ['en' => 'Billing', 'tr' => 'Ödemeler']]`). The browse
+    | routes send it as `section_label`, and leave it out for any other section.
     |
     */
 
@@ -230,6 +235,7 @@ return [
             'disk' => 'public',
             'image_max_kb' => 2048,
             'public_url' => null,
+            'section_labels' => [],
         ],
 
         'ai' => [

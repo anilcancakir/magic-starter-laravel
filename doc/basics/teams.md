@@ -94,7 +94,7 @@ Returns a paginated list of all teams the authenticated user owns or belongs to,
 
 | Parameter  | Type    | Default | Description                     |
 |------------|---------|---------|---------------------------------|
-| `per_page` | integer | 15      | Items per page (max 100)        |
+| `per_page` | integer | 15      | Items per page (1 to 100)       |
 
 **Response:** `200 OK`
 
@@ -531,7 +531,7 @@ Returns a paginated list of pending invitations for the team, ordered by most re
 
 | Parameter  | Type    | Default | Description                     |
 |------------|---------|---------|---------------------------------|
-| `per_page` | integer | 15      | Items per page (max 100)        |
+| `per_page` | integer | 15      | Items per page (1 to 100)       |
 
 **Response:** `200 OK`
 

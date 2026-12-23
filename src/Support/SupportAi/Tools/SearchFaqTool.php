@@ -78,7 +78,7 @@ final class SearchFaqTool implements SupportTool
         return $this->text->render(array_map(fn (array $entry): array => [
             'id' => $entry['id'],
             'slug' => $entry['slug'],
-            'question' => $this->text->line($entry['question']),
+            'question' => $this->text->question($entry['question']),
             'excerpt' => $this->text->line($entry['body']),
         ], $results));
     }

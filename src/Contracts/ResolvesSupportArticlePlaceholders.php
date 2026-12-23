@@ -11,8 +11,12 @@ namespace AnilcanCakir\MagicStarter\Contracts;
  *
  * {@see \AnilcanCakir\MagicStarter\Support\SupportAi\Tools\SupportArticleText} asks
  * before it reduces the Markdown to text, so every reader the package serves (the
- * FAQ tools the model calls and the in-app suggestions) sees the values, and a
- * value written in Markdown is reduced like the rest of the article.
+ * FAQ tools the model calls, the in-app suggestions and the browse routes) sees the
+ * values, and a value written in Markdown is reduced like the rest of the article.
+ * The browse routes send the body as Markdown, so a value is Markdown there too.
+ *
+ * It is called once per text: an answer that lists a section's questions asks for
+ * each of them, so keep the values at hand instead of computing them per call.
  */
 interface ResolvesSupportArticlePlaceholders
 {

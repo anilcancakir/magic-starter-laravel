@@ -71,7 +71,7 @@ final class GetFaqArticleTool implements SupportTool
         return $this->text->render([
             'id' => $article['id'],
             'slug' => $article['slug'],
-            'question' => $this->text->line($article['question']),
+            'question' => $this->text->question($article['question']),
             'body' => $this->text->body($article['body']),
         ]);
     }
