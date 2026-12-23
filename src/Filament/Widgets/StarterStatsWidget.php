@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Filament\Widgets;
 
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Support\GuestColumn;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
 use Illuminate\Database\Eloquent\Builder;
@@ -14,12 +15,10 @@ use Laravel\Cashier\Cashier;
  * The headline counts: users, guests, teams, scheduled deletions and active
  * subscriptions, teams and subscriptions only where their feature is on.
  *
- * Where the user model applies `HasGuestSupport`, "Users" and "Teams" count
- * real people and the teams they own, and guests get a figure of their own;
- * a guest account costs one tap to make and would otherwise swamp the numbers.
- * Without the trait there are no guests and the counts are plain. The trait is
- * probed rather than the guest-auth feature, because an application may create
- * guests itself with that feature off.
+ * Where the users table has the guest column ({@see GuestColumn}), "Users" and
+ * "Teams" count real people and the teams they own, and guests get a figure of
+ * their own; a guest account costs one tap to make and would otherwise swamp
+ * the numbers. Without the column there are no guests and the counts are plain.
  */
 class StarterStatsWidget extends StatsOverviewWidget
 {
@@ -29,7 +28,7 @@ class StarterStatsWidget extends StatsOverviewWidget
     protected function getStats(): array
     {
         $users = MagicStarter::userModel();
-        $hasGuests = method_exists($users, 'isGuest');
+        $hasGuests = GuestColumn::exists();
 
         $stats = [
             Stat::make(
