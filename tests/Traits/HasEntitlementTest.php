@@ -96,6 +96,29 @@ class HasEntitlementTest extends TestCase
         $this->assertFalse($team->tierAtLeast('pro'));
     }
 
+    public function test_the_held_tier_is_the_stored_one_while_entitled_and_the_floor_otherwise(): void
+    {
+        $paying = $this->billable(['plan' => 'pro', 'plan_status' => 'active', 'plan_provider' => 'app_store']);
+        $dunning = $this->billable(['plan' => 'business', 'plan_status' => 'grace', 'plan_provider' => 'stripe']);
+        $lapsed = $this->billable(['plan' => 'pro', 'plan_status' => 'expired', 'plan_provider' => 'app_store']);
+        $paused = $this->billable(['plan' => 'pro', 'plan_status' => 'paused', 'plan_provider' => 'play_store']);
+        $unranked = $this->billable(['plan' => 'legacy', 'plan_status' => 'active', 'plan_provider' => 'manual']);
+
+        $this->assertSame('pro', $paying->entitlementTier());
+        $this->assertSame('business', $dunning->entitlementTier());
+        $this->assertSame('free', $lapsed->entitlementTier());
+        $this->assertSame('free', $paused->entitlementTier());
+        $this->assertSame('free', $this->billable([])->entitlementTier());
+        $this->assertSame('legacy', $unranked->entitlementTier());
+    }
+
+    public function test_no_tier_is_held_while_no_ranking_names_a_floor(): void
+    {
+        config(['magic-starter.billing.tier_order' => []]);
+
+        $this->assertNull($this->billable([])->entitlementTier());
+    }
+
     public function test_a_dunning_plan_is_still_entitled(): void
     {
         $team = $this->billable(['plan' => 'business', 'plan_status' => 'past_due', 'plan_provider' => 'stripe']);

@@ -256,6 +256,7 @@ Under team billing the trait belongs on the team model instead.
 | Method | Answers |
 |--------|---------|
 | `entitled()` | Whether somebody is paying for a tier above the floor right now. Dunning statuses count. |
+| `entitlementTier()` | The tier the customer holds: the stored one while entitled, otherwise the floor, the first entry of `tier_order`. `null` only when nothing grants and no ranking is published. |
 | `onTier('pro')` | Whether the held tier is exactly that one. A lapsed customer holds the floor. |
 | `tierAtLeast('pro')` | Whether the held tier ranks at or above it in `tier_order`. A tier outside the ranking answers `false` on either side. |
 | `onGracePeriod()` | Whether `plan_grace_period_ends_at` is still in the future. |

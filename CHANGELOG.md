@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **An application can read which tier an account holds.** `HasEntitlement::entitlementTier()` is public: the stored tier while the plan is entitled, otherwise the floor, the first entry of `billing.tier_order`. Before, a host had to ask `onTier()` for every tier in turn. A model whose parent class uses the trait and which overrides the method as `protected` has to make it `public`. (`src/Traits/HasEntitlement.php`, `doc/basics/billing.md`)
+
 ## [1.4.0] - 2026-12-23
 
 ### Added
