@@ -72,7 +72,7 @@ In one transaction, every Sanctum token of the user is revoked and every push de
 <a name="immediate-deletion"></a>
 ## Immediate Deletion
 
-App Store Review Guideline 5.1.1(v) accepts a scheduled deletion only beside an option to delete at once. Send `immediately: true` in the same request:
+[Apple's guidance on account deletion](https://developer.apple.com/help/app-review/guideline-reference/5-1-1-account-deletion) accepts a scheduled deletion only beside an option to delete at once. Send `immediately: true` in the same request:
 
 ```json
 {
@@ -103,7 +103,15 @@ The job runs the purge command's own per-account decision with a cutoff of now, 
 <a name="refusing-immediate-deletion"></a>
 ### Refusing Immediate Deletion
 
-An application whose accounts must always sit out the grace period switches the choice off with `config('magic-starter.account_deletion.allow_immediate')` (env `MAGIC_STARTER_ACCOUNT_DELETION_ALLOW_IMMEDIATE`, default `true`). A request with `immediately: true` then answers 422 and nothing is written:
+An application whose accounts must always sit out the grace period switches the choice off with `config('magic-starter.account_deletion.allow_immediate')` (env `MAGIC_STARTER_ACCOUNT_DELETION_ALLOW_IMMEDIATE`, default `true`).
+
+A `config/magic-starter.php` published before this key existed replaces the whole `account_deletion` block, so the env variable alone does nothing there. Add this line to that block, then check that `GET settings` answers `features.immediate_account_deletion: false`:
+
+```php
+'allow_immediate' => filter_var(env('MAGIC_STARTER_ACCOUNT_DELETION_ALLOW_IMMEDIATE', true), FILTER_VALIDATE_BOOL),
+```
+
+With the choice off, a request with `immediately: true` answers 422 and nothing is written:
 
 ```json
 {
@@ -116,12 +124,12 @@ An application whose accounts must always sit out the grace period switches the 
 
 - The identity proof is not checked, so a right and a wrong `password` answer alike, and a `confirmation_token` stays usable for the request without the flag.
 - A request without `immediately`, or with `false`, is unchanged.
-- A guest without a password has nothing to sign in with, so it may still ask for an immediate deletion.
+- A guest without a password has no proof to send and is exempt: it may still ask for an immediate deletion.
 - It does not lengthen the grace period. With `grace_days` `0` the account goes at the next [purge](#purging) run.
 - It governs the request only. The admin panel's schedule action can still delete at once.
 - `GET settings` reports it as `features.immediate_account_deletion`, so a client knows whether to offer the choice.
 
-Switching it off leaves an iOS app without the option to delete at once that the guideline above asks for.
+Switching it off leaves an iOS app without the option to delete at once that Apple's guidance above asks for beside a scheduled deletion, so it risks a refusal in App Review.
 
 ---
 
