@@ -17,6 +17,13 @@ class TestCase extends OrchestraTestCase
         // A PostgreSQL database outlives the test, and tests create their own tables in setUp.
         if (DB::connection()->getDriverName() === 'pgsql') {
             Schema::dropAllTables();
+
+            // A finished application is freed late, and its open connections would add up to the server's limit.
+            $this->beforeApplicationDestroyed(static function (): void {
+                foreach (DB::getConnections() as $connection) {
+                    $connection->disconnect();
+                }
+            });
         }
 
         \AnilcanCakir\MagicStarter\MagicStarter::useUserModel(\AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser::class);
