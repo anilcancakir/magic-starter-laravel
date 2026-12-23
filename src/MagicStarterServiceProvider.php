@@ -37,6 +37,7 @@ use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Events\MigrationsEnded;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Notifications\Events\NotificationSending;
@@ -351,6 +352,9 @@ class MagicStarterServiceProvider extends ServiceProvider
             $this->app->make(MailRoute::class),
         ));
         Event::listen(MessageSending::class, Listeners\StampMailClass::class);
+
+        // A rolled back guest column must not stay a cached "yes", or the panel queries a column that is gone.
+        Event::listen(MigrationsEnded::class, static fn () => Support\GuestColumn::forget());
 
         // 2. Sanctum personal access token model binding.
         if (class_exists(Sanctum::class)) {
