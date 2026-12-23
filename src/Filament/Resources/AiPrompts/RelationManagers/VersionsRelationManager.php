@@ -95,9 +95,14 @@ class VersionsRelationManager extends RelationManager
                     ->default(fn (): ?string => $this->liveDefaultHash()),
                 // The version in use when the diff was drawn, so a body saved since is not replaced unseen.
                 Hidden::make('loaded_version')
-                    ->default(fn (): string|int|null => AiPromptOverrideVersion::newestFor(
-                        $this->override()->key,
-                    )?->getKey()),
+                    ->default(function (): string|int|null {
+                        $newest = AiPromptOverrideVersion::newestFor($this->override()->key);
+
+                        // Read after the version, so the diff never shows a body older than it.
+                        $this->override()->refresh();
+
+                        return $newest?->getKey();
+                    }),
                 $this->diffEntry(
                     'diff',
                     __('magic-starter::admin_ai.prompts.versions.diff_current'),

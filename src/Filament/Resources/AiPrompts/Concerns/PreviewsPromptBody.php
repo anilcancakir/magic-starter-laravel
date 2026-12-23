@@ -16,6 +16,7 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Auth\AuthenticationException;
 use Livewire\Attributes\Locked;
+use SensitiveParameter;
 
 /**
  * The preview action of the create and the edit page: run the body in the form, unsaved, against a
@@ -74,7 +75,7 @@ trait PreviewsPromptBody
                         ->visible(fn (): bool => isset($this->promptPreview['run']))
                         ->copyable(),
                 ])
-                ->action(function (Action $action, array $data): void {
+                ->action(function (Action $action, #[SensitiveParameter] array $data): void {
                     $this->previewBody($action, (string) $data['sample_input']);
 
                     // Stay open, so the answer is read here and the next sample is one edit away.
@@ -83,7 +84,7 @@ trait PreviewsPromptBody
         ];
     }
 
-    private function previewBody(Action $action, string $sampleInput): void
+    private function previewBody(Action $action, #[SensitiveParameter] string $sampleInput): void
     {
         $this->promptPreview = null;
 

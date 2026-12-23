@@ -6,10 +6,13 @@ use AnilcanCakir\MagicStarter\Contracts\SavesAiPromptOverrides;
 use AnilcanCakir\MagicStarter\Models\AiPromptOverride;
 use AnilcanCakir\MagicStarter\Models\AiPromptOverrideVersion;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptOverrideInput;
+use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptOverrideWriteFailed;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptRegistry;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use PDOException;
+use SensitiveParameter;
 
 /**
  * Default prompt override save action.
@@ -55,8 +58,9 @@ class SaveAiPromptOverride implements SavesAiPromptOverrides
      * @return AiPromptOverride The saved override.
      *
      * @throws ValidationException
+     * @throws PromptOverrideWriteFailed When the database refused, without the body its own message holds.
      */
-    public function save(Authenticatable $actor, array $input): AiPromptOverride
+    public function save(Authenticatable $actor, #[SensitiveParameter] array $input): AiPromptOverride
     {
         // 1. Refuse what the resolver could not apply.
         $definition = PromptOverrideInput::validate($this->registry, $input);
@@ -68,13 +72,7 @@ class SaveAiPromptOverride implements SavesAiPromptOverrides
 
         $keepsVersions = AiPromptOverrideVersion::tableExists();
 
-        return DB::transaction(function () use (
-            $actor,
-            $input,
-            $definition,
-            $content,
-            $keepsVersions,
-        ): AiPromptOverride {
+        $write = function () use ($actor, $input, $definition, $content, $keepsVersions): AiPromptOverride {
             // 2. One row per key, locked until the commit. Of two first saves the second waits for the
             //    first and then reads its row, so it is held to the steps below like any later save.
             $override = AiPromptOverride::query()
@@ -103,7 +101,13 @@ class SaveAiPromptOverride implements SavesAiPromptOverrides
             }
 
             return $override;
-        }, self::ATTEMPTS);
+        };
+
+        try {
+            return DB::transaction($write, self::ATTEMPTS);
+        } catch (PDOException $exception) {
+            throw new PromptOverrideWriteFailed($exception);
+        }
     }
 
     /**

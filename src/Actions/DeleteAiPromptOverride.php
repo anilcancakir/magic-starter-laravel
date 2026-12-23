@@ -5,8 +5,10 @@ namespace AnilcanCakir\MagicStarter\Actions;
 use AnilcanCakir\MagicStarter\Contracts\DeletesAiPromptOverrides;
 use AnilcanCakir\MagicStarter\Models\AiPromptOverride;
 use AnilcanCakir\MagicStarter\Models\AiPromptOverrideVersion;
+use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptOverrideWriteFailed;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\DB;
+use PDOException;
 
 /**
  * Default prompt override deletion action.
@@ -21,18 +23,24 @@ class DeleteAiPromptOverride implements DeletesAiPromptOverrides
      *
      * @param  Authenticatable  $actor  The staff user deleting the override.
      * @param  AiPromptOverride  $override  The override to delete.
+     *
+     * @throws PromptOverrideWriteFailed When the database refused, without the body its own message holds.
      */
     public function delete(Authenticatable $actor, AiPromptOverride $override): void
     {
         $keepsVersions = AiPromptOverrideVersion::tableExists();
 
-        DB::transaction(static function () use ($override, $keepsVersions): void {
-            if ($keepsVersions) {
-                // Read again under the lock: the given model may hold a body replaced since.
-                AiPromptOverride::query()->lockForUpdate()->find($override->getKey())?->keepUnversionedBody();
-            }
+        try {
+            DB::transaction(static function () use ($override, $keepsVersions): void {
+                if ($keepsVersions) {
+                    // Read again under the lock: the given model may hold a body replaced since.
+                    AiPromptOverride::query()->lockForUpdate()->find($override->getKey())?->keepUnversionedBody();
+                }
 
-            $override->delete();
-        });
+                $override->delete();
+            });
+        } catch (PDOException $exception) {
+            throw new PromptOverrideWriteFailed($exception);
+        }
     }
 }

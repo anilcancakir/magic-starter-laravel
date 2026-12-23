@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file.
 ### Changed
 
 - **The audit trail no longer copies the text of an AI prompt override.** With `audit` on, each save wrote the old and the new body into `magic_starter_audits`. The row stays, and `body` reads `[redacted]`; the versions keep the text. Rows written before the upgrade keep theirs until the audit prune removes them. (`src/Models/AiPromptOverride.php`, `doc/basics/audit.md`)
+- **A failed write of an AI prompt override no longer puts the prompt text in the log.** The save and the delete throw `PromptOverrideWriteFailed`, a `PDOException` with the reason and code of the driver, instead of the `QueryException` whose message repeats the bound body. Code of yours that catches `QueryException` there has to catch `PDOException`. (`src/Support/AiPrompts/PromptOverrideWriteFailed.php`)
 
 ### Fixed
 

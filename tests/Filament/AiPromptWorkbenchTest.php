@@ -19,9 +19,13 @@ use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreviewer;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreviewFailed;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptRegistry;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
+use Closure;
 use Filament\Notifications\Notification as FilamentNotification;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
@@ -29,6 +33,7 @@ use Illuminate\Testing\TestResponse;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use RuntimeException;
+use SensitiveParameterValue;
 
 /**
  * The two judgement aids of the prompt workbench: the versions of a key with their diff and
@@ -272,6 +277,32 @@ class AiPromptWorkbenchTest extends FilamentTestCase
         Exceptions::assertNotReported(RuntimeException::class);
     }
 
+    public function test_a_reported_preview_hides_the_sample_from_the_arguments_of_its_frames(): void
+    {
+        Exceptions::fake();
+        $this->bindHost(new RuntimeException('Down.'));
+        $page = $this->edit($this->save('First incident wording.'));
+
+        $ignored = (string) ini_set('zend.exception_ignore_args', '0');
+
+        try {
+            $page->callAction('preview', ['sample_input' => 'The api is down.']);
+        } finally {
+            ini_set('zend.exception_ignore_args', $ignored);
+        }
+
+        Exceptions::assertReported(function (PromptPreviewFailed $report): bool {
+            $frame = Arr::first(
+                $report->getTrace(),
+                static fn (array $frame): bool => $frame['function'] === 'previewBody',
+            );
+
+            $this->assertInstanceOf(SensitiveParameterValue::class, $frame['args'][1]);
+
+            return true;
+        });
+    }
+
     public function test_the_edit_page_refuses_a_save_over_a_version_it_did_not_open_on(): void
     {
         $override = $this->save('First incident wording.');
@@ -291,6 +322,51 @@ class AiPromptWorkbenchTest extends FilamentTestCase
 
         $this->assertChangedSinceLoaded();
         $this->assertSame('Rival incident wording.', $override->refresh()->body);
+    }
+
+    public function test_the_edit_page_opens_on_the_body_of_the_version_it_loaded(): void
+    {
+        $override = $this->save('First incident wording.');
+        $this->rivalAfter('/^select \* from .ai_prompt_overrides. /', fn () => $this->save('Rival incident wording.'));
+
+        $page = $this->edit($override);
+
+        $loaded = AiPromptOverrideVersion::query()->findOrFail($page->get('data.loaded_version'));
+        $this->assertSame('Rival incident wording.', $loaded->body);
+        $this->assertSame($loaded->body, $page->get('data.body'));
+    }
+
+    public function test_a_save_right_after_the_pages_own_is_not_taken_for_it(): void
+    {
+        $override = $this->save('First incident wording.');
+        $page = $this->edit($override)->fillForm(['body' => 'Second incident wording.']);
+
+        $this->rivalAfter(
+            '/^insert into .ai_prompt_override_versions. /',
+            fn () => $this->save('Rival incident wording.'),
+        );
+        $page->call('save')->assertHasNoFormErrors();
+        $page->fillForm(['body' => 'Third incident wording.'])->call('save');
+
+        $this->assertChangedSinceLoaded();
+        $this->assertSame('Rival incident wording.', $override->refresh()->body);
+    }
+
+    public function test_the_restore_modal_draws_its_diff_from_the_version_it_loaded(): void
+    {
+        $this->save('First incident wording.');
+        $override = $this->save('Second incident wording.');
+        $versions = $this->versions($override);
+        $first = $this->version('First incident wording.');
+
+        $this->rivalAfter(
+            '/^select \* from .ai_prompt_overrides. /',
+            fn () => $this->save('Rival incident wording.'),
+        );
+
+        $versions->mountTableAction('restore', $first)
+            ->assertMountedActionModalSee('-Rival incident wording.')
+            ->assertMountedActionModalDontSee('Second incident wording.');
     }
 
     public function test_a_restore_is_refused_when_the_body_changed_after_the_diff_was_shown(): void
@@ -409,6 +485,25 @@ class AiPromptWorkbenchTest extends FilamentTestCase
                 ],
             ],
         ]);
+    }
+
+    /**
+     * Runs the rival once, right after the first query that matches.
+     *
+     * @param  Closure(): mixed  $rival
+     */
+    private function rivalAfter(string $pattern, Closure $rival): void
+    {
+        $ran = false;
+
+        DB::listen(static function (QueryExecuted $query) use ($pattern, $rival, &$ran): void {
+            if ($ran || ! preg_match($pattern, $query->sql)) {
+                return;
+            }
+
+            $ran = true;
+            $rival();
+        });
     }
 
     private function assertChangedSinceLoaded(): void

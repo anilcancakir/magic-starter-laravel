@@ -6,11 +6,13 @@ use AnilcanCakir\MagicStarter\Contracts\DeletesAiPromptOverrides;
 use AnilcanCakir\MagicStarter\Contracts\SavesAiPromptOverrides;
 use AnilcanCakir\MagicStarter\Models\AiPromptOverride;
 use AnilcanCakir\MagicStarter\Models\AiPromptOverrideVersion;
+use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptOverrideWriteFailed;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptRegistry;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Closure;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -241,6 +243,30 @@ class AiPromptOverrideVersionsTest extends TestCase
         $this->assertSame('Second wording.', AiPromptOverride::query()->sole()->body);
     }
 
+    public function test_a_failed_save_says_why_without_the_body(): void
+    {
+        $this->migrate();
+        $staff = $this->staff();
+        $this->breakVersions();
+
+        $this->assertFailsWithoutTheText(fn () => $this->save($staff, 'Secret wording.'), 'Secret wording.');
+        $this->assertSame(0, AiPromptOverride::query()->count());
+    }
+
+    public function test_a_failed_delete_says_why_without_the_body(): void
+    {
+        $this->migrate();
+        $staff = $this->staff();
+        $override = $this->unversioned('Secret wording.');
+        $this->breakVersions();
+
+        $this->assertFailsWithoutTheText(
+            static fn () => app(DeletesAiPromptOverrides::class)->delete($staff, $override),
+            'Secret wording.',
+        );
+        $this->assertSame(1, AiPromptOverride::query()->count());
+    }
+
     public function test_a_version_that_cannot_be_written_takes_the_save_with_it(): void
     {
         $this->migrate();
@@ -312,6 +338,34 @@ class AiPromptOverrideVersionsTest extends TestCase
             'loaded_default_hash' => hash('sha256', $this->default),
             ...$input,
         ]);
+    }
+
+    /**
+     * Makes every insert of a version fail in the database, with the body among its bindings.
+     */
+    private function breakVersions(): void
+    {
+        Schema::table('ai_prompt_override_versions', static fn (Blueprint $table) => $table->dropColumn('default_hash'));
+    }
+
+    /**
+     * @param  Closure(): mixed  $write
+     */
+    private function assertFailsWithoutTheText(Closure $write, string $text): void
+    {
+        try {
+            $write();
+        } catch (PromptOverrideWriteFailed $exception) {
+            $this->assertStringContainsString('default_hash', $exception->getMessage());
+            $this->assertStringNotContainsString($text, $exception->getMessage());
+            $this->assertStringNotContainsStringIgnoringCase('insert into', $exception->getMessage());
+            // A logger prints the whole chain.
+            $this->assertNull($exception->getPrevious());
+
+            return;
+        }
+
+        $this->fail('The write should have failed.');
     }
 
     /**

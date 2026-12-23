@@ -230,7 +230,11 @@ $overrides->save($staff, [
 ]);
 ```
 
-Leave `loaded_version` out and the later save wins, with the replaced body kept as a version. Without the versions table there is nothing to compare, so the value is ignored.
+Leave `loaded_version` out and the later save wins, with the replaced body kept as a version.
+
+Until the versions migration has run there is nothing to compare, so `loaded_version` is ignored, in the panel too: the later save wins without a message, and the body it replaces is gone.
+
+A save or a delete the database refuses throws `PromptOverrideWriteFailed`, a `PDOException` with the driver's reason and code but without the SQL and its bindings, which hold the prompt text.
 
 ---
 

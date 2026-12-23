@@ -13,13 +13,16 @@ use AnilcanCakir\MagicStarter\Models\AiPromptOverrideVersion;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class EditAiPromptOverride extends EditRecord
 {
     use PreviewsPromptBody;
-    use WritesThroughContracts;
+    use WritesThroughContracts {
+        handleRecordUpdate as private writeThroughContract;
+    }
 
     protected static string $resource = AiPromptOverrideResource::class;
 
@@ -34,26 +37,47 @@ class EditAiPromptOverride extends EditRecord
     protected function mutateFormDataBeforeFill(array $data): array
     {
         $key = (string) $data['key'];
+        $newest = AiPromptOverrideVersion::newestFor($key);
 
-        $data['loaded_default_hash'] = AiPromptOverrideResource::definition($key)?->defaultHash();
-        $data['loaded_version'] = AiPromptOverrideVersion::newestFor($key)?->getKey();
+        // The body is read after the version: a save in between is then refused as newer than the form,
+        // where the other order would pair the old body with the new version and undo that save.
+        return [
+            ...$data,
+            ...$this->getRecord()->refresh()->attributesToArray(),
+            'loaded_default_hash' => AiPromptOverrideResource::definition($key)?->defaultHash(),
+            'loaded_version' => $newest?->getKey(),
+        ];
+    }
 
-        return $data;
+    /**
+     * After its own save the editor stands on the version it left. A newest version with another body
+     * is somebody else's, which this editor has not seen.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    protected function handleRecordUpdate(Model $record, array $data): Model
+    {
+        /** @var AiPromptOverride $saved */
+        $saved = $this->writeThroughContract($record, $data);
+        $newest = AiPromptOverrideVersion::newestFor($saved->key);
+
+        if ($newest?->body === $saved->body) {
+            $this->data['loaded_version'] = $newest->getKey();
+        }
+
+        return $saved;
     }
 
     /**
      * The contract answers a fresh model, so the page's own record still carries the old default hash
      * and the review tick would stay on screen for a row that is current now. Reread the row, and
-     * clear the tick so it is not already ticked if the row goes stale again. The editor now stands on
-     * the version it just left.
+     * clear the tick so it is not already ticked if the row goes stale again.
      */
     protected function afterSave(): void
     {
-        /** @var AiPromptOverride $override */
-        $override = $this->getRecord()->refresh();
+        $this->getRecord()->refresh();
 
         $this->data['reviewed'] = false;
-        $this->data['loaded_version'] = AiPromptOverrideVersion::newestFor($override->key)?->getKey();
 
         $this->dispatch(VersionsRelationManager::OVERRIDE_SAVED);
     }
