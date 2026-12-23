@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Contracts\UpdatesAnnouncements;
 use AnilcanCakir\MagicStarter\Models\Announcement;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -18,7 +19,7 @@ class UpdateAnnouncement implements UpdatesAnnouncements
     ) {}
 
     /**
-     * Validate and update the given announcement.
+     * Validate and update the given announcement, unless it was withdrawn in the meantime.
      *
      * @param  Authenticatable  $user  The staff user updating the announcement.
      * @param  Model  $announcement  The announcement to update.
@@ -28,9 +29,23 @@ class UpdateAnnouncement implements UpdatesAnnouncements
      */
     public function update(Authenticatable $user, Model $announcement, array $input): void
     {
-        $announcement->update([
+        $attributes = [
             ...$this->creator->attributes($input),
             'updated_by' => Announcement::actorKey($user),
-        ]);
+        ];
+
+        DB::transaction(static function () use ($announcement, $attributes): void {
+            // The caller's copy may be stale, so the stored row decides and takes the write.
+            $stored = Announcement::withTrashed()->lockForUpdate()->findOrFail($announcement->getKey());
+
+            if ($stored->trashed()) {
+                throw ValidationException::withMessages([
+                    'announcement' => __('magic-starter::admin_misc.announcements.withdrawn'),
+                ]);
+            }
+
+            $stored->update($attributes);
+            $announcement->setRawAttributes($stored->getAttributes(), true);
+        });
     }
 }

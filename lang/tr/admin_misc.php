@@ -265,6 +265,7 @@ return [
         'navigation_label' => 'Duyurular',
         'model_label' => 'duyuru',
         'plural_model_label' => 'duyurular',
+        'withdrawn' => 'Bu duyuru silindiği için değiştirilemez.',
         'all_platforms' => 'Tümü',
         'columns' => [
             'title' => 'Başlık',

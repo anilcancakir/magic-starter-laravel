@@ -181,6 +181,58 @@ class AnnouncementActionsTest extends TestCase
         $this->assertSame($withdrawer->getKey(), $trace->updated_by);
     }
 
+    public function test_a_withdrawn_notice_cannot_be_updated_through_a_stale_copy(): void
+    {
+        $stale = $this->create($this->staff());
+        $withdrawer = $this->staff();
+        app(DeletesAnnouncements::class)->delete($withdrawer, $stale->fresh());
+
+        $this->assertRefused('announcement', fn () => app(UpdatesAnnouncements::class)->update(
+            $this->staff(),
+            $stale,
+            $this->input(['title' => ['en' => 'Moved']]),
+        ));
+
+        $trace = Announcement::withTrashed()->sole();
+        $this->assertSame(['en' => 'Maintenance'], $trace->title);
+        $this->assertSame($withdrawer->getKey(), $trace->updated_by);
+    }
+
+    public function test_a_second_delete_keeps_when_and_by_whom_it_was_withdrawn(): void
+    {
+        $this->travelTo(now()->startOfSecond());
+        $stale = $this->create($this->staff());
+        $withdrawn = $stale->fresh();
+        $withdrawer = $this->staff();
+        app(DeletesAnnouncements::class)->delete($withdrawer, $withdrawn);
+        $moment = now();
+
+        $this->travel(1)->hours();
+        app(DeletesAnnouncements::class)->delete($this->staff(), $stale);
+        app(DeletesAnnouncements::class)->delete($this->staff(), $withdrawn);
+
+        $trace = Announcement::withTrashed()->sole();
+        $this->assertTrue($trace->deleted_at->equalTo($moment));
+        $this->assertTrue($trace->updated_at->equalTo($moment));
+        $this->assertSame($withdrawer->getKey(), $trace->updated_by);
+        $this->assertTrue($stale->trashed());
+    }
+
+    /**
+     * The stale copy still holds the submitted title, so comparing against it would skip the column.
+     */
+    public function test_an_update_through_a_stale_copy_stores_everything_submitted(): void
+    {
+        $stale = $this->create($this->staff());
+        app(UpdatesAnnouncements::class)->update($this->staff(), $stale->fresh(), $this->input([
+            'title' => ['en' => 'Moved'],
+        ]));
+
+        app(UpdatesAnnouncements::class)->update($this->staff(), $stale, $this->input());
+
+        $this->assertSame(['en' => 'Maintenance'], Announcement::query()->sole()->title);
+    }
+
     /**
      * The columns point at `users`, so a key of another model must not reach them.
      */

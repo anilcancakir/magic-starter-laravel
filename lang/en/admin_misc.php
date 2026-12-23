@@ -263,6 +263,7 @@ return [
         'navigation_label' => 'Announcements',
         'model_label' => 'announcement',
         'plural_model_label' => 'announcements',
+        'withdrawn' => 'This announcement was deleted, so it cannot be changed.',
         'all_platforms' => 'All',
         'columns' => [
             'title' => 'Title',
