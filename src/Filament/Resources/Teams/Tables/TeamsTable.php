@@ -3,6 +3,8 @@
 namespace AnilcanCakir\MagicStarter\Filament\Resources\Teams\Tables;
 
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Support\BillingCatalogue;
+use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Support\Icons\Heroicon;
@@ -37,6 +39,10 @@ class TeamsTable
                 TextColumn::make('plan')
                     ->label(__('magic-starter::admin_teams.columns.plan'))
                     ->badge()
+                    // An application may cast `plan` to an enum of its own.
+                    ->formatStateUsing(static fn (mixed $state): string => BillingCatalogue::tierName(
+                        (string) ($state instanceof BackedEnum ? $state->value : $state),
+                    ))
                     ->visible(static fn (): bool => Features::hasBillingFeatures()),
                 TextColumn::make('plan_status')
                     ->label(__('magic-starter::admin_teams.columns.plan_status'))

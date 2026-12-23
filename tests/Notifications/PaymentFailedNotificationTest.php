@@ -68,6 +68,18 @@ final class PaymentFailedNotificationTest extends TestCase
         $this->assertSame('Your pro payment was declined', $mail->subject);
     }
 
+    /**
+     * `__('validation')` answers the whole validation file, which a name must not turn into.
+     */
+    public function test_a_tier_named_like_a_translation_group_is_named_as_written(): void
+    {
+        config(['magic-starter.billing.tiers.pro.name' => 'validation']);
+
+        $mail = (new PaymentFailedNotification('pro'))->toMail(new ConcreteUser);
+
+        $this->assertSame('Your validation payment was declined', $mail->subject);
+    }
+
     public function test_every_line_is_turkish_for_a_turkish_recipient(): void
     {
         app()->setLocale('tr');

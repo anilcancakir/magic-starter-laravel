@@ -13,6 +13,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Str;
 use UnitEnum;
 
 /**
@@ -74,7 +75,10 @@ class BillingGrantResource extends MagicStarterResource
                 TextColumn::make('plan')
                     ->label(__("{$key}.columns.plan"))
                     ->formatStateUsing(static fn (string $state): string => static::planName($state))
-                    ->searchable(),
+                    ->searchable(query: static fn (Builder $query, string $search): Builder => $query->whereIn(
+                        'plan',
+                        static::plansMatching($search),
+                    )),
                 TextColumn::make('reason')
                     ->label(__("{$key}.columns.reason"))
                     ->wrap()
@@ -124,13 +128,28 @@ class BillingGrantResource extends MagicStarterResource
     }
 
     /**
-     * The tier's display name from the catalogue, or the stored id for a plan
-     * the catalogue no longer ranks.
+     * The tier's display name from the catalogue in the panel's locale, or the
+     * stored id for a plan the catalogue no longer ranks.
      */
     protected static function planName(string $plan): string
     {
-        $name = BillingCatalogue::tiers()[$plan]['name'] ?? null;
+        return BillingCatalogue::tierName($plan);
+    }
 
-        return is_string($name) ? $name : $plan;
+    /**
+     * The stored plan ids a search term finds, by the id itself or by the name the column shows for it. Matched
+     * in PHP because the name exists only there; the grants hold as many distinct plans as there are tiers.
+     *
+     * @return list<string>
+     */
+    protected static function plansMatching(string $search): array
+    {
+        return static::getModel()::query()
+            ->distinct()
+            ->pluck('plan')
+            ->filter(static fn (string $plan): bool => Str::contains($plan, $search, ignoreCase: true)
+                || Str::contains(static::planName($plan), $search, ignoreCase: true))
+            ->values()
+            ->all();
     }
 }

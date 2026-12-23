@@ -76,7 +76,7 @@ class TrialEndingNotification extends Notification implements ShouldQueue
     {
         $name = BillingCatalogue::tiers()[$this->tier]['name'] ?? null;
 
-        return __(is_string($name) && $name !== '' ? $name : $this->tier);
+        return BillingCatalogue::translatedCopy(is_string($name) && $name !== '' ? $name : $this->tier);
     }
 
     /**

@@ -29,6 +29,7 @@ use AnilcanCakir\MagicStarter\Tests\Support\StripeHttpStub;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Filament\Facades\Filament;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Panel;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -36,6 +37,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Str;
 use Laravel\Cashier\Billable;
 use Laravel\Cashier\Cashier;
@@ -213,12 +215,25 @@ class BillingRelationManagerTest extends FilamentTestCase
 
         $this->tab($team)
             ->assertSee(__('magic-starter::admin_billing.summary.heading'))
-            ->assertSee('pro')
+            ->assertSee('Pro')
             ->assertSee(PlanStatus::ACTIVE->label())
             ->assertSee(BillingProvider::MANUAL->label())
             ->assertSee('Jan 15, 2031')
             ->assertSee('Feb 20, 2031')
             ->assertSee('Mar 25, 2031');
+    }
+
+    public function test_the_summary_names_the_held_and_the_granted_tier_in_the_panel_locale(): void
+    {
+        Lang::addJsonPath(__DIR__ . '/../Fixtures/lang');
+        app()->setLocale('tr');
+        $team = $this->team(attributes: ['plan' => 'pro', 'plan_provider' => BillingProvider::MANUAL->value]);
+        $this->grantRow($team, CarbonImmutable::now()->addMonth());
+        $named = static fn (TextEntry $entry): bool => $entry->formatState($entry->getState()) === 'Profesyonel';
+
+        $this->tab($team)
+            ->assertSchemaComponentExists('summary_plan', 'content', $named)
+            ->assertSchemaComponentExists('summary_grant', 'content', $named);
     }
 
     // -------------------------------------------------------------------------
