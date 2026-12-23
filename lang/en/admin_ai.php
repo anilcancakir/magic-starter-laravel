@@ -166,6 +166,7 @@ return [
             'fallback' => 'fallback',
             'max_tokens' => 'max tokens',
             'temperature' => 'temperature',
+            'loaded_version' => 'loaded version',
         ],
 
         'labels' => [
@@ -216,6 +217,7 @@ return [
             'fallback_is_model' => 'The fallback cannot be the same as the model.',
             'max_tokens_out_of_range' => 'The max tokens must be from 1 to :max.',
             'temperature_out_of_range' => 'The temperature must be from 0 to 2 with at most two decimals.',
+            'changed_since_loaded' => 'These settings changed while you were editing. Reload the page and try again.',
         ],
 
         'changes' => [

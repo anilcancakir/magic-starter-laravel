@@ -5,9 +5,11 @@ namespace AnilcanCakir\MagicStarter\Filament\Resources\AiModels\Schemas;
 use AnilcanCakir\MagicStarter\Enums\AiModelOverrideStatus;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiModels\AiModelOverrideResource;
 use AnilcanCakir\MagicStarter\Models\AiModelOverride;
+use AnilcanCakir\MagicStarter\Models\AiModelSettingsVersion;
 use AnilcanCakir\MagicStarter\Support\AiModels\ModelDefinition;
 use AnilcanCakir\MagicStarter\Support\AiModels\ModelRegistry;
 use AnilcanCakir\MagicStarter\Support\AiModels\ModelSettings;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
@@ -37,6 +39,8 @@ class AiModelOverrideForm
                     ->visible(static fn (?Model $record): bool => $record instanceof AiModelOverride
                         && AiModelOverrideResource::notice($record) !== null)
                     ->columnSpanFull(),
+                // The version the form shows, which the save compares so that it cannot undo a newer change.
+                Hidden::make('loaded_version'),
                 Select::make('key')
                     ->label(AiModelOverrideResource::text('labels.key'))
                     ->options(static fn (): array => static::unchangedTasks())
@@ -50,6 +54,8 @@ class AiModelOverrideForm
                         foreach (['model', 'fallback', 'max_tokens', 'temperature'] as $field) {
                             $set($field, $defaults[$field] ?? null);
                         }
+
+                        $set('loaded_version', $state === null ? null : AiModelSettingsVersion::latestNumber($state));
                     })
                     ->visible(static fn (string $operation): bool => $operation === 'create')
                     ->columnSpanFull(),

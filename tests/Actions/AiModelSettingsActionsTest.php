@@ -18,8 +18,11 @@ use AnilcanCakir\MagicStarter\Support\AiModels\ModelRegistry;
 use AnilcanCakir\MagicStarter\Support\AiModels\ModelSettings;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
+use Illuminate\Database\Connection;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
@@ -149,7 +152,132 @@ class AiModelSettingsActionsTest extends TestCase
             'a temperature above 2' => [['temperature' => 2.01], 'temperature'],
             'a temperature with three decimals' => [['temperature' => 0.125], 'temperature'],
             'a temperature that is not a number' => [['temperature' => 'warm'], 'temperature'],
+            'a loaded version that is not a number' => [['loaded_version' => 'latest'], 'loaded_version'],
+            'a loaded version below 0' => [['loaded_version' => -1], 'loaded_version'],
+            'a loaded version sent as nothing' => [['loaded_version' => null], 'loaded_version'],
         ];
+    }
+
+    public function test_a_save_from_an_older_version_is_refused_and_writes_nothing(): void
+    {
+        $this->save(['loaded_version' => 0]);
+        $this->save(['model' => 'quick', 'fallback' => null, 'loaded_version' => 1]);
+
+        foreach ([0, 1, 3] as $loaded) {
+            $this->assertRefused('loaded_version', fn () => $this->save([
+                'temperature' => 0.4,
+                'loaded_version' => $loaded,
+            ]));
+        }
+
+        $this->assertSame('quick', $this->resolvedModel());
+        $this->assertSame(2, AiModelSettingsVersion::query()->count());
+    }
+
+    /**
+     * A task without a row is refused as well, and the row the check created is rolled back.
+     */
+    public function test_a_save_from_a_version_that_does_not_exist_leaves_no_row(): void
+    {
+        $this->assertRefused('loaded_version', fn () => $this->save(['loaded_version' => 1]));
+
+        $this->assertSame(0, AiModelOverride::query()->count());
+    }
+
+    public function test_a_restore_and_a_reset_make_a_loaded_version_stale_too(): void
+    {
+        $this->save();
+        app(ResetsAiModelSettings::class)->reset($this->staff, AiModelOverride::query()->sole());
+        $this->assertRefused('loaded_version', fn () => $this->save(['loaded_version' => 1]));
+
+        app(RestoresAiModelSettings::class)->restore($this->staff, $this->version(1));
+        $this->assertRefused('loaded_version', fn () => $this->save(['loaded_version' => 2]));
+
+        $this->save(['loaded_version' => 3]);
+        $this->assertSame(4, AiModelSettingsVersion::query()->count());
+    }
+
+    public function test_a_save_without_a_loaded_version_overwrites_the_latest_settings(): void
+    {
+        $this->save(['model' => 'senior']);
+        $this->save(['model' => 'quick', 'fallback' => null]);
+
+        $this->assertSame('quick', $this->resolvedModel());
+    }
+
+    /**
+     * Two first saves both find no row. The one that inserts second must fall back to the winner's row and take
+     * the next number, and one that carries the version it opened on must be refused.
+     */
+    public function test_a_first_save_that_loses_the_race_takes_the_next_version_or_is_refused(): void
+    {
+        $rival = $this->rivalConnection();
+
+        try {
+            $lost = false;
+            AiModelOverride::creating(static function () use ($rival, &$lost): void {
+                if (! $lost) {
+                    $lost = true;
+                    self::insertFirstSave($rival);
+                }
+            });
+
+            $this->assertRefused('loaded_version', fn () => $this->save(['loaded_version' => 0]));
+            $this->assertTrue($lost);
+            $this->assertSame('senior', AiModelOverride::query()->sole()->model);
+
+            AiModelSettingsVersion::query()->delete();
+            AiModelOverride::query()->delete();
+            $lost = false;
+
+            $this->save();
+        } finally {
+            AiModelOverride::flushEventListeners();
+            $rival->disconnect();
+        }
+
+        $this->assertSame('junior', AiModelOverride::query()->sole()->model);
+        $this->assertSame([1, 2], AiModelSettingsVersion::query()->orderBy('version')->pluck('version')->all());
+    }
+
+    public function test_a_first_save_waits_for_another_that_has_not_committed(): void
+    {
+        $rival = $this->rivalConnection();
+        $rival->beginTransaction();
+        self::insertFirstSave($rival);
+
+        try {
+            $this->assertSaveWaitsForALock();
+            $rival->commit();
+        } finally {
+            $rival->disconnect();
+        }
+
+        $this->save();
+
+        $this->assertSame(1, AiModelOverride::query()->count());
+        $this->assertSame([1, 2], AiModelSettingsVersion::query()->orderBy('version')->pluck('version')->all());
+    }
+
+    /**
+     * Under MySQL's repeatable read a plain read of the latest version can answer from an older snapshot; a
+     * locking read cannot.
+     */
+    public function test_a_save_locks_the_latest_version_it_numbers_from(): void
+    {
+        $rival = $this->rivalConnection();
+        $this->save();
+        $rival->beginTransaction();
+        $rival->select('select id from ai_model_settings_versions for update');
+
+        try {
+            $this->assertSaveWaitsForALock();
+        } finally {
+            $rival->rollBack();
+            $rival->disconnect();
+        }
+
+        $this->assertSame(1, AiModelSettingsVersion::query()->count());
     }
 
     public function test_the_edges_of_the_bounds_are_saved(): void
@@ -316,6 +444,51 @@ class AiModelSettingsActionsTest extends TestCase
             'temperature' => null,
             ...$input,
         ]);
+    }
+
+    /**
+     * A second connection to the test database, for a write that runs beside the one under test.
+     */
+    private function rivalConnection(): Connection
+    {
+        if (DB::connection()->getDriverName() !== 'pgsql') {
+            $this->markTestSkipped('Row locks show only on PostgreSQL; run with DB_CONNECTION=pgsql.');
+        }
+
+        config()->set('database.connections.ai_model_rival', config('database.connections.pgsql'));
+
+        return DB::connection('ai_model_rival');
+    }
+
+    /**
+     * What another process's first save leaves: the row and its version 1.
+     */
+    private static function insertFirstSave(Connection $connection): void
+    {
+        $columns = ['key' => 'photo.estimate', 'model' => 'senior', 'max_tokens' => 700];
+
+        $connection->table('ai_model_overrides')->insert([...$columns, 'id' => (string) Str::uuid()]);
+        $connection->table('ai_model_settings_versions')->insert([
+            ...$columns,
+            'id' => (string) Str::uuid(),
+            'version' => 1,
+            'change' => 'saved',
+        ]);
+    }
+
+    private function assertSaveWaitsForALock(): void
+    {
+        DB::statement("set lock_timeout = '300ms'");
+
+        try {
+            $this->save();
+            $this->fail('The save did not wait for the lock another transaction holds.');
+        } catch (QueryException $exception) {
+            // 55P03: lock_not_available, the lock timeout and nothing else.
+            $this->assertSame('55P03', $exception->getCode());
+        } finally {
+            DB::statement('set lock_timeout = 0');
+        }
     }
 
     private function version(int $version): AiModelSettingsVersion

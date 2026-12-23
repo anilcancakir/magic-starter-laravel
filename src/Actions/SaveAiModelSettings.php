@@ -30,6 +30,7 @@ class SaveAiModelSettings implements SavesAiModelSettings
             'fallback' => ['nullable', 'string'],
             'max_tokens' => ['required', 'integer'],
             'temperature' => ['nullable', 'numeric'],
+            'loaded_version' => ['sometimes', 'integer', 'min:0'],
         ], attributes: (array) __('magic-starter::admin_ai.models.fields'))->validate();
 
         $settings = new ModelSettings(
@@ -42,7 +43,13 @@ class SaveAiModelSettings implements SavesAiModelSettings
         // 2. The task has to exist and accept every value.
         $this->guard->ensureAccepted($data['key'], $settings);
 
-        // 3. The setting and its version are one write.
-        return $this->writer->write($actor, $data['key'], $settings, AiModelSettingsChange::SAVED);
+        // 3. The setting and its version are one write, refused when the task changed since it was loaded.
+        return $this->writer->write(
+            $actor,
+            $data['key'],
+            $settings,
+            AiModelSettingsChange::SAVED,
+            loadedVersion: isset($data['loaded_version']) ? (int) $data['loaded_version'] : null,
+        );
     }
 }

@@ -7,6 +7,7 @@ use AnilcanCakir\MagicStarter\Filament\Concerns\WritesThroughContracts;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiModels\AiModelOverrideResource;
 use AnilcanCakir\MagicStarter\Filament\Support\ContractAction;
 use AnilcanCakir\MagicStarter\Models\AiModelOverride;
+use AnilcanCakir\MagicStarter\Models\AiModelSettingsVersion;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Icons\Heroicon;
@@ -25,13 +26,19 @@ class EditAiModelOverride extends EditRecord
      */
     protected function mutateFormDataBeforeFill(array $data): array
     {
-        if ($data['model'] !== null) {
-            return $data;
-        }
+        /** @var AiModelOverride $record */
+        $record = $this->getRecord();
+
+        // The version is read before the values: a save that lands between the two then makes this form stale,
+        // where the other order would let it undo that save.
+        $loadedVersion = AiModelSettingsVersion::latestNumber($record->key);
+        $settings = $record->refresh()->settings()
+            ?? AiModelOverrideResource::definition($record->key)?->defaults;
 
         return [
             ...$data,
-            ...AiModelOverrideResource::definition((string) $data['key'])?->defaults->toColumns() ?? [],
+            ...$settings?->toColumns() ?? [],
+            'loaded_version' => $loadedVersion,
         ];
     }
 

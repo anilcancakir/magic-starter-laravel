@@ -70,6 +70,14 @@ class AiModelSettingsVersion extends Model
     }
 
     /**
+     * The number of the task's latest version, or 0 when it has none.
+     */
+    public static function latestNumber(string $key): int
+    {
+        return (int) static::query()->where('key', $key)->max('version');
+    }
+
+    /**
      * The settings this version put in force, or null when it returned the task to its code defaults.
      */
     public function settings(): ?ModelSettings

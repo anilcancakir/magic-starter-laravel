@@ -168,6 +168,7 @@ return [
             'fallback' => 'yedek model',
             'max_tokens' => 'azami token',
             'temperature' => 'sıcaklık',
+            'loaded_version' => 'açılan sürüm',
         ],
 
         'labels' => [
@@ -218,6 +219,7 @@ return [
             'fallback_is_model' => 'Yedek model, modelin kendisi olamaz.',
             'max_tokens_out_of_range' => 'Azami token 1 ile :max arasında olmalıdır.',
             'temperature_out_of_range' => 'Sıcaklık 0 ile 2 arasında ve en çok iki ondalıklı olmalıdır.',
+            'changed_since_loaded' => 'Bu ayarlar siz düzenlerken değişti. Sayfayı yeniden yükleyip tekrar deneyin.',
         ],
 
         'changes' => [

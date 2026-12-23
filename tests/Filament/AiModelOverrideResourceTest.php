@@ -189,6 +189,46 @@ class AiModelOverrideResourceTest extends FilamentTestCase
         $this->assertSame(2, AiModelSettingsVersion::query()->count());
     }
 
+    public function test_a_stale_edit_form_does_not_undo_a_newer_save(): void
+    {
+        $override = $this->save();
+        $ayse = $this->edit($override);
+        $mehmet = $this->edit($override);
+
+        $ayse->fillForm(['model' => 'quick', 'fallback' => null])->call('save')->assertHasNoFormErrors();
+        $mehmet->fillForm(['temperature' => 0.4])->call('save')->assertNoRedirect();
+
+        $this->assertStaleFormNotified();
+        $this->assertSame('quick', $override->refresh()->model);
+        $this->assertNull($override->temperature);
+        $this->assertSame(2, AiModelSettingsVersion::query()->count());
+
+        // Reloaded, the form carries the newer version and saves.
+        $this->edit($override)
+            ->assertFormSet(['model' => 'quick'])
+            ->fillForm(['temperature' => 0.4])
+            ->call('save')
+            ->assertRedirect(AiModelOverrideResource::getUrl('edit', ['record' => $override]));
+
+        $this->assertSame('quick', $override->refresh()->model);
+        $this->assertSame(0.4, $override->temperature);
+    }
+
+    public function test_a_stale_create_form_does_not_undo_a_newer_save(): void
+    {
+        $forms = array_map(fn (): mixed => Livewire::actingAs($this->staff())
+            ->test(CreateAiModelOverride::class)
+            ->set('data.key', self::KEY), range(1, 2));
+
+        // The select refuses the task once it has a row; the loaded version covers a save that lands after that check.
+        $forms[1]->assertFormSet(['loaded_version' => 0]);
+        $forms[0]->fillForm(['model' => 'senior'])->call('create')->assertHasNoFormErrors();
+        $forms[1]->fillForm(['model' => 'quick', 'fallback' => null])->call('create')->assertNoRedirect();
+
+        $this->assertSame('senior', AiModelOverride::query()->sole()->model);
+        $this->assertSame(1, AiModelSettingsVersion::query()->count());
+    }
+
     public function test_the_page_says_why_an_override_is_not_applied(): void
     {
         $override = $this->save(['model' => 'senior']);
@@ -272,6 +312,14 @@ class AiModelOverrideResourceTest extends FilamentTestCase
         $this->versions($override)
             ->assertSee(__('magic-starter::admin_ai.models.changes.reset'))
             ->assertTableActionVisible('restore', AiModelSettingsVersion::query()->where('version', 1)->sole());
+    }
+
+    private function assertStaleFormNotified(): void
+    {
+        FilamentNotification::assertNotified(
+            FilamentNotification::make()->danger()
+                ->title(__('magic-starter::admin_ai.models.refusals.changed_since_loaded')),
+        );
     }
 
     /**
