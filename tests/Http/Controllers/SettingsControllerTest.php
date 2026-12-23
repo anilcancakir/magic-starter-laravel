@@ -200,6 +200,20 @@ class SettingsControllerTest extends TestCase
         config(['magic-starter.account_deletion.allow_immediate' => false]);
 
         $this->getJson('/settings')->assertOk()->assertJsonPath('features.immediate_account_deletion', false);
+
+        config(['magic-starter.account_deletion.allow_immediate' => 'false']);
+
+        $this->getJson('/settings')->assertOk()->assertJsonPath('features.immediate_account_deletion', false);
+    }
+
+    /**
+     * A config file published before the key existed has no such key.
+     */
+    public function test_settings_reports_immediate_deletion_when_the_key_is_absent(): void
+    {
+        config(['magic-starter.account_deletion' => ['grace_days' => 30]]);
+
+        $this->getJson('/settings')->assertOk()->assertJsonPath('features.immediate_account_deletion', true);
     }
 
     /**

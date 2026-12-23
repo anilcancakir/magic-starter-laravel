@@ -366,6 +366,75 @@ class ImmediateAccountDeletionTest extends TestCase
         Queue::assertPushed(PurgeUserNow::class, 2);
     }
 
+    public function test_a_guest_with_a_password_is_refused_like_any_account(): void
+    {
+        config(['magic-starter.account_deletion.allow_immediate' => false]);
+        $guest = ImmediateAccountDeletionTestUser::query()->forceCreate([
+            'name' => 'Guest',
+            'password' => Hash::make('Password123'),
+            'is_guest' => true,
+        ]);
+
+        $this->actingAs($guest)
+            ->deleteJson('/user', [
+                'password' => 'Password123',
+                'immediately' => true,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['immediately']);
+
+        Queue::assertNothingPushed();
+        $this->assertNull($guest->refresh()->deletion_scheduled_at);
+    }
+
+    public function test_the_string_false_in_the_config_refuses_too(): void
+    {
+        config(['magic-starter.account_deletion.allow_immediate' => 'false']);
+        $user = $this->createUser('string@example.test');
+
+        $this->actingAs($user)
+            ->deleteJson('/user', [
+                'password' => 'Password123',
+                'immediately' => true,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['immediately']);
+
+        Queue::assertNothingPushed();
+    }
+
+    public function test_the_shipped_config_reads_the_env_variable_as_a_boolean(): void
+    {
+        $variable = 'MAGIC_STARTER_ACCOUNT_DELETION_ALLOW_IMMEDIATE';
+        $read = static function (): mixed {
+            $shipped = require __DIR__ . '/../../config/magic-starter.php';
+
+            return $shipped['account_deletion']['allow_immediate'];
+        };
+
+        $this->assertTrue($read(), 'Unset leaves immediate deletion on.');
+
+        $expected = [
+            'false' => false,
+            'off' => false,
+            'no' => false,
+            '0' => false,
+            'true' => true,
+            'on' => true,
+            '1' => true,
+        ];
+
+        foreach ($expected as $value => $allowed) {
+            $_SERVER[$variable] = (string) $value;
+
+            try {
+                $this->assertSame($allowed, $read(), "The env value [{$value}].");
+            } finally {
+                unset($_SERVER[$variable]);
+            }
+        }
+    }
+
     /**
      * A config file published before the key existed replaces the whole
      * `account_deletion` array, so the key is absent rather than true.

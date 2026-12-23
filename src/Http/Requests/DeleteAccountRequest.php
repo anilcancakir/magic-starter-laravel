@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Http\Requests;
 
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Requests\Concerns\ConfirmsIdentity;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
@@ -60,7 +61,7 @@ class DeleteAccountRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         // Checking the proof of a request that is refused anyway would answer
-        // differently for a right and a wrong one, and could spend it.
+        // differently for a right and a wrong one.
         if ($this->asksForRefusedImmediacy()) {
             return;
         }
@@ -75,10 +76,8 @@ class DeleteAccountRequest extends FormRequest
      */
     private function asksForRefusedImmediacy(): bool
     {
-        // The literal default is needed: a config file published before the key
-        // existed replaces the whole `account_deletion` array.
         return $this->boolean('immediately')
-            && ! config('magic-starter.account_deletion.allow_immediate', true)
+            && ! Features::allowsImmediateAccountDeletion()
             && ! $this->isGuestWithoutPassword();
     }
 }

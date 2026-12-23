@@ -1556,8 +1556,9 @@ return [
     | and nothing is written; a request without it schedules as usual. It
     | governs only what the request may ask for, so it does not lengthen the
     | grace period: with `grace_days` 0 the account still goes at the next
-    | purge run. A guest, who has nothing to sign in with, is not refused, and
-    | neither is the admin panel's schedule action.
+    | purge run. A guest without a password has no proof to send and is
+    | exempt: it may still ask for an immediate deletion. The admin panel's
+    | schedule action is not affected either.
     |
     | `hand_on_shared_teams` decides what a team the user owns and another
     | person belongs to does to the deletion. Off, the default, it refuses
@@ -1591,7 +1592,10 @@ return [
 
     'account_deletion' => [
         'grace_days' => (int) env('MAGIC_STARTER_ACCOUNT_DELETION_GRACE_DAYS', 30),
-        'allow_immediate' => (bool) env('MAGIC_STARTER_ACCOUNT_DELETION_ALLOW_IMMEDIATE', true),
+        'allow_immediate' => filter_var(
+            env('MAGIC_STARTER_ACCOUNT_DELETION_ALLOW_IMMEDIATE', true),
+            FILTER_VALIDATE_BOOL,
+        ),
         'hand_on_shared_teams' => (bool) env('MAGIC_STARTER_ACCOUNT_DELETION_HAND_ON_SHARED_TEAMS', false),
         'billing' => env('MAGIC_STARTER_ACCOUNT_DELETION_BILLING', 'refuse'),
     ],
