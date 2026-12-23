@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Filament;
 
+use AnilcanCakir\MagicStarter\Contracts\UpdatesMinimumBuilds;
 use AnilcanCakir\MagicStarter\Enums\ReleaseStatus;
 use AnilcanCakir\MagicStarter\Events\AdminActionPerformed;
 use AnilcanCakir\MagicStarter\Features;
@@ -11,6 +12,8 @@ use AnilcanCakir\MagicStarter\Filament\Resources\AppReleases\Pages\CreateAppRele
 use AnilcanCakir\MagicStarter\Filament\Resources\AppReleases\Pages\EditAppRelease;
 use AnilcanCakir\MagicStarter\Filament\Resources\AppReleases\Pages\ListAppReleases;
 use AnilcanCakir\MagicStarter\Models\AppRelease;
+use AnilcanCakir\MagicStarter\Models\ReleaseMinimumBuildChange;
+use AnilcanCakir\MagicStarter\Support\ReleaseFeed;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Panel;
@@ -192,15 +195,112 @@ class AppReleaseResourceTest extends FilamentTestCase
         );
     }
 
+    public function test_the_minimum_build_form_opens_on_the_values_clients_read_and_names_the_latest_builds(): void
+    {
+        config()->set('magic-starter.releases.minimum_build.ios', '40');
+        $this->release('1.0.0', now()->subDay(), builds: [50, 60]);
+
+        Livewire::actingAs($this->staff())->test(ListAppReleases::class)
+            ->mountAction('minimumBuilds')
+            ->assertSchemaStateSet([
+                'ios' => 40,
+                'android' => null,
+            ])
+            ->assertMountedActionModalSee([
+                'Latest published build: 50',
+                'Latest published build: 60',
+            ]);
+    }
+
+    public function test_saving_the_minimum_build_form_writes_through_the_contract_and_keeps_the_history(): void
+    {
+        Event::fake([AdminActionPerformed::class]);
+        $this->release('1.0.0', now()->subDay(), builds: [50, 60]);
+        $staff = $this->staff();
+
+        Livewire::actingAs($staff)->test(ListAppReleases::class)
+            ->callAction('minimumBuilds', data: [
+                'ios' => 45,
+                'android' => null,
+            ])
+            ->assertHasNoActionErrors();
+
+        $this->getJson('/api/v1/releases')->assertJsonPath('meta.minimum_build', ['ios' => 45, 'android' => null]);
+        $this->assertSame($staff->getKey(), ReleaseMinimumBuildChange::query()->sole()->changed_by);
+
+        Event::assertDispatched(
+            AdminActionPerformed::class,
+            static fn (AdminActionPerformed $event): bool => $event->action === 'release.minimum_builds_updated',
+        );
+    }
+
+    public function test_a_stale_minimum_build_form_does_not_revert_the_platform_it_did_not_change(): void
+    {
+        $this->release('1.0.0', now()->subDay(), builds: [100, 100]);
+        $staff = $this->staff();
+        app(UpdatesMinimumBuilds::class)->update($staff, ['ios' => 80]);
+
+        $form = Livewire::actingAs($staff)->test(ListAppReleases::class)
+            ->mountAction('minimumBuilds');
+
+        // Another operator raises iOS while this form is open.
+        app(UpdatesMinimumBuilds::class)->update($staff, ['ios' => 100]);
+
+        $form->setActionData(['android' => 55])
+            ->callMountedAction()
+            ->assertHasNoActionErrors();
+
+        $this->assertSame(['ios' => 100, 'android' => 55], ReleaseFeed::minimumBuilds());
+        $this->assertSame(3, ReleaseMinimumBuildChange::query()->count());
+    }
+
+    public function test_the_minimum_build_form_refuses_a_build_above_the_latest_published_one(): void
+    {
+        $this->release('1.0.0', now()->subDay(), builds: [50, 60]);
+
+        Livewire::actingAs($this->staff())->test(ListAppReleases::class)
+            ->callAction('minimumBuilds', data: [
+                'ios' => 51,
+                'android' => null,
+            ]);
+
+        FilamentNotification::assertNotified(
+            FilamentNotification::make()->danger()->title(
+                (string) __('magic-starter::admin_misc.releases.minimum_builds.refusals.above_latest', [
+                    'platform' => 'iOS',
+                    'latest' => 50,
+                ]),
+            ),
+        );
+        $this->assertSame(0, ReleaseMinimumBuildChange::query()->count());
+    }
+
+    public function test_the_minimum_build_form_is_labelled_in_english_and_turkish(): void
+    {
+        foreach (['en' => 'Minimum supported build', 'tr' => 'Desteklenen en düşük build'] as $locale => $label) {
+            app()->setLocale($locale);
+
+            Livewire::actingAs($this->staff())->test(ListAppReleases::class)
+                ->assertActionHasLabel('minimumBuilds', $label);
+        }
+    }
+
     /**
      * @param  list<array{type: string, text: array<string, string>}>|null  $items
+     * @param  array{0?: int, 1?: int}  $builds  The iOS and the Android build.
      */
-    private function release(string $version, Carbon $publishedAt, ?array $items = null): AppRelease
-    {
+    private function release(
+        string $version,
+        Carbon $publishedAt,
+        ?array $items = null,
+        array $builds = [],
+    ): AppRelease {
         return AppRelease::query()->create([
             'version' => $version,
             'status' => ReleaseStatus::PUBLISHED,
             'published_at' => $publishedAt,
+            'ios_build' => $builds[0] ?? null,
+            'android_build' => $builds[1] ?? null,
             'items' => $items ?? [['type' => 'new', 'text' => ['en' => 'Something']]],
         ]);
     }
