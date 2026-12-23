@@ -180,6 +180,36 @@ class PromptResolverTest extends TestCase
         Exceptions::assertNothingReported();
     }
 
+    /**
+     * On PostgreSQL a marker that cannot be written would leave the caller's transaction aborted.
+     */
+    public function test_an_ignored_override_writes_no_marker_into_a_transaction_of_the_caller(): void
+    {
+        Schema::create('cache', static function (Blueprint $table): void {
+            $table->string('key')->primary();
+            $table->mediumText('value');
+            $table->integer('expiration');
+        });
+        config([
+            'cache.default' => 'rows',
+            'cache.stores.rows' => ['driver' => 'database', 'table' => 'cache'],
+        ]);
+        $this->override('Look closely, then answer up or down.');
+        // The map of overrides is cached by the first call, outside the transaction.
+        $this->resolve();
+        DB::table('cache')->where('key', 'like', '%warned%')->delete();
+        Log::spy();
+
+        DB::transaction(function (): void {
+            $this->assertSame(AiPromptSource::CODE, $this->resolve()->source);
+            $this->assertSame(0, DB::table('cache')->where('key', 'like', '%warned%')->count());
+        });
+        Log::shouldNotHaveReceived('warning');
+
+        $this->resolve();
+        Log::shouldHaveReceived('warning')->once();
+    }
+
     public function test_unreadable_overrides_warn_once_a_process_while_the_cache_cannot_count(): void
     {
         $this->refuseCacheMarkers();

@@ -342,7 +342,7 @@ The hash covers the body only. The boundary is not part of it, because the bound
 
 Required phrases are checked again at resolve time, not only at save. An override that lost one of them, because you added a phrase to the registration after it was saved, is skipped the same way a stale one is, and the panel badges it `incomplete`.
 
-While a stored override is skipped, `resolve()` logs one warning a day for it, counted in the shared cache over all processes: reason `ai_prompt_override_ignored`, with the prompt's `key` and the `status` (`stale` or `incomplete`), never the text. A changed override that is skipped again logs a new line. A cache that cannot store the count logs nothing, and the panel's badge still shows the state; the `array` store counts for one process only, so under PHP-FPM it logs a line per request.
+While a stored override is skipped, `resolve()` logs one warning a day for it, counted in the shared cache over all processes: reason `ai_prompt_override_ignored`, with the prompt's `key` and the `status` (`stale` or `incomplete`), never the text. A changed override that is skipped again logs a new line. A cache that cannot store the count logs nothing, and the panel's badge still shows the state. The same holds inside a transaction on the connection of a `database` cache, where a failed write could break your transaction. The `array` store counts for one process only, so under PHP-FPM it logs a line per request.
 
 ---
 

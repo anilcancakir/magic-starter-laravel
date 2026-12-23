@@ -230,7 +230,7 @@ An override is applied whole or not at all. The code defaults answer, all four o
 
 Nothing is deleted. The task reads "Not applied" until someone saves accepted values, and the stored settings apply again by themselves if the registration accepts them again.
 
-While it lasts, `resolve()` logs one warning a day for the stored settings, counted in the shared cache over all processes: reason `ai_model_override_ignored`, with the task's `key` and the `refusals`, such as `temperature_out_of_range`. Changed settings that are still refused log a new line. A cache that cannot store the count logs nothing, and the panel's badge still shows the state.
+While it lasts, `resolve()` logs one warning a day for the stored settings, counted in the shared cache over all processes: reason `ai_model_override_ignored`, with the task's `key` and the `refusals`, such as `temperature_out_of_range`. Changed settings that are still refused log a new line. A cache that cannot store the count logs nothing, and the panel's badge still shows the state. The same holds inside a transaction on the connection of a `database` cache, where a failed write could break your transaction.
 
 A changed code default does not touch an override: staff chose the values, and they stay in force.
 
