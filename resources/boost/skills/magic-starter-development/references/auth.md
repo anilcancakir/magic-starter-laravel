@@ -58,7 +58,7 @@
 
 ### Holding an account until its address is proven
 
-- The user resource sends `requires_email_verification`, decided by `requiresEmailVerification()` on the user model (`MustVerifyEmail` trait); override it there, not in the resource. True only with the feature on, a non-guest, an address, an empty `email_verified_at` and no confirmed, unrevoked provider link. A phone code leaves no mark, so a phone never counts.
+- The user resource sends `requires_email_verification`, decided by `requiresEmailVerification()` on the user model (`MustVerifyEmail` trait); override it there, not in the resource. True only with the feature on, a non-guest, an address, an empty `email_verified_at` and no confirmed, unrevoked provider link (links count only while `social-login` is on). A phone code leaves no mark, so a phone never counts; nor does a mailed code on an account with a confirmed second factor.
 - `RequireVerifiedEmail` answers 403 `email_unverified` on it. The package puts it on no route; add it after `auth:sanctum` on your own. Laravel's `verified` sends no `code` and also stops an account only a provider proved.
 - Load `socialAccounts` with a list of users, or each unproven one costs a query.
 

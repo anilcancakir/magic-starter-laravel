@@ -34,8 +34,9 @@ trait MustVerifyEmail
      * `RequireVerifiedEmail` refuses on it. Override it on the user model to decide otherwise.
      *
      * True while `email-verification` is on, for an account whose address is unproven and that no provider link
-     * proved either. Such a link is confirmed (`owner_confirmed`) and not revoked. A mailed sign-in code sets
-     * `email_verified_at`, so it is covered; a code sent to a phone leaves no mark, so a phone never counts here.
+     * proved either. Such a link is confirmed (`owner_confirmed`) and not revoked, and counts while `social-login`
+     * is on. A mailed sign-in code sets `email_verified_at`, except on an account with a confirmed second factor; a
+     * code sent to a phone leaves no mark, so a phone never counts here.
      *
      * The links are read through the relation, only for an unproven address: load `socialAccounts` with a list.
      */

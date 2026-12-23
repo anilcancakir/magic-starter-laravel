@@ -356,7 +356,9 @@ Every user payload carries `requires_email_verification`, a boolean a client can
 - `email_verified_at` is empty,
 - no provider link proved the owner of the account. A link counts when it is confirmed (`owner_confirmed`) and not revoked, while `social-login` is on. It proves the owner, not the current address: it still counts after the address changed.
 
-A sign-in with a mailed code sets `email_verified_at`, so it proves the address. A sign-in with a code sent to a phone is not recorded, and a phone number can be typed into the profile, so a phone never counts: an account that signed in by phone and added an address afterwards answers `true`. An application that records the proof itself overrides the method.
+A sign-in with a mailed code sets `email_verified_at`, so it proves the address. The exception is an account with a confirmed second factor: it signs in through the challenge and the mailed code is not recorded, so with an unproven address it answers `true` until the verification link is opened.
+
+A sign-in with a code sent to a phone is not recorded, and a phone number can be typed into the profile, so a phone never counts: an account that signed in by phone and added an address afterwards answers `true`. An application that records the proof itself overrides the method.
 
 `requiresEmailVerification()` on the user model decides it, so override it there:
 
