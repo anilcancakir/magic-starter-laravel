@@ -189,6 +189,7 @@ Every resource sits behind the feature that owns its data.
 | Manual plans | Read every [manual grant](billing.md#manual-grants), open or ended; "Grant a plan" to a customer picked by name or email (revoke stays on the customer's Billing tab) | `billing` |
 | Newsletter subscribers | Read the list and each row's consent record; deactivate an active subscriber; export CSV | `newsletter-subscription` |
 | Audits | List and view | `audit` |
+| Releases | Create, edit and delete [release notes](releases.md); set the [minimum supported build](releases.md#minimum-supported-build) of each platform | `releases` |
 | Campaigns | Create and edit a time-boxed [campaign](billing.md#campaigns): window, products, copy per locale and the Stripe promotion code, which is checked in Stripe on save. Switch one off to stop it; there is no delete. The list shows the stored discount and a "Campaign checkouts" count of completed checkouts that redeemed the code (a $0 trial checkout counts) | `campaigns` and `billing` |
 
 The dashboard lives at `/dashboard` and shows headline counts, plus Horizon and Pulse summaries when those tools are enabled.

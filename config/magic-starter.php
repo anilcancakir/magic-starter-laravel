@@ -1628,6 +1628,9 @@ return [
     | cache flush; a cached config (`php artisan config:cache`) still has to
     | be rebuilt.
     |
+    | Staff can also set it from the Releases page of the admin panel. A value
+    | stored there wins over this one, "no minimum" included.
+    |
     */
 
     'releases' => [

@@ -6,6 +6,7 @@ Release notes that staff write per app version in the admin panel and that any c
 - [Introduction](#introduction)
 - [Enabling](#enabling)
 - [Managing Releases](#managing-releases)
+- [Minimum Supported Build](#minimum-supported-build)
 - [List Releases](#list-releases)
 - [Configuration](#configuration)
 - [Overriding the Actions](#overriding-the-actions)
@@ -20,8 +21,8 @@ Release notes that staff write per app version in the admin panel and that any c
 | Feature | `Features::releases()`, then `php artisan magic-starter:install --features=releases` and `php artisan migrate`. |
 | Endpoint | `GET {prefix}/releases`, no authentication, 60 requests a minute per IP. |
 | Answer | Published releases newest first, at most `releases.limit` (50 by default), `meta.latest_build` and `meta.minimum_build`, each with an `ios` and an `android` value that may be `null`. |
-| Staff | A Releases resource in the admin panel, under the key `releases`. |
-| Override | `CreatesAppReleases`, `UpdatesAppReleases` and `DeletesAppReleases`. |
+| Staff | A Releases resource in the admin panel, under the key `releases`, with a "Minimum supported build" form. |
+| Override | `CreatesAppReleases`, `UpdatesAppReleases`, `DeletesAppReleases` and `UpdatesMinimumBuilds`. |
 
 <a name="introduction"></a>
 ## Introduction
@@ -44,7 +45,7 @@ Releases are opt-in:
 ],
 ```
 
-Run `php artisan magic-starter:install --features=releases` to publish the migration, then `php artisan migrate`. To publish it by hand, use the `magic-starter-migrations` tag:
+Run `php artisan magic-starter:install --features=releases` to publish the migrations, then `php artisan migrate`. To publish them by hand, use the `magic-starter-migrations` tag:
 
 ```bash
 php artisan vendor:publish --tag=magic-starter-migrations
@@ -63,6 +64,13 @@ The migration creates `app_releases`:
 | `ios_build` | integer\|null | The iOS build number of this version. |
 | `android_build` | integer\|null | The Android build number of this version. |
 | `items` | json | The notes: a list of `{ type, text }` entries. |
+
+It also creates the two tables of the [minimum supported build](#minimum-supported-build):
+
+| Table | Columns | Holds |
+|:------|:--------|:------|
+| `release_minimum_builds` | `platform` (unique, `ios` or `android`), `build`, `updated_by`, timestamps | The minimum staff stored, one row per platform; a null `build` is "no minimum". |
+| `release_minimum_build_changes` | `platform`, `old`, `new`, `changed_by`, `created_at` | One row per change. Written whether or not the `audit` feature is on. |
 
 ---
 
@@ -84,6 +92,22 @@ Drop the resource with `->withoutResources(['releases'])`, or swap it with `->re
 ```
 
 See [Admin Panel](admin-panel.md#configuring-the-plugin) for the other plugin options. Every write the panel makes goes through the [action contracts](#overriding-the-actions) below.
+
+<a name="minimum-supported-build"></a>
+## Minimum Supported Build
+
+The list page carries a "Minimum supported build" form with one field per platform. It opens on the values clients read now, names the latest published build of each platform, and writes through `UpdatesMinimumBuilds`:
+
+```php
+app(UpdatesMinimumBuilds::class)->update($staff, ['ios' => 118, 'android' => null]);
+```
+
+- A stored value wins over `releases.minimum_build`, and shows on the next request: it is read outside the cached response body. A platform nobody set follows the config value.
+- A value is a whole number from 1 to 2147483647, or null for no minimum. A stored null wins over the config value too.
+- A minimum above the latest published build of its platform is refused, so a platform with no published build accepts no minimum. Publish the release first, then raise the minimum.
+- A platform left out of the input is not touched, and a value equal to the one clients already read writes nothing. The form sends only the platforms you changed since you opened it.
+- After you withdraw or delete a release, lower the minimum if it points at that build: nothing does it for you.
+- Every change adds a row to `release_minimum_build_changes` with the user and both values, in the same transaction as the value.
 
 ---
 
@@ -138,7 +162,7 @@ The route is throttled to 60 requests per minute per IP (the `magic-starter-rele
 - `type` is one of `new`, `improved` or `fixed`.
 - `text` carries every key of `magic-starter.supported_locales`. A locale the staff left empty shows the `defaults.locale` text, so a client can read its own locale without a fallback of its own.
 - `meta.latest_build.ios` and `meta.latest_build.android` hold the highest build number across all published releases, not only the ones in `data`. Each is `null` when no published release carries a build for that platform.
-- `meta.minimum_build.ios` and `meta.minimum_build.android` hold the lowest build of that platform the app still supports, from `releases.minimum_build`. Each is `null` when no minimum is configured for that platform. The server only reports it: the app compares its own build with it, for instance to show a required-update screen. It is read outside the cached response body, so a change does not wait for that cache; with `php artisan config:cache` in production, rebuild the config cache after changing the env value, and reload long-lived workers (`php artisan octane:reload` under Octane) so they boot with the new value.
+- `meta.minimum_build.ios` and `meta.minimum_build.android` hold the lowest build of that platform the app still supports: the value [staff stored](#minimum-supported-build), else `releases.minimum_build`. Each is `null` when neither sets a minimum for that platform. The server only reports it: the app compares its own build with it, for instance to show a required-update screen. It is read outside the cached response body, so a change does not wait for that cache; with `php artisan config:cache` in production, rebuild the config cache after changing the env value, and reload long-lived workers (`php artisan octane:reload` under Octane) so they boot with the new value.
 
 ---
 
@@ -170,13 +194,14 @@ The route is throttled to 60 requests per minute per IP (the `magic-starter-rele
 <a name="overriding-the-actions"></a>
 ## Overriding the Actions
 
-The panel writes releases through three contracts. Bind your own to change what a create, an update or a delete does:
+The panel writes releases and minimum builds through these contracts. Bind your own to change what a write does:
 
 | Contract | Method |
 |----------|--------|
 | `CreatesAppReleases` | `create(Authenticatable $user, array $input): Model` |
 | `UpdatesAppReleases` | `update(Authenticatable $user, Model $release, array $input): void` |
 | `DeletesAppReleases` | `delete(Authenticatable $user, Model $release): void` |
+| `UpdatesMinimumBuilds` | `update(Authenticatable $user, array $input): void` |
 
 ```php
 // App\Providers\AppServiceProvider::register()
@@ -195,6 +220,8 @@ Bind in `register()`, not `boot()`. The default update action validates through 
 | Scheduling a release with a future `published_at` | It is refused; a release is visible from the moment it is published. |
 | Reading `meta.latest_build` as the newest entry of `data` | It holds the highest build across every published release, not only the ones in `data`. |
 | Binding the action contracts in `boot()` | Bind in `register()`. |
+| Changing the env minimum after staff stored one | The stored value wins; change it in the admin panel. |
+| Upgrading without migrating | The endpoint keeps answering the config values, and saving from the panel fails until you publish and run the two minimum build migrations. |
 
 <a name="related-documentation"></a>
 ## Related Documentation
