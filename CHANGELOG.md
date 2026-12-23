@@ -4,8 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-24
+
 ### Upgrading
 
+- **Your own `CancelsUserDeletion` clears an orphan's schedule too.** The contract used to leave an account alone that an identity provider had reported deleted. It now clears `deletion_scheduled_at` and `orphaned_at` for such an account as for any other. A binding that still refuses it keeps the account scheduled, so a sign-in does not take the deletion back and the purge logs the account on every run.
+- **One-time codes sent before the deploy stop working.** Their cache keys changed, so people ask for a new code. A test of yours that puts a code into the cache takes the key from `CacheOtpVerifier::key()`.
+- **Add the new case where you `match` over `AiModelSettingsRefusal`.** `TEMPERATURE_NOT_ACCEPTED` breaks a `match` without a default.
+- **Call the new history methods from your own actions.** A `DeletesAiPromptOverrides` of yours calls `recordRemoval($actor)` on the locked override, and an announcement action of yours calls `recordChange($actor, $before)`, or their history stays empty.
 - **The constructor of your own `SendsOtpCodes` must not throw.** The package now builds the sender when it serialises a user without a password, as `GET auth/user` does, so an exception there becomes a `500`. Read credentials and open connections in `send()`.
 - **Look for phone numbers more than one account holds, if `phone-otp` is on.** A phone code now opens the account with the lowest key among them, which may not be the one it opened before. Find the numbers before you update, and clear each on the accounts it does not belong to.
 - **Compare the accounts the purge un-schedules with the deletions people asked for.** The purge now keeps an account an Apple notice had scheduled when it has another way in. It cannot recognise a deletion somebody asked for before this update on an account that already had such a notice, so it keeps that one too. The log line `An account due for deletion was not purged.` names each such account, with the outcome `un-scheduled: somebody can still sign in to it`. Look those accounts up in their `admin.user.deletion_scheduled` audit rows or in your own record of `UserDeletionScheduled`, and schedule the deletion again where somebody asked for it.
