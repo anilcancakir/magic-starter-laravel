@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Events\AdminActionPerformed;
 use AnilcanCakir\MagicStarter\Filament\AdminNavigationGroup;
 use AnilcanCakir\MagicStarter\Filament\Concerns\WritesThroughContracts;
 use AnilcanCakir\MagicStarter\Filament\MagicStarterPlugin;
+use AnilcanCakir\MagicStarter\Filament\Resources\AiModels\AiModelOverrideResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\AiPromptOverrideResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiRuns\AiRunResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\AppReleases\AppReleaseResource;
@@ -179,6 +180,7 @@ class PluginTest extends FilamentTestCase
             'webhook deliveries' => [WebhookDeliveryResource::class, 'billing', 40],
             'ai runs' => [AiRunResource::class, 'ai', 10],
             'ai prompts' => [AiPromptOverrideResource::class, 'ai', 20],
+            'ai models' => [AiModelOverrideResource::class, 'ai', 30],
             'releases' => [AppReleaseResource::class, 'communication', 10],
             'newsletter' => [NewsletterSubscriberResource::class, 'communication', 20],
             'audit trail' => [AuditResource::class, 'operations', 10],

@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Tests\Filament;
 
 use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Filament\Resources\AiModels\AiModelOverrideResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\AiPromptOverrideResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiRuns\AiRunResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\AppReleases\AppReleaseResource;
@@ -48,6 +49,7 @@ class RecordBindingTest extends FilamentTestCase
         return [
             'ai runs' => [AiRunResource::class],
             'ai prompts' => [AiPromptOverrideResource::class],
+            'ai models' => [AiModelOverrideResource::class],
             'audits' => [AuditResource::class],
             'billing events' => [BillingEventResource::class],
             'webhook deliveries' => [WebhookDeliveryResource::class],
