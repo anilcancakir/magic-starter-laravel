@@ -350,7 +350,7 @@ class AiPromptWorkbenchTest extends FilamentTestCase
         $this->actingAs($this->user('member@example.com'));
 
         $this->get($url)->assertForbidden();
-        $this->callComponent($list, [['$refresh', []]])->assertForbidden();
+        $this->callComponent($list, [])->assertForbidden();
         $this->callComponent($list, $restore)->assertForbidden();
         $this->callComponent($editor, $preview, $sample)->assertForbidden();
         $this->assertSame('Second incident wording.', $override->refresh()->body);
@@ -358,7 +358,7 @@ class AiPromptWorkbenchTest extends FilamentTestCase
 
         // The control: the same requests are good ones when staff send them.
         $this->actingAs($this->staff());
-        $this->callComponent($list, [['$refresh', []]])->assertOk()->assertSee('First incident wording.');
+        $this->callComponent($list, [])->assertOk()->assertSee('First incident wording.');
         $this->callComponent($editor, $preview, $sample)->assertOk();
         $this->assertCount(1, $host->calls);
         $this->callComponent($list, $restore)->assertOk();
@@ -386,7 +386,7 @@ class AiPromptWorkbenchTest extends FilamentTestCase
     }
 
     /**
-     * What the browser sends when somebody presses a button of the component.
+     * What the browser sends when somebody presses a button of the component; no call is a refresh.
      *
      * @param  list<array{string, list<mixed>}>  $calls
      * @param  array<string, mixed>  $updates  What they typed first.
