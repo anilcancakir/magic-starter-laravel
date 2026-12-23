@@ -124,13 +124,11 @@ class BillingGrantResource extends MagicStarterResource
     }
 
     /**
-     * The tier's display name from the catalogue, or the stored id for a plan
-     * the catalogue no longer ranks.
+     * The tier's display name from the catalogue in the panel's locale, or the
+     * stored id for a plan the catalogue no longer ranks.
      */
     protected static function planName(string $plan): string
     {
-        $name = BillingCatalogue::tiers()[$plan]['name'] ?? null;
-
-        return is_string($name) ? $name : $plan;
+        return BillingCatalogue::tierName($plan);
     }
 }
