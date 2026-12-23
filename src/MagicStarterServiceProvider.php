@@ -1587,9 +1587,9 @@ class MagicStarterServiceProvider extends ServiceProvider
             //    and per recipient whatever address asks, or many could flood
             //    one inbox. One address gets half of a recipient's sends, of the
             //    window's and of the day's, rounded up, so it cannot keep the
-            //    owner from asking. That share
-            //    is checked before the wait and counted after it, so a resend
-            //    tapped too early costs none of it.
+            //    owner from asking. The window's share is checked before the
+            //    wait and counted after it, and the day's codes are counted by
+            //    the send itself, so a resend tapped too early costs neither.
             (new Support\OtpDayLimit($recipient, $sender, $daily))->enforce($request);
 
             return [
