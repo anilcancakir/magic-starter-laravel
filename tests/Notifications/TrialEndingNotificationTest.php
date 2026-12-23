@@ -82,6 +82,18 @@ final class TrialEndingNotificationTest extends TestCase
         $this->assertStringContainsString('Profesyonel', $mail->introLines[0]);
     }
 
+    /**
+     * `__('validation')` answers the whole validation file, which a name must not turn into.
+     */
+    public function test_a_tier_named_like_a_translation_group_is_named_as_written(): void
+    {
+        config(['magic-starter.billing.tiers.pro.name' => 'validation']);
+
+        $mail = $this->notification()->toMail($this->recipient());
+
+        $this->assertSame('Your validation trial ends soon', $mail->subject);
+    }
+
     public function test_every_line_is_turkish_for_a_turkish_recipient(): void
     {
         app()->setLocale('tr');
