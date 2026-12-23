@@ -531,6 +531,36 @@ class SyncRevenueCatEntitlementTest extends TestCase
     }
 
     /**
+     * The retry period is counted from the expiry, so a failed charge on a
+     * subscription whose expiry cannot be read names no store.
+     */
+    public function test_a_failed_charge_without_a_readable_expiry_names_no_store(): void
+    {
+        $billable = $this->makeBillable([
+            'plan' => 'business',
+            'plan_status' => PlanStatus::PAST_DUE->value,
+            'plan_provider' => BillingProvider::APP_STORE->value,
+        ]);
+        $failed = CarbonImmutable::now()->subDay()->toIso8601ZuluString();
+
+        $this->fakeAuthoritativeReads([
+            (string) $billable->getKey() => $this->subscriber([
+                self::APP_STORE_BUSINESS => $this->subscription([
+                    'expires_date' => 'soon',
+                    'unsubscribe_detected_at' => $failed,
+                    'billing_issues_detected_at' => $failed,
+                ]),
+            ]),
+        ]);
+
+        $this->sync($this->event('EXPIRATION', $billable));
+
+        $billable->refresh();
+        $this->assertNull($billable->getAttribute('plan_charging_provider'));
+        $this->assertSame('business', $billable->getAttribute('plan'), 'An unreadable expiry ended a plan.');
+    }
+
+    /**
      * @return array<string, array{int, array<string, mixed>, string|null}>
      */
     public static function endedOnAFailedCharge(): array
