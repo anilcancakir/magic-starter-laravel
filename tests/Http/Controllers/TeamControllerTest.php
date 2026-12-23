@@ -142,6 +142,17 @@ final class TeamControllerTest extends TestCase
         }
     }
 
+    public function test_index_past_the_last_page_is_empty_however_far(): void
+    {
+        $owner = TeamControllerTestUser::query()->create(['name' => 'Owner', 'email' => 'owner@test.dev']);
+        TeamControllerTestTeam::query()->create(['user_id' => $owner->id, 'name' => 'Owned', 'personal_team' => false]);
+
+        $this->actingAs($owner)
+            ->getJson('/teams?per_page=100&page=9223372036854775807')
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
+    }
+
     public function test_store_creates_team_and_sets_current_team(): void
     {
         $user = TeamControllerTestUser::query()->create(['name' => 'Owner', 'email' => 'owner@test.dev']);

@@ -5,7 +5,7 @@ namespace AnilcanCakir\MagicStarter\Http\Controllers;
 use AnilcanCakir\MagicStarter\Contracts\AcceptsTeamInvitations;
 use AnilcanCakir\MagicStarter\Contracts\InvitesTeamMembers;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\FindsRecords;
-use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\ReadsPageSize;
+use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\ReadsPagination;
 use AnilcanCakir\MagicStarter\Http\Requests\StoreTeamInvitationRequest;
 use AnilcanCakir\MagicStarter\Http\Resources\TeamInvitationPreviewResource;
 use AnilcanCakir\MagicStarter\Http\Resources\TeamInvitationResource;
@@ -25,7 +25,7 @@ use Illuminate\Support\Str;
 class TeamInvitationController
 {
     use FindsRecords;
-    use ReadsPageSize;
+    use ReadsPagination;
 
     /**
      * List all pending invitations for the specified team with pagination.
@@ -39,7 +39,7 @@ class TeamInvitationController
         return TeamInvitationResource::collection(
             $teamModel->invitations()
                 ->latest()
-                ->paginate($this->pageSize($request, max: 100)),
+                ->paginate($this->pageSize($request, max: 100), page: $this->pageNumber($request)),
         );
     }
 

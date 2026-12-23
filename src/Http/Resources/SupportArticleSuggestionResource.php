@@ -32,7 +32,7 @@ class SupportArticleSuggestionResource extends JsonResource
         return [
             'id' => $this->resource['id'],
             'slug' => $this->resource['slug'],
-            'question' => $text->line($this->resource['question'], $locale),
+            'question' => $text->question($this->resource['question'], $locale),
             'excerpt' => $text->line($this->resource['body'], $locale),
             'url' => SupportArticle::publicUrl($this->resource['slug'], $locale),
         ];

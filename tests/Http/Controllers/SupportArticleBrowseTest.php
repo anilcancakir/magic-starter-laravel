@@ -315,6 +315,51 @@ class SupportArticleBrowseTest extends TestCase
                 . "[two]: https://cdn.example.com/files/support-articles/two.png\n");
     }
 
+    public function test_a_question_reads_in_full_on_every_route_and_loses_only_real_tags(): void
+    {
+        $long = 'Orders ' . str_repeat('a', 247) . '?';
+        $this->article('long', sort: 1, attributes: ['question' => ['en' => $long]]);
+        $this->article('light', sort: 2, attributes: [
+            'question' => ['en' => 'Why are <b title="a > b">orders</b> <5 kg refused <!-- draft --> if 3 < 4<br/>?'],
+        ]);
+        $light = 'Why are orders <5 kg refused if 3 < 4?';
+        $this->signIn();
+
+        $this->assertSame(255, mb_strlen($long));
+        $this->getJson(self::SECTIONS)->assertOk()->assertJsonPath('data.0.articles.*.question', [$long, $light]);
+        $this->getJson('/support/articles/long')
+            ->assertOk()
+            ->assertJsonPath('data.question', $long)
+            ->assertJsonPath('data.related.0.question', $light);
+        $this->getJson('/support/articles?search=orders')
+            ->assertOk()
+            ->assertJsonPath('data.*.question', [$long, $light]);
+    }
+
+    public function test_the_path_of_an_uploaded_image_is_encoded_in_its_url(): void
+    {
+        config()->set('filesystems.disks.public.url', 'https://cdn.example.com/files');
+        $this->article('chart', body: '![A](support-articles/my%20chart%20%281%29.png) ![B](support-articles/şema.png)');
+        $this->signIn();
+
+        $this->getJson('/support/articles/chart')
+            ->assertOk()
+            ->assertJsonPath(
+                'data.body',
+                '![A](https://cdn.example.com/files/support-articles/my%20chart%20%281%29.png) '
+                    . '![B](https://cdn.example.com/files/support-articles/%C5%9Fema.png)',
+            );
+    }
+
+    public function test_a_long_body_ends_at_a_line_break_so_no_image_or_link_is_halved(): void
+    {
+        $first = str_repeat('a', SupportArticleText::MARKDOWN_MAX_LENGTH - 30);
+        $this->article('long', body: "{$first}\n\n![Chart](https://example.com/a-picture-with-a-long-name.png)");
+        $this->signIn();
+
+        $this->getJson('/support/articles/long')->assertOk()->assertJsonPath('data.body', "{$first}\n\n…");
+    }
+
     public function test_an_uploaded_image_a_placeholder_names_is_an_absolute_url_too(): void
     {
         config()->set('filesystems.disks.public.url', 'https://cdn.example.com/files');

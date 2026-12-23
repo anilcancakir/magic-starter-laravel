@@ -324,7 +324,7 @@ Both routes are registered with the suggestions, need a signed-in user and serve
 ```
 
 - `body` is Markdown, and `body_format` is always `markdown`. Only staff write it, in the admin panel. The package does not remove HTML typed inside it, so use a Markdown renderer with raw HTML turned off. `question` is plain text.
-- An uploaded image is sent as the url `support.articles.disk` serves it at, so give that disk an absolute `url`; any other link or image stays as written. A body is cut at 50,000 characters, ending in `…`.
+- An uploaded image is sent as the url `support.articles.disk` serves it at, so give that disk an absolute `url`; any other link or image stays as written. A body over 50,000 characters is cut at the last line break before that, ending in `…`.
 - `url` is the same link the suggestions send. `related` holds up to three other articles of the section, empty for an article without one.
 - An article that is not public, not published yet, not approved or does not exist answers the same 404.
 - Placeholder tokens are filled by `ResolvesSupportArticlePlaceholders`; one the host does not know stays as written.

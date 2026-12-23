@@ -144,7 +144,17 @@ class RemoveSupportArticleImages
         return $this->rewriteDestinations($markdown, function (string $destination): ?string {
             $path = $this->diskPath($destination, '');
 
-            return $path === null ? null : $this->disk()->url($path);
+            if ($path === null) {
+                return null;
+            }
+
+            // The path is decoded, and a space or a bracket ends a Markdown destination. An S3 client encodes
+            // the path itself, a disk with a configured url does not.
+            $url = $this->disk()->url($path);
+
+            return str_ends_with($url, $path)
+                ? substr($url, 0, -strlen($path)) . implode('/', array_map(rawurlencode(...), explode('/', $path)))
+                : $url;
         });
     }
 

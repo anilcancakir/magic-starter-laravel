@@ -26,7 +26,10 @@ class SupportArticleLinkResource extends JsonResource
         return [
             'id' => $this->resource['id'],
             'slug' => $this->resource['slug'],
-            'question' => app(SupportArticleText::class)->line($this->resource['question'], $this->resource['locale']),
+            'question' => app(SupportArticleText::class)->question(
+                $this->resource['question'],
+                $this->resource['locale'],
+            ),
         ];
     }
 }

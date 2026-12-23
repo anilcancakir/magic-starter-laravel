@@ -40,7 +40,7 @@ class SupportArticleResource extends JsonResource
             'slug' => $article['slug'],
             'section' => $article['section'] === '' ? null : $article['section'],
             'section_label' => $this->when($label !== null, $label),
-            'question' => $text->line($article['question'], $article['locale']),
+            'question' => $text->question($article['question'], $article['locale']),
             // An upload is stored by its disk path, which no client can load. A placeholder may name one, so the
             // values go in first, and its url is longer, so the cap comes last.
             'body' => $text->markdown(

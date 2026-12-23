@@ -103,6 +103,29 @@ final class NotificationControllerTest extends TestCase
         }
     }
 
+    public function test_index_past_the_last_page_is_empty_however_far(): void
+    {
+        $user = NotifControllerTestUser::query()->create([
+            'name' => 'Notif User',
+            'email' => 'notif@example.test',
+        ]);
+        $this->insertNotification($user);
+        $this->actingAs($user);
+
+        foreach (['9223372036854775807', '99999999999999999999999'] as $page) {
+            $this->getJson("/notifications?per_page=50&page={$page}")->assertOk()->assertJsonCount(0, 'data');
+        }
+
+        foreach (['0', '-1', 'abc', ''] as $page) {
+            $this->getJson("/notifications?page={$page}")
+                ->assertOk()
+                ->assertJsonCount(1, 'data')
+                ->assertJsonPath('meta.current_page', 1);
+        }
+
+        $this->getJson('/notifications?page[]=2')->assertOk()->assertJsonPath('meta.current_page', 1);
+    }
+
     public function test_unread_count_returns_correct_count(): void
     {
         $user = NotifControllerTestUser::query()->create([

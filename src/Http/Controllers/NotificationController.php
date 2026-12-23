@@ -2,7 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
-use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\ReadsPageSize;
+use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\ReadsPagination;
 use AnilcanCakir\MagicStarter\Http\Resources\NotificationResource;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
@@ -16,7 +16,7 @@ use Illuminate\Support\Str;
  */
 class NotificationController
 {
-    use ReadsPageSize;
+    use ReadsPagination;
 
     /**
      * Retrieve a paginated list of user notifications.
@@ -24,7 +24,10 @@ class NotificationController
     public function index(Request $request): AnonymousResourceCollection
     {
         return NotificationResource::collection(
-            $request->user()->notifications()->paginate($this->pageSize($request, max: 50)),
+            $request->user()->notifications()->paginate(
+                $this->pageSize($request, max: 50),
+                page: $this->pageNumber($request),
+            ),
         );
     }
 

@@ -657,7 +657,7 @@ class RespondToSupportConversation implements ShouldQueue
             $cards[] = [
                 'id' => $article->getKey(),
                 'slug' => $article->slug,
-                'question' => $text->line($article->question[$readIn], $readIn),
+                'question' => $text->question($article->question[$readIn], $readIn),
                 'locale' => $readIn,
             ];
 
