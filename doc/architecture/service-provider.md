@@ -60,7 +60,7 @@ Runs after all providers have registered. All side-effectful setup happens here,
 3. Password reset URL customization via `ResetPassword::createUrlUsing()`.
 4. Team policy and `Registered` event listener registration (when `Features::hasTeamFeatures()`).
 5. Notification channel gating listener registration (when `Features::hasNotificationFeatures()`).
-6. Translation loading via `loadTranslationsFrom()`.
+6. Middleware priority: `RequireVerifiedEmail` runs after the authentication. Then translation loading via `loadTranslationsFrom()`.
 7. Route loading via `loadRoutesFrom()` (unless `MagicStarter::shouldIgnoreRoutes()`). With `social-login` on, `routes/social.php` loads as well: the provider callback and Apple notification routes, outside the route prefix.
 8. With `social-login` on: wires the Microsoft Socialite driver, and logs a warning when `social.redirects.android` is set and is not an https App Link.
 9. Console-only: command registration and `publishes()` / `publishesMigrations()` calls.

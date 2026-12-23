@@ -129,6 +129,7 @@ With `token_idle_minutes` set, a token of any age that went unused for longer th
       "phone": null,
       "is_guest": false,
       "email_verified_at": "2025-01-01T00:00:00.000000Z",
+      "requires_email_verification": false,
       "locale": "en",
       "timezone": "UTC",
       "profile_photo_url": null,

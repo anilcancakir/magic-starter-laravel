@@ -9,6 +9,9 @@ The JSON endpoints a signed-in user manages their own profile with: details, pas
 - [Profile Photo](#profile-photo)
 - [HasProfilePhoto Trait](#has-profile-photo-trait)
 - [Email Verification](#email-verification)
+  - [Who Has to Verify](#requires-email-verification)
+  - [Refusing on the Server](#refusing-on-the-server)
+  - [Verifying Can Sign Out](#verifying-can-sign-out)
 - [Settings API](#settings-api)
 - [Newsletter Subscription](#newsletter)
   - [Consent Record](#newsletter-consent)
@@ -98,6 +101,7 @@ Content-Type: application/json
         "phone": "+15551234567",
         "is_guest": false,
         "email_verified_at": "2025-01-15T10:30:00.000000Z",
+        "requires_email_verification": false,
         "locale": "en",
         "timezone": "America/New_York",
         "profile_photo_url": null,
@@ -343,6 +347,80 @@ Sends a signed verification link to the authenticated user's email address.
 POST /email/verification-notification
 Authorization: Bearer {token}
 ```
+
+<a name="requires-email-verification"></a>
+### Who Has to Verify
+
+Every user payload carries `requires_email_verification`, a boolean a client can hold an account on. It is `true` only when all of these are so:
+
+- the `email-verification` feature is on and the user model uses the package's `MustVerifyEmail` trait,
+- the account is not a guest and has an email address,
+- `email_verified_at` is empty.
+
+A client reads a missing field as `false`, because an older server does not send it.
+
+A sign-up through a provider that vouched for the address sets `email_verified_at`. The link alone does not count: after a change of address it says nothing about the new one, so such an account answers `true`, as a password account does.
+
+A sign-in with a mailed code sets `email_verified_at`, so it proves the address. The exception is an account with a confirmed second factor: it signs in through the challenge and the mailed code is not recorded, so with an unproven address it answers `true` until the verification link is opened.
+
+A sign-in with a code sent to a phone is not recorded, and a phone number can be typed into the profile, so a phone never counts: an account that signed in by phone and added an address afterwards answers `true`. An application that records the proof itself overrides the method.
+
+`requiresEmailVerification()` on the user model decides it, so override it there:
+
+```php
+// In the class body, with the package's trait imported at the top of the file.
+use MustVerifyEmail {
+    requiresEmailVerification as starterRequiresEmailVerification;
+}
+
+public function requiresEmailVerification(): bool
+{
+    return $this->phone_verified_at === null && $this->starterRequiresEmailVerification();
+}
+```
+
+Accounts created before you turned `email-verification` on, and never verified since, answer `true` as well. A client that starts to read the field holds them from that day. To let them in, hold only newer ones:
+
+```php
+public function requiresEmailVerification(): bool
+{
+    return $this->created_at?->isAfter('2027-01-01') && $this->starterRequiresEmailVerification();
+}
+```
+
+<a name="refusing-on-the-server"></a>
+### Refusing on the Server
+
+To refuse such an account on the server too, put the middleware on your own routes. The package puts it on none:
+
+```php
+use AnilcanCakir\MagicStarter\Http\Middleware\RequireVerifiedEmail;
+
+Route::middleware(['auth:sanctum', RequireVerifiedEmail::class])->group(function () {
+    // ...
+});
+```
+
+It answers `403` with `{"message": "...", "code": "email_unverified"}`, and it runs after the authentication wherever a group lists it. Laravel's own `verified` middleware sends no `code` with its 403. It also reads `hasVerifiedEmail()` and not `requiresEmailVerification()`, so it refuses accounts the field lets in: one without an address, and an unproven one while the feature is off.
+
+> [!WARNING]
+> Never put it into `magic-starter.route_middleware`. That list wraps every package route, so a held account could no longer prove its address, correct it, sign out or delete itself.
+
+When you gate a group of your own that also holds the package's actions, leave these routes outside it:
+
+| Route | Why a held account needs it |
+|:------|:----------------------------|
+| `GET auth/user` | The client asks whether the address is proven by now. |
+| `POST auth/logout` | Leaving. |
+| `PUT user/profile` | Correcting a mistyped address. |
+| `POST email/verification-notification`, `GET email/verify/{id}/{hash}` | Sending and opening the link. |
+| `DELETE user` and `POST user` | Deleting the account; both do the same. |
+| `POST user/confirm-identity` | Confirms a deletion on an account without a password. |
+
+<a name="verifying-can-sign-out"></a>
+### Verifying Can Sign Out
+
+Opening the verification link deletes every provider link that was never confirmed, and with one of them every token of the account (see [Provisional links](./social-login.md#provisional-links)). A Microsoft sign-up is always such an account, because Microsoft does not vouch for the address. So a client has to expect a `401` right after the address was verified, from the same request that asks whether it is. The provider button no longer opens that account either: offer a password reset, or a sign-in with a mailed code where `email-otp` is on.
 
 ---
 

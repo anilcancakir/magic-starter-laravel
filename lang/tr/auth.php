@@ -72,7 +72,8 @@ return [
     /*
      * Email verification. `already_verified` answers both the resend and the
      * verify endpoint, so it has to read sensibly to somebody who just clicked
-     * a link and to somebody who just asked for one.
+     * a link and to somebody who just asked for one. `required` refuses an
+     * unproven account on the routes the host gates.
      */
     'verification' => [
         'already_verified' => 'E-posta adresi zaten doğrulanmış.',
@@ -80,6 +81,7 @@ return [
         'link_sent' => 'Doğrulama bağlantısı gönderildi.',
         'invalid_link' => 'Doğrulama bağlantısı geçersiz.',
         'verified' => 'E-posta adresiniz doğrulandı.',
+        'required' => 'Devam etmek için e-posta adresinizi doğrulayın.',
     ],
 
     /*

@@ -27,6 +27,24 @@ trait MustVerifyEmail
     }
 
     /**
+     * Whether an app should hold this account until its address is proven.
+     *
+     * The one place that decides it: the user resource publishes it as `requires_email_verification` and
+     * `RequireVerifiedEmail` refuses on it. Override it on the user model to decide otherwise.
+     *
+     * True while `email-verification` is on, for an account that is no guest and whose address is unproven. A
+     * confirmed provider link does not count: it was confirmed while the address of that time was proven, so beside
+     * an unproven one it only says that the address changed. A code sent to a phone leaves no mark to count.
+     */
+    public function requiresEmailVerification(): bool
+    {
+        return Features::hasEmailVerificationFeatures()
+            && (string) $this->email !== ''
+            && ! $this->is_guest
+            && ! $this->hasVerifiedEmail();
+    }
+
+    /**
      * Mark the user's email as verified.
      */
     public function markEmailAsVerified(): bool

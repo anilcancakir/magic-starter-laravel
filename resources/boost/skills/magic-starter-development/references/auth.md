@@ -56,6 +56,13 @@
 - `POST email/verification-notification` is unaffected: its own request, its own instance.
 - With the `email-verification` feature off, the trait sends nothing.
 
+### Holding an account until its address is proven
+
+- The user resource sends `requires_email_verification`, decided by `requiresEmailVerification()` on the user model (`MustVerifyEmail` trait); override it there, not in the resource. True only with the feature on, a non-guest, an address and an empty `email_verified_at`. A provider link never counts by itself, a phone code leaves no mark, and a mailed code is not recorded on an account with a confirmed second factor.
+- Accounts older than the feature that never verified are held too; an override on `created_at` lets them in.
+- `RequireVerifiedEmail` answers 403 `email_unverified` on it. The package puts it on no route; add it to your own, never to `magic-starter.route_middleware`, which would close the routes that prove the address. Laravel's `verified` sends no `code` and does not ask the method.
+- Verifying deletes provider links that were never confirmed (a Microsoft sign-up always has one) and then every token, so a client expects a 401 right after and offers a password reset or a mailed code.
+
 ### Social sign-up and a pre-verified email
 
 - Social sign-up goes through `CreatesUsersFromProvider`, not `CreatesUsers`. It force-creates a passwordless user with `email_verified_at` set to now when the provider vouched for the address, fires `Registered`, and fires `Verified` in that case.
