@@ -34,7 +34,7 @@ $settings = app(ResolvesModelSettings::class)->resolve('photo.estimate');
 | Feature | `Features::aiModels()`, then `php artisan magic-starter:install --features=ai-models` and `php artisan migrate`. |
 | Register | `ModelRegistry::define()` in a service provider's `boot()`. |
 | Resolve | `ResolvesModelSettings::resolve($key)` answers `model`, `fallback`, `maxTokens`, `temperature`, `source` and `hash`. |
-| Bounds | Models from `allowed` only, max tokens from 1 to `ai_models.max_tokens_cap`, temperature from 0 to 2 or none. |
+| Bounds | Models from `allowed` only, max tokens from 1 to `ai_models.max_tokens_cap`, temperature from 0 to the task's `maxTemperature` (2 by default) or none. |
 | History | Every save, restore and reset is a version with who and when. |
 | Panel | `AiModelOverrideResource`, under the key `ai_models`. |
 
@@ -118,10 +118,27 @@ class AiModelServiceProvider extends ServiceProvider
 | `label` | What staff read in the panel |
 | `allowed` | The model names staff may choose from, for the model and the fallback alike, up to 128 characters each |
 | `defaults` | The settings the task is called with until staff change them |
+| `maxTemperature` | The highest temperature the task takes, `2.0` when left out; `null` for a task that takes no temperature |
 
 Take `allowed` from the list your gateway reads, as above, so a name the gateway does not know can never be saved.
 
-`define()` throws an `InvalidArgumentException` for a key that is already defined or too long, for an allowed name that is blank or too long, and for defaults staff could not save: a model or a fallback outside `allowed`, a fallback equal to the model, or a number outside its bounds. A mistake there fails the boot and your tests instead of a call in production.
+`define()` throws an `InvalidArgumentException` for a key that is already defined or too long, for an allowed name that is blank or too long, for a `maxTemperature` that is not from 0 to 9.99 with at most two decimals, and for defaults staff could not save: a model or a fallback outside `allowed`, a fallback equal to the model, or a number outside its bounds. A mistake there fails the boot and your tests instead of a call in production.
+
+### The Highest Temperature
+
+Some providers refuse a temperature above 1, and some models take none at all. The bound belongs to the task, so set it to what every model in `allowed` takes:
+
+```php
+$models->define(
+    key: 'incident.summary',
+    label: 'Incident summary',
+    allowed: ['reasoner'],
+    defaults: new ModelSettings(model: 'reasoner', fallback: null, maxTokens: 4000),
+    maxTemperature: null, // the model takes none; 1.0 for a provider that refuses more
+);
+```
+
+With `null` the form shows no temperature field and a save stores none. With either bound, a save or a restore of a temperature the task does not take is refused, and an override stored before the bound was lowered is [not applied](#when-an-override-is-not-applied). The value is never lowered to the bound for you.
 
 ---
 
@@ -135,7 +152,7 @@ Take `allowed` from the list your gateway reads, as above, so a name the gateway
 | `model` | The model to call |
 | `fallback` | The model to try when that one fails, or `null` for none; trying it is your code's work |
 | `maxTokens` | The limit of the answer, in tokens |
-| `temperature` | From 0 to 2, or `null` to leave the provider's own; send no temperature then |
+| `temperature` | From 0 to the task's `maxTemperature`, or `null` to leave the provider's own; send no temperature then |
 | `source` | `AiModelSettingsSource::CODE` or `AiModelSettingsSource::OVERRIDE` |
 | `hash` | The sha256 of the four values |
 
@@ -209,8 +226,11 @@ An override is applied whole or not at all. The code defaults answer, all four o
 
 - the model or the fallback left `allowed`
 - the max tokens are above a cap that was lowered since
+- the temperature is above a `maxTemperature` that was lowered since, or the task takes none now
 
 Nothing is deleted. The task reads "Not applied" until someone saves accepted values, and the stored settings apply again by themselves if the registration accepts them again.
+
+While it lasts, `resolve()` logs one warning a day for the stored settings, counted in the shared cache over all processes: reason `ai_model_override_ignored`, with the task's `key` and the `refusals`, such as `temperature_out_of_range`. Changed settings that are still refused log a new line.
 
 A changed code default does not touch an override: staff chose the values, and they stay in force.
 

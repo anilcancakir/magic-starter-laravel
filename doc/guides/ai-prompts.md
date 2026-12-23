@@ -30,7 +30,7 @@ $prompt = app(ResolvesPrompts::class)->resolve('incident.analysis');
 | Resolve | `ResolvesPrompts::resolve($key)` answers `text`, `source`, `hash` and `defaultHash`. |
 | Overridable | The body only; the boundary and the required phrases stay in code. |
 | Stale | An override ignored once the code default changes, until staff review it. |
-| Versions | Every save keeps one, until somebody deletes it; the edit page lists them with a diff and "Restore this version". |
+| Versions | Every save and every removal keeps one, until somebody deletes it; the edit page lists them with a diff and "Restore this version". |
 | Preview | Bind `PreviewsPrompts`; `ai_prompts.previews_per_hour`, 20 by default, limits each staff member. |
 | Panel | `AiPromptOverrideResource`, under the key `ai_prompts`. |
 
@@ -55,7 +55,7 @@ The package never calls a model. Your code registers each prompt once, asks for 
 ],
 ```
 
-Publish the two migrations, `create_ai_prompt_overrides_table.php` and `create_ai_prompt_override_versions_table.php`, and run them:
+Publish the three migrations, `create_ai_prompt_overrides_table.php`, `create_ai_prompt_override_versions_table.php` and `add_change_to_ai_prompt_override_versions_table.php`, and run them:
 
 ```bash
 php artisan magic-starter:install --features=ai-prompts
@@ -64,7 +64,10 @@ php artisan migrate
 
 That line is the only config the feature needs. The feature does not require `ai-runs`, but the workbench is most useful next to it.
 
-An application that used the feature before versions existed needs the second migration only. Copy `vendor/anilcancakir/magic-starter-laravel/database/migrations/create_ai_prompt_override_versions_table.php` into `database/migrations/` under a timestamp later than your latest migration and run `php artisan migrate`. Until then saving works as before, keeps no version, and the panel shows no list of versions.
+An application that already uses the feature needs the ones it does not have yet. Copy them from `vendor/anilcancakir/magic-starter-laravel/database/migrations/` into `database/migrations/` in the order above, under timestamps later than your latest migration, and run `php artisan migrate`:
+
+- Without `create_ai_prompt_override_versions_table.php` saving works as before, keeps no version, and the panel shows no list of versions.
+- Without `add_change_to_ai_prompt_override_versions_table.php` every save keeps its version, and a removal is not recorded.
 
 The overrides are read through the application cache, so use a cache store every worker shares (Redis, database or file). A per-process `array` store would keep serving the old body to the other workers after a save.
 
@@ -181,7 +184,7 @@ The flow is four steps:
 1. **Tune.** Choose "Override a prompt" and pick a registered prompt that has no override yet. The body opens filled with the code default; change it. The form shows the boundary and the code default beside it, and names every required phrase your edit dropped before the save runs. An existing override opens with a diff of the code default against the stored body.
 2. **Watch the run log.** The next call sends the new body and records `source` as `override` and the new `prompt_hash`. In the [AI run log](ai-runs.md#admin-panel) filter by feature and compare the runs before and after.
 3. **Promote to code.** When the wording is right, "Download body" gives you `<key>.txt`. Paste it into the prompt's code default and deploy.
-4. **Delete.** "Promoted to code, delete" removes the override, after a confirmation, and keeps its [versions](#versions). Delete only after the deploy: until then the code does not hold the new wording, and deleting the override puts the old code default back.
+4. **Delete.** "Promoted to code, delete" removes the override, after a confirmation, keeps its [versions](#versions) and adds one that says who removed it and when. Delete only after the deploy: until then the code does not hold the new wording, and deleting the override puts the old code default back.
 
 With a preview bound, you can [test the body](#testing-an-unsaved-body) on a sample input before you save it.
 
@@ -196,6 +199,8 @@ Saving and deleting go through two contracts, `SavesAiPromptOverrides` and `Dele
 
 Every save leaves a row in `ai_prompt_override_versions`: the key, the body, the hash of the code default it was written against, who saved it and when. The row is written in the save's own transaction, so an override is never saved without it.
 
+Deleting an override leaves a row too, with `change` set to `removed` (`AiPromptOverrideChange::REMOVED`), the body it had, who removed it and when. It needs no `audit` feature. `AiPromptOverrideVersion::isRemoval()` tells the two apart; a removal offers no restore, because the save before it holds the same body.
+
 The edit page lists the versions of its key, newest first. "Restore this version" opens a diff from the current body to that version and, once confirmed, saves the version's body again:
 
 - A restore adds a version. History is never rewritten.
@@ -203,19 +208,19 @@ The edit page lists the versions of its key, newest first. "Restore this version
 - A version written against another code default also shows the diff against the live one, and asks for the same review tick a [stale](#staleness-and-the-boundary) override does.
 - A version whose body is the one in use offers no restore.
 
-Deleting an override keeps its versions. They are listed again once the prompt has an override: create one with any valid body, then restore the version you want.
+Deleting an override keeps its versions. They are listed again once the prompt has an override: create one with any valid body, then restore the version you want. Until then the create page says who removed the last override and when, once the prompt is chosen.
 
 Versions are kept until somebody deletes them. The package prunes none and the panel deletes none, so remove old rows of `ai_prompt_override_versions` yourself if a prompt text must not outlive a date.
 
 An override saved before the table existed has no version, and the migration invents none. The first save, restore or delete that takes such a body away records it first, dated when it was saved, with an unknown author. The author also reads as unknown once that user is deleted.
 
-A custom `SavesAiPromptOverrides` has to write the version itself, in the transaction of its save, with `recordVersion()` on the override it returns: the edit page reads there which version is its own. It and a custom `DeletesAiPromptOverrides` call `keepUnversionedBody()` on the locked override before the body goes.
+A custom `SavesAiPromptOverrides` has to write the version itself, in the transaction of its save, with `recordVersion()` on the override it returns: the edit page reads there which version is its own. It and a custom `DeletesAiPromptOverrides` call `keepUnversionedBody()` on the locked override before the body goes. The delete then calls `recordRemoval($actor)` on it in the same transaction, or the history does not say who removed it.
 
 With the [audit trail](../basics/audit.md) on, a save still leaves its row there with the key and who saved it, but the body reads `[redacted]`: the versions hold it. The versions themselves are not audited.
 
 ### A Form That Opened Before Another Save
 
-The create page, the edit page and the restore dialog remember the newest version of the key when they open. When somebody else saves in between, the save or the restore is refused with a message to reload, and nothing is written.
+The create page, the edit page and the restore dialog remember the newest version of the key when they open. When somebody else saves or removes the override in between, the save or the restore is refused with a message to reload, and nothing is written.
 
 In your own code, pass `loaded_version` to `SavesAiPromptOverrides` for the same check: the id of the version your editor opened on, or `null` when there was none.
 
@@ -276,9 +281,9 @@ What the package does around your call:
 |:-----|:-------|
 | Same checks as a save | A blank or over-long body, a missing required phrase or a changed code default is refused before your code runs. |
 | Sample input | Required, 8,000 characters at most. |
-| Limit | `ai_prompts.previews_per_hour` for each staff member, 20 by default. A failed preview counts, a refused body does not. |
+| Limit | `ai_prompts.previews_per_hour` for each staff member, 20 by default. A failed preview counts; a refused body and a `PromptPreviewRefused` of yours do not. |
 | Run log | With [`ai-runs`](ai-runs.md) on, each preview is one run whose `source` is `preview` and whose `feature` is the prompt key. The package stores the sample input on that run and nowhere else. |
-| Failure | Staff read that the preview failed, never why. Your exception handler gets a `PromptPreviewFailed` with the class and the code of the exception and the file and line that threw it, without its message or the exception itself: a provider's message often quotes the prompt or the sample. The run keeps the class only. |
+| Failure | Any exception but that refusal. Staff read that the preview failed, never why. Your exception handler gets a `PromptPreviewFailed` with the class and the code of the exception and the file and line that threw it, without its message or the exception itself: a provider's message often quotes the prompt or the sample. The run keeps the class only. |
 
 To see the message of a failure, catch it in your binding, log what is safe to log and throw it again.
 
@@ -298,6 +303,25 @@ return new PromptPreview($answer->text, attempts: [
 
 The call runs inside the panel's request, so keep your gateway's timeout below the one of your web server.
 
+### Refusing a Preview
+
+When your code will not call the model at all, because no key is configured or a budget is spent, throw a `PromptPreviewRefused` with a message for the staff member:
+
+```php
+public function preview(Authenticatable $staff, string $key, string $text, string $sampleInput): PromptPreview
+{
+    if ($this->budget->isSpent()) {
+        throw new PromptPreviewRefused(__('The AI budget of this month is spent.'));
+    }
+
+    return new PromptPreview($this->gateway->ask($text, $sampleInput));
+}
+```
+
+Staff read the message as you wrote it. Nothing reaches your exception handler, the preview does not count against the hourly limit, and no run stays in the log. An exception of your own that extends `PromptPreviewRefused` works the same way.
+
+Throw it before the provider is called. A call that was made and failed is a failure: let its exception through, so the run keeps it and the preview counts.
+
 ---
 
 <a name="staleness-and-the-boundary"></a>
@@ -316,12 +340,14 @@ The hash covers the body only. The boundary is not part of it, because the bound
 
 Required phrases are checked again at resolve time, not only at save. An override that lost one of them, because you added a phrase to the registration after it was saved, is skipped the same way a stale one is, and the panel badges it `incomplete`.
 
+While a stored override is skipped, `resolve()` logs one warning a day for it, counted in the shared cache over all processes: reason `ai_prompt_override_ignored`, with the prompt's `key` and the `status` (`stale` or `incomplete`), never the text. A changed override that is skipped again logs a new line.
+
 ---
 
 <a name="failure-mode"></a>
 ## Failure Mode
 
-A prompt must not stop a model call. When the database cannot answer, `resolve()` answers the code default, and the first failure in a process logs one warning with the reason `ai_prompt_overrides_unreadable`. A `PDOException` is the trigger, and a `QueryException` is one, so a missing table (an upgrade that has not migrated yet) and a lost connection are both covered.
+A prompt must not stop a model call. When the database cannot answer, `resolve()` answers the code default, and one warning an hour, counted over all processes, is logged with the reason `ai_prompt_overrides_unreadable` and what the driver said. It leaves out the SQL and its bindings, which hold the prompt text when the cache store is a database one. A cache that cannot keep the count either leaves one warning per process. A `PDOException` is the trigger, and a `QueryException` is one, so a missing table (an upgrade that has not migrated yet) and a lost connection are both covered.
 
 A database failure includes a database-backed cache store, whose failure is a `QueryException` too, so it answers the code default as well. A failure of any other cache store, or of anything that is not a database failure, is a bug and propagates. A failed read is not cached, so the next call reads the database again. The read runs in its own transaction, a savepoint inside yours, so on PostgreSQL a failed read does not abort a transaction your code has open.
 

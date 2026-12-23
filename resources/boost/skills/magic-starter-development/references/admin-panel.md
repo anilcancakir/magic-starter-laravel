@@ -93,7 +93,7 @@ Sign in asks for the API's TOTP code (or a recovery code) when the `twoFactorAut
 | Subscriptions | Read-only list and a "Reconcile now" action | `Features::hasBillingFeatures()` |
 | Newsletter | Active toggle and CSV export | `Features::hasNewsletterSubscriptionFeatures()` |
 | Audits | List and view | `Features::hasAuditFeatures()` |
-| AI prompts | Override the body of a prompt registered in code; every save keeps a version, listed on the edit page with a diff and "Restore this version"; "Test this body" once the app binds `PreviewsPrompts` | `Features::hasAiPromptFeatures()` |
+| AI prompts | Override the body of a prompt registered in code; every save and every removal keeps a version, listed on the edit page with a diff and "Restore this version"; "Test this body" once the app binds `PreviewsPrompts` | `Features::hasAiPromptFeatures()` |
 | Announcements | Create, edit and withdraw (soft delete) time-boxed notices | `Features::hasAnnouncementFeatures()` |
 | Remote switches | Turn a registered capability off (everyone, or platforms and builds) and on through `UpdatesRemoteSwitches`; History tab; orphaned keys listed, never applied | `Features::hasRemoteSwitchFeatures()` |
 | Releases | Release notes (create, edit, delete) and the list page's "Minimum supported build" form, through `UpdatesMinimumBuilds`; a minimum above the latest published build is refused | `Features::hasReleaseFeatures()` |
@@ -188,5 +188,7 @@ It fails on a `DeleteAction`, `DeleteBulkAction`, `ForceDeleteAction`, `EditActi
 - A custom `RemovesTeamMembers` or `UpdatesTeamMemberRoles` binding owns the team-owner guards (`owner_not_removable`, `owner_cannot_leave`, `owner_role_locked`, `role_not_assignable`). The panel calls the contract, so keep the guard or call `RemoveTeamMember::ensureRemovable()` / `UpdateTeamMemberRole::ensureAssignable()` from the override.
 - A panel without `MagicStarterPlugin` is denied by `AuthorizesAdminPanel`; another panel must state its own rule.
 - A `PreviewsPrompts` binding only calls the model: the package checks the body, applies `ai_prompts.previews_per_hour` per staff member and records the run with `source` `preview`, so recording it again in the binding doubles it. Return the provider calls as `PromptPreview::$attempts` to give that run its usage and cost.
-- A preview that throws is reported as `PromptPreviewFailed` (class, code, file and line, no message). Previews are left out of the figures of `AiRunStatsWidget`, which names their cost under the cost.
-- The versions list stays hidden until `create_ai_prompt_override_versions_table` has run; an override still saves without it.
+- A binding that will not call the model (no key configured, a budget spent) throws `PromptPreviewRefused` with a message for the staff member, before the call. It is shown as written, not reported, not counted and leaves no run.
+- Any other throw is reported as `PromptPreviewFailed` (class, code, file and line, no message) and counts. Previews are left out of the figures of `AiRunStatsWidget`, which names their cost under the cost.
+- The versions list stays hidden until `create_ai_prompt_override_versions_table` has run; an override still saves without it. `add_change_to_ai_prompt_override_versions_table` lets a delete leave a version with who removed the override and when; without it a removal is not recorded.
+- A stale or incomplete override is ignored and logs one warning a day with the reason `ai_prompt_override_ignored`, its `key` and its `status`.
