@@ -108,6 +108,7 @@ The main features and their toggle methods:
 | `timezones` | `Features::timezones()` | `Features::hasTimezoneFeatures()` | Timezone detection and per-user timezone storage |
 | `releases` | `Features::releases()` | `Features::hasReleaseFeatures()` | Release notes staff curate and clients read from `GET releases` |
 | `campaigns` | `Features::campaigns()` | `Features::hasCampaignFeatures()` | Time-boxed Stripe promotion codes staff run from the admin panel, applied at checkout and served at `GET billing/campaign` (needs `billing`) |
+| `ai-models` | `Features::aiModels()` | `Features::hasAiModelFeatures()` | The model, fallback and limits of each AI task, chosen by staff ([details](../guides/ai-models.md)) |
 
 <a name="programmatic-feature-checking"></a>
 ## Programmatic Feature Checking
@@ -218,6 +219,7 @@ Every key available in `config/magic-starter.php`:
 | `mail.brand.card_radius` | `4` | Card corner radius in pixels, 0 to 64 |
 | `mail.brand.colors.light.*` | Laravel's default theme | Eight six-digit hex colours: `primary`, `on_primary`, `heading`, `text`, `muted`, `background`, `card`, `border` |
 | `mail.brand.colors.dark.*` | all `null` | The same eight keys for dark mode: all eight or none |
+| `ai_models.max_tokens_cap` | `32768` | Highest max tokens an AI task may be given, by its code defaults or by staff, see [AI Model Settings](../guides/ai-models.md#configuration) |
 | `schedule.audit_prune` | `env('MAGIC_STARTER_SCHEDULE_AUDIT_PRUNE', '0 0 * * *')` | Cron expression for `magic-starter:audit:prune` (daily) |
 | `schedule.mail_prune_sends` | `env('MAGIC_STARTER_SCHEDULE_MAIL_PRUNE_SENDS', '0 0 * * *')` | Cron expression for `magic-starter:mail:prune-sends` (daily) |
 | `schedule.billing_prune` | `env('MAGIC_STARTER_SCHEDULE_BILLING_PRUNE', '0 0 * * *')` | Cron expression for `magic-starter:billing:prune` (daily) |

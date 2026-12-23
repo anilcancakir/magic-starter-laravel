@@ -156,7 +156,7 @@ Each package resource names its own group and place, from `AdminNavigationGroup`
 | Customers | Users, Teams |
 | Support | Support inbox, Feedback |
 | Billing | Subscriptions, Manual plans, Campaigns, Billing events, Webhook deliveries |
-| AI | AI runs, AI prompts |
+| AI | AI runs, AI prompts, AI models |
 | Communication | Releases, Newsletter subscribers |
 | Operations | Audit trail, then the Horizon, Pulse, Telescope and Sentry links |
 
