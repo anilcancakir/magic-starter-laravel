@@ -473,6 +473,33 @@ class BillingWriteEndpointsTest extends TestCase
     }
 
     /**
+     * Monthly and quarterly prices share Stripe's `month` interval and differ
+     * only in its count, which is a cycle change all the same.
+     */
+    public function test_a_change_from_monthly_to_quarterly_is_invoiced_at_once(): void
+    {
+        $this->useSwapCatalogue();
+        config([
+            'magic-starter.billing.products.pro_quarterly' => [
+                'type' => 'subscription',
+                'tier' => 'pro',
+                'cycle' => 'quarterly',
+                'refs' => ['stripe_price' => 'price_pro_quarterly'],
+            ],
+        ]);
+        $this->bootBillingRoutes('user');
+
+        $user = $this->createUser('quarterly@example.test');
+        BillingWriteRail::$subscription = $this->subscriptionOn('price_pro_monthly');
+
+        $this->write($user, '/billing/swap', ['product' => 'pro_quarterly'])->assertOk();
+
+        $this->assertSame('price_pro_quarterly', BillingWriteSubscription::$swappedTo);
+        $this->assertTrue(BillingWriteSubscription::$invoicedNow);
+        $this->assertTrue(BillingWriteSubscription::$errorIfPaymentFails);
+    }
+
+    /**
      * A downgrade that also changes the cycle still moves Stripe's billing
      * date, and Stripe still charges the new period at once, so it takes the
      * declined-card guard too. Ranked on the tier first, it ran a plain swap:
