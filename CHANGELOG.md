@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **An application can keep a row per store purchase.** Bind `Contracts\RecordsStoreTransaction` and the RevenueCat job hands it one `Support\StoreTransaction` per verified App Store or Google Play purchase and per refund: the billable, the store, the transaction and product ids, the product type, the price in minor units with its currency, the quantity where RevenueCat names one, sandbox or production, and the purchase and refund times. One-off purchases are included, and `billing:reconcile` hands over the ones a missed webhook left out for subscribers on the store rail, with the price RevenueCat's subscriber read names. The call comes after the entitlement write and is retried with the job, so an implementation has to expect the same transaction twice and in any order. RevenueCat reports a refund only for the latest period of a subscription. The default discards everything: an application that binds nothing behaves as before, and there is no migration. (`src/Contracts/RecordsStoreTransaction.php`, `src/Support/StoreTransaction.php`, `src/Actions/DiscardStoreTransaction.php`, `src/Jobs/SyncRevenueCatEntitlement.php`, `src/Console/ReconcileBillingEntitlements.php`, `src/MagicStarterServiceProvider.php`, `doc/basics/billing.md`)
+
 ## [1.3.0] - 2026-12-22
 
 ### Added
