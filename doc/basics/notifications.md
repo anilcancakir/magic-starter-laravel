@@ -116,11 +116,14 @@ Returns the number of unread notifications for the authenticated user.
 
 ```json
 {
+    "count": 3,
     "data": {
         "count": 3
     }
 }
 ```
+
+Both keys carry the same number. `magic_notifications` reads the top-level `count`; `data.count` stays for clients written against earlier releases, which sent only that one.
 
 **Controller**: `NotificationController@unreadCount`
 

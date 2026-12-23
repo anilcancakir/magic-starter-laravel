@@ -143,6 +143,32 @@ final class NotificationControllerTest extends TestCase
             ->assertJsonPath('data.count', 3);
     }
 
+    /**
+     * Every released magic_notifications reads the top-level key and takes a missing one for 0; other clients
+     * of this package read `data.count`, so neither key may go.
+     */
+    public function test_unread_count_answers_the_top_level_key_beside_the_wrapped_one(): void
+    {
+        $user = NotifControllerTestUser::query()->create([
+            'name' => 'Notif User',
+            'email' => 'notif@example.test',
+        ]);
+        $this->actingAs($user);
+
+        $this->getJson('/notifications/unread-count')->assertOk()->assertExactJson([
+            'count' => 0,
+            'data' => ['count' => 0],
+        ]);
+
+        $this->insertNotification($user);
+        $this->insertNotification($user);
+
+        $this->getJson('/notifications/unread-count')->assertOk()->assertExactJson([
+            'count' => 2,
+            'data' => ['count' => 2],
+        ]);
+    }
+
     public function test_mark_as_read_updates_notification(): void
     {
         $user = NotifControllerTestUser::query()->create([

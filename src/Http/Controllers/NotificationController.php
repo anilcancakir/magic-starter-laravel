@@ -33,12 +33,15 @@ class NotificationController
 
     /**
      * Get the count of unread notifications.
+     *
+     * Sent twice: released `magic_notifications` clients read the top-level `count`, others the wrapped one.
      */
     public function unreadCount(Request $request): JsonResponse
     {
         $count = $request->user()->unreadNotifications()->count();
 
         return response()->json([
+            'count' => $count,
             'data' => [
                 'count' => $count,
             ],
