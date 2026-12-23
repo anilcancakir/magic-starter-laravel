@@ -11,10 +11,10 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * One body an {@see AiPromptOverride} was saved with, kept when a later save
- * replaces it and when the override is deleted.
+ * replaces it and when the override is deleted. Nothing prunes these rows.
  *
- * The save action is the only writer and never updates a row: restoring a
- * version is a save, which adds another one. `saved_by` is null once the author
+ * The save and the delete are the only writers and never update a row: restoring
+ * a version is a save, which adds another one. `saved_by` is null once the author
  * was deleted, and for a body that was saved before versions were kept.
  *
  * @property string|int $id
@@ -49,6 +49,19 @@ class AiPromptOverrideVersion extends Model
     public static function tableExists(): bool
     {
         return Schema::hasTable((new self)->getTable());
+    }
+
+    /**
+     * The newest version of a key, whether or not the key has an override now; null with no version
+     * and before the versions migration has run.
+     *
+     * An editor reads its id when it opens and hands it back as `loaded_version`.
+     */
+    public static function newestFor(string $key): ?self
+    {
+        return self::tableExists()
+            ? (new AiPromptOverride)->forceFill(['key' => $key])->versions()->first()
+            : null;
     }
 
     /**

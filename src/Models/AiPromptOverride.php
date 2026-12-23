@@ -48,6 +48,15 @@ class AiPromptOverride extends Model
         'default_hash',
     ];
 
+    /**
+     * The versions keep every body, so the audit trail keeps the key and drops the value.
+     *
+     * @var list<string>
+     */
+    protected array $auditExclude = [
+        'body',
+    ];
+
     protected static function booted(): void
     {
         static::saved(static function (): void {
@@ -71,5 +80,27 @@ class AiPromptOverride extends Model
         return $this->hasMany(AiPromptOverrideVersion::class, 'key', 'key')
             ->orderByDesc('created_at')
             ->orderByDesc('id');
+    }
+
+    /**
+     * Record the stored body as a version with an unknown author, dated when it was saved, unless the
+     * newest version already is that body. It is missing for an override saved before versions were kept.
+     *
+     * Call it before the body is replaced or deleted, on a row locked in the same transaction, so two
+     * writers cannot both record it.
+     */
+    public function keepUnversionedBody(): void
+    {
+        $newest = $this->versions()->first();
+
+        if ($newest?->body === $this->body && $newest->default_hash === $this->default_hash) {
+            return;
+        }
+
+        $this->versions()->create([
+            'body' => $this->body,
+            'default_hash' => $this->default_hash,
+            'created_at' => $this->updated_at,
+        ]);
     }
 }

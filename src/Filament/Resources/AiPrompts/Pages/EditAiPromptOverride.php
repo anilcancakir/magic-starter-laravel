@@ -9,6 +9,7 @@ use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\Concerns\PreviewsProm
 use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\RelationManagers\VersionsRelationManager;
 use AnilcanCakir\MagicStarter\Filament\Support\ContractAction;
 use AnilcanCakir\MagicStarter\Models\AiPromptOverride;
+use AnilcanCakir\MagicStarter\Models\AiPromptOverrideVersion;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Icons\Heroicon;
@@ -23,16 +24,19 @@ class EditAiPromptOverride extends EditRecord
     protected static string $resource = AiPromptOverrideResource::class;
 
     /**
-     * The editor opens on the code default as it is now, which is what the contract compares the
-     * save against: a default that changes while the page is open is refused, not overwritten.
-     * A key the host no longer registers has no default to load.
+     * The editor opens on the code default and the version that are the newest now, which is what the
+     * contract compares the save against: a default or a body that changes while the page is open is
+     * refused, not overwritten. A key the host no longer registers has no default to load.
      *
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
     protected function mutateFormDataBeforeFill(array $data): array
     {
-        $data['loaded_default_hash'] = AiPromptOverrideResource::definition((string) $data['key'])?->defaultHash();
+        $key = (string) $data['key'];
+
+        $data['loaded_default_hash'] = AiPromptOverrideResource::definition($key)?->defaultHash();
+        $data['loaded_version'] = AiPromptOverrideVersion::newestFor($key)?->getKey();
 
         return $data;
     }
@@ -40,13 +44,16 @@ class EditAiPromptOverride extends EditRecord
     /**
      * The contract answers a fresh model, so the page's own record still carries the old default hash
      * and the review tick would stay on screen for a row that is current now. Reread the row, and
-     * clear the tick so it is not already ticked if the row goes stale again.
+     * clear the tick so it is not already ticked if the row goes stale again. The editor now stands on
+     * the version it just left.
      */
     protected function afterSave(): void
     {
-        $this->getRecord()->refresh();
+        /** @var AiPromptOverride $override */
+        $override = $this->getRecord()->refresh();
 
         $this->data['reviewed'] = false;
+        $this->data['loaded_version'] = AiPromptOverrideVersion::newestFor($override->key)?->getKey();
 
         $this->dispatch(VersionsRelationManager::OVERRIDE_SAVED);
     }

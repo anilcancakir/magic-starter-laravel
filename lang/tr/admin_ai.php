@@ -42,6 +42,12 @@ return [
         'abandoned' => 'Yarım kaldı',
     ],
 
+    'sources' => [
+        'code' => 'Kod',
+        'override' => 'Geçersiz kılma',
+        'preview' => 'Deneme',
+    ],
+
     'filters' => [
         'feature' => 'Özellik',
         'status' => 'Durum',
@@ -76,6 +82,7 @@ return [
         'failed' => 'Başarısız payı (son :days gün)',
         'cost' => 'AI maliyeti (son :days gün)',
         'cache_hit_rate' => 'Önbellek isabet oranı (son :days gün)',
+        'preview_cost' => 'Prompt denemeleri, dahil değil: :cost',
     ],
 
     /*
@@ -90,6 +97,8 @@ return [
         'body_too_long' => 'Prompt gövdesi :max karakterden uzun olamaz.',
         'default_changed' => 'Bu promptun koddaki varsayılanı siz düzenlerken değişti. '
             . 'Yeniden yükleyip yeni varsayılanı gözden geçirin, sonra kaydedin.',
+        'changed_since_loaded' => 'Bu prompt siz açtıktan sonra başka biri tarafından kaydedildi. '
+            . 'Metninizi kopyalayın, sayfayı yeniden yükleyip tekrar deneyin.',
         'missing_phrases' => 'Gövde şu ifadeleri korumalıdır: :phrases.',
         'blank_sample' => 'Örnek girdi boş olamaz.',
         'sample_too_long' => 'Örnek girdi :max karakterden uzun olamaz.',

@@ -42,6 +42,12 @@ return [
         'abandoned' => 'Abandoned',
     ],
 
+    'sources' => [
+        'code' => 'Code',
+        'override' => 'Override',
+        'preview' => 'Preview',
+    ],
+
     'filters' => [
         'feature' => 'Feature',
         'status' => 'Status',
@@ -76,6 +82,7 @@ return [
         'failed' => 'Failed share (last :days days)',
         'cost' => 'AI cost (last :days days)',
         'cache_hit_rate' => 'Cache hit rate (last :days days)',
+        'preview_cost' => 'Prompt previews, not included: :cost',
     ],
 
     /*
@@ -90,6 +97,8 @@ return [
         'body_too_long' => 'The prompt body cannot be longer than :max characters.',
         'default_changed' => 'The code default of this prompt changed while you were editing. '
             . 'Reload it and review the new default before saving.',
+        'changed_since_loaded' => 'Someone saved this prompt after you opened it. '
+            . 'Copy your text, reload the page and try again.',
         'missing_phrases' => 'The body must keep these phrases: :phrases.',
         'blank_sample' => 'The sample input cannot be blank.',
         'sample_too_long' => 'The sample input cannot be longer than :max characters.',

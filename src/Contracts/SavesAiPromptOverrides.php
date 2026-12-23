@@ -21,10 +21,13 @@ interface SavesAiPromptOverrides
      * @param  Authenticatable  $actor  The staff user saving the override.
      * @param  array<string, mixed>  $input  The prompt `key`, the new `body` and the `loaded_default_hash`
      *                                       the editor opened, which proves the edit started on the current default.
+     *                                       Optionally the `loaded_version`: the id of the newest version of the key
+     *                                       when the editor opened, null for none. Left out, the later save wins.
      * @return AiPromptOverride The saved override.
      *
      * @throws ValidationException On an unknown key, a blank or an over-long body, a code default that changed since
-     *                             the editor opened, or a body that lacks a required phrase; all keyed on the field.
+     *                             the editor opened, a body that lacks a required phrase, or a `loaded_version`
+     *                             that is not the newest one; all keyed on the field.
      */
     public function save(Authenticatable $actor, array $input): AiPromptOverride;
 }

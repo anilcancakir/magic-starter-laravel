@@ -9,8 +9,13 @@ use AnilcanCakir\MagicStarter\Models\AiPromptOverrideVersion;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptRegistry;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
+use Closure;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 
@@ -119,6 +124,123 @@ class AiPromptOverrideVersionsTest extends TestCase
         $this->assertTrue($savedAt->equalTo($versions[2]->created_at));
     }
 
+    public function test_deleting_an_override_without_a_version_records_its_body_first(): void
+    {
+        $this->migrate();
+        $staff = $this->staff();
+        $override = $this->unversioned('Wording from before the upgrade.');
+
+        app(DeletesAiPromptOverrides::class)->delete($staff, $override);
+
+        $this->assertSame(0, AiPromptOverride::query()->count());
+        $version = AiPromptOverrideVersion::query()->sole();
+        $this->assertSame('Wording from before the upgrade.', $version->body);
+        $this->assertNull($version->saved_by);
+    }
+
+    public function test_a_delete_that_fails_leaves_no_version_behind(): void
+    {
+        $this->migrate();
+        $staff = $this->staff();
+        $override = $this->unversioned('Wording from before the upgrade.');
+
+        AiPromptOverride::deleting(static fn () => throw new RuntimeException('Not now.'));
+
+        try {
+            app(DeletesAiPromptOverrides::class)->delete($staff, $override);
+            $this->fail('The delete should have failed.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('Not now.', $exception->getMessage());
+        }
+
+        $this->assertSame(1, AiPromptOverride::query()->count());
+        $this->assertSame(0, AiPromptOverrideVersion::query()->count());
+    }
+
+    public function test_without_the_versions_table_an_override_is_deleted_as_before(): void
+    {
+        $this->migrate();
+        Schema::drop('ai_prompt_override_versions');
+
+        app(DeletesAiPromptOverrides::class)->delete($this->staff(), $this->unversioned('Any wording.'));
+
+        $this->assertSame(0, AiPromptOverride::query()->count());
+    }
+
+    public function test_a_body_saved_by_a_racing_first_save_is_kept(): void
+    {
+        $this->migrate();
+        $staff = $this->staff();
+        $this->raceTheFirstSave(static fn () => DB::table('ai_prompt_overrides')->insert([
+            'id' => (string) Str::orderedUuid(),
+            'key' => self::KEY,
+            'body' => 'Rival wording.',
+            'default_hash' => str_repeat('a', 64),
+            'updated_at' => now(),
+        ]));
+
+        $this->save($staff, 'My wording.');
+
+        $this->assertSame(
+            ['My wording.', 'Rival wording.'],
+            AiPromptOverride::query()->sole()->versions->pluck('body')->all(),
+        );
+    }
+
+    public function test_a_racing_first_save_refuses_the_form_that_opened_on_no_version(): void
+    {
+        $this->migrate();
+        $staff = $this->staff();
+        $this->raceTheFirstSave(fn (): AiPromptOverride => $this->save($staff, 'Rival wording.'));
+
+        // The rival shares this test's one connection, so the refusal takes its rows back as well.
+        $this->assertStale(fn () => $this->save($staff, 'My wording.', ['loaded_version' => null]));
+        $this->assertDatabaseMissing('ai_prompt_overrides', ['body' => 'My wording.']);
+    }
+
+    #[DataProvider('keyModes')]
+    public function test_a_save_from_an_older_version_is_refused_and_one_from_the_newest_passes(bool $useUuids): void
+    {
+        $this->migrate($useUuids);
+        $staff = $this->staff();
+        $this->save($staff, 'First wording.', ['loaded_version' => null]);
+        $first = AiPromptOverrideVersion::newestFor(self::KEY)?->getKey();
+        $this->save($staff, 'Second wording.', ['loaded_version' => $first]);
+
+        $this->assertStale(fn () => $this->save($staff, 'Third wording.', ['loaded_version' => $first]));
+        $this->assertStale(fn () => $this->save($staff, 'Third wording.', ['loaded_version' => null]));
+        $this->assertStale(fn () => $this->save($staff, 'Third wording.', ['loaded_version' => [$first]]));
+        $this->assertSame('Second wording.', AiPromptOverride::query()->sole()->body);
+        $this->assertSame(2, AiPromptOverrideVersion::query()->count());
+
+        // A form field hands an integer id back as a string.
+        $second = (string) AiPromptOverrideVersion::newestFor(self::KEY)?->getKey();
+        $this->save($staff, 'Third wording.', ['loaded_version' => $second]);
+        $this->assertSame('Third wording.', AiPromptOverride::query()->sole()->body);
+    }
+
+    public function test_a_form_opened_on_a_body_without_a_version_saves_until_someone_else_does(): void
+    {
+        $this->migrate();
+        $staff = $this->staff();
+        $this->unversioned('Wording from before the upgrade.');
+
+        $this->save($staff, 'First wording.', ['loaded_version' => null]);
+
+        $this->assertStale(fn () => $this->save($staff, 'Second wording.', ['loaded_version' => null]));
+    }
+
+    public function test_without_the_versions_table_a_loaded_version_is_not_compared(): void
+    {
+        $this->migrate();
+        Schema::drop('ai_prompt_override_versions');
+
+        $this->save($this->staff(), 'First wording.', ['loaded_version' => null]);
+        $this->save($this->staff(), 'Second wording.', ['loaded_version' => 'gone']);
+
+        $this->assertSame('Second wording.', AiPromptOverride::query()->sole()->body);
+    }
+
     public function test_a_version_that_cannot_be_written_takes_the_save_with_it(): void
     {
         $this->migrate();
@@ -179,20 +301,72 @@ class AiPromptOverrideVersionsTest extends TestCase
         }
     }
 
-    private function save(ConcreteUser $staff, string $body): AiPromptOverride
+    /**
+     * @param  array<string, mixed>  $input
+     */
+    private function save(ConcreteUser $staff, string $body, array $input = []): AiPromptOverride
     {
         return app(SavesAiPromptOverrides::class)->save($staff, [
             'key' => self::KEY,
             'body' => $body,
             'loaded_default_hash' => hash('sha256', $this->default),
+            ...$input,
         ]);
+    }
+
+    /**
+     * An override saved before versions were kept.
+     */
+    private function unversioned(string $body): AiPromptOverride
+    {
+        return AiPromptOverride::query()->create([
+            'key' => self::KEY,
+            'body' => $body,
+            'default_hash' => str_repeat('a', 64),
+        ]);
+    }
+
+    /**
+     * Runs the rival once, between the next save's read of the missing row and its insert.
+     *
+     * @param  Closure(): mixed  $rival
+     */
+    private function raceTheFirstSave(Closure $rival): void
+    {
+        $ran = false;
+
+        DB::listen(static function (QueryExecuted $query) use ($rival, &$ran): void {
+            if ($ran || ! preg_match('/^select \* from .ai_prompt_overrides. where/', $query->sql)) {
+                return;
+            }
+
+            $ran = true;
+            $rival();
+        });
+    }
+
+    /**
+     * @param  Closure(): mixed  $save
+     */
+    private function assertStale(Closure $save): void
+    {
+        try {
+            $save();
+        } catch (ValidationException $exception) {
+            $this->assertSame([
+                'loaded_version' => [__('magic-starter::admin_ai.refusals.changed_since_loaded')],
+            ], $exception->errors());
+
+            return;
+        }
+
+        $this->fail('The stale save should have been refused.');
     }
 
     private function staff(): ConcreteUser
     {
-        return ConcreteUser::query()->create([
+        return ConcreteUser::query()->firstOrCreate(['email' => 'staff@example.com'], [
             'name' => 'Staff',
-            'email' => 'staff@example.com',
             'password' => 'secret-password',
         ]);
     }

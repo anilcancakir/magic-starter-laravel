@@ -26,6 +26,9 @@ use Illuminate\Validation\ValidationException;
  *
  * The save and its {@see AiPromptOverrideVersion} commit together or not at all. An application
  * that upgraded without the versions migration saves without a version.
+ *
+ * With a `loaded_version` the save is refused when another version is the newest one by now, so a
+ * stale form never undoes another person's save. A caller that showed no body first leaves it out.
  */
 class SaveAiPromptOverride implements SavesAiPromptOverrides
 {
@@ -33,6 +36,11 @@ class SaveAiPromptOverride implements SavesAiPromptOverrides
      * The longest body a save accepts, in characters.
      */
     public const MAX_BODY_LENGTH = 32000;
+
+    /**
+     * Two first saves of one key can deadlock on MySQL's gap locks; the loser runs again.
+     */
+    private const ATTEMPTS = 3;
 
     public function __construct(
         private readonly PromptRegistry $registry,
@@ -42,7 +50,8 @@ class SaveAiPromptOverride implements SavesAiPromptOverrides
      * Validate and save the override of one prompt, creating its row or replacing its body.
      *
      * @param  Authenticatable  $actor  The staff user saving the override.
-     * @param  array<string, mixed>  $input  The prompt `key`, the new `body` and the `loaded_default_hash`.
+     * @param  array<string, mixed>  $input  The prompt `key`, the new `body`, the `loaded_default_hash` and
+     *                                       optionally the `loaded_version`.
      * @return AiPromptOverride The saved override.
      *
      * @throws ValidationException
@@ -59,53 +68,65 @@ class SaveAiPromptOverride implements SavesAiPromptOverrides
 
         $keepsVersions = AiPromptOverrideVersion::tableExists();
 
-        return DB::transaction(function () use ($actor, $definition, $content, $keepsVersions): AiPromptOverride {
-            // 2. Keep the replaced body when no version holds it, before it is gone.
+        return DB::transaction(function () use (
+            $actor,
+            $input,
+            $definition,
+            $content,
+            $keepsVersions,
+        ): AiPromptOverride {
+            // 2. One row per key, locked until the commit. Of two first saves the second waits for the
+            //    first and then reads its row, so it is held to the steps below like any later save.
+            $override = AiPromptOverride::query()
+                ->lockForUpdate()
+                ->firstOrCreate(['key' => $definition->key], $content);
+
             if ($keepsVersions) {
-                $this->keepUnversionedBody($definition->key);
+                $this->refuseStale($override, $input);
             }
 
-            // 3. One row per key, with the hash computed here and never taken from the client.
-            $override = AiPromptOverride::query()->updateOrCreate(['key' => $definition->key], $content);
+            if (! $override->wasRecentlyCreated) {
+                // 3. Keep the replaced body when no version holds it, before it is gone.
+                if ($keepsVersions) {
+                    $override->keepUnversionedBody();
+                }
+
+                $override->fill($content)->save();
+            }
 
             // 4. The version of this save, under its author.
             if ($keepsVersions) {
-                AiPromptOverrideVersion::query()->create([
+                $override->versions()->create([
                     ...$content,
-                    'key' => $definition->key,
                     'saved_by' => $actor->getAuthIdentifier(),
                 ]);
             }
 
             return $override;
-        });
+        }, self::ATTEMPTS);
     }
 
     /**
-     * Record the stored body as a version with an unknown author, dated when it was saved, unless the
-     * newest version already is that body. It is missing for an override saved before versions were kept.
+     * Refuse an editor that opened on another version than the newest, or on none when there is one now.
      *
-     * The row stays locked until the save commits, so two saves at once cannot both record it.
+     * @param  array<string, mixed>  $input
+     *
+     * @throws ValidationException
      */
-    private function keepUnversionedBody(string $key): void
+    private function refuseStale(AiPromptOverride $override, array $input): void
     {
-        $stored = AiPromptOverride::query()->where('key', $key)->lockForUpdate()->first();
-
-        if ($stored === null) {
+        if (! array_key_exists('loaded_version', $input)) {
             return;
         }
 
-        $newest = $stored->versions()->first();
+        $loaded = $input['loaded_version'];
+        $newest = $override->versions()->first()?->getKey();
 
-        if ($newest?->body === $stored->body && $newest->default_hash === $stored->default_hash) {
+        // Compared as text: a form field hands an integer id back as a string.
+        if ($loaded === $newest || (is_scalar($loaded) && (string) $loaded === (string) $newest)) {
             return;
         }
 
-        AiPromptOverrideVersion::query()->create([
-            'key' => $key,
-            'body' => $stored->body,
-            'default_hash' => $stored->default_hash,
-            'created_at' => $stored->updated_at,
-        ]);
+        throw PromptOverrideInput::refusal('loaded_version', 'changed_since_loaded');
     }
 }

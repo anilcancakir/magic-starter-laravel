@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Actions\SaveAiPromptOverride;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\AiPromptOverrideResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiRuns\AiRunResource;
 use AnilcanCakir\MagicStarter\Models\AiPromptOverride;
+use AnilcanCakir\MagicStarter\Models\AiPromptOverrideVersion;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptDefinition;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptRegistry;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\RequiredPhrases;
@@ -30,6 +31,7 @@ use SebastianBergmann\Diff\Output\StrictUnifiedDiffOutputBuilder;
  * Only the body is a field. The boundary block and the code default are read-only entries, and
  * `loaded_default_hash` is hidden state that tells the contract which code default the editor
  * opened on; the contract compares it with the live one and stores its own hash, never this one.
+ * `loaded_version` does the same for the version, so a save never undoes one the editor did not see.
  * On edit the diff of the code default against the stored body is shown, and a stale or an
  * incomplete row asks for a tick that the diff was reviewed before it can be saved.
  */
@@ -49,9 +51,13 @@ class AiPromptOverrideForm
 
                         $set('body', $definition?->body());
                         $set('loaded_default_hash', $definition?->defaultHash());
+                        $set('loaded_version', $definition === null
+                            ? null
+                            : AiPromptOverrideVersion::newestFor($definition->key)?->getKey());
                     })
                     ->visible(static fn (string $operation): bool => $operation === 'create'),
                 Hidden::make('loaded_default_hash'),
+                Hidden::make('loaded_version'),
                 Textarea::make('body')
                     ->label(__('magic-starter::admin_ai.prompts.fields.body'))
                     ->required()

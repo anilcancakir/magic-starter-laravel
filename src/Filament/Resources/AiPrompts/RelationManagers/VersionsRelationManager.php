@@ -93,6 +93,11 @@ class VersionsRelationManager extends RelationManager
                 // The default this modal opened on, which the save compares with the live one.
                 Hidden::make('loaded_default_hash')
                     ->default(fn (): ?string => $this->liveDefaultHash()),
+                // The version in use when the diff was drawn, so a body saved since is not replaced unseen.
+                Hidden::make('loaded_version')
+                    ->default(fn (): string|int|null => AiPromptOverrideVersion::newestFor(
+                        $this->override()->key,
+                    )?->getKey()),
                 $this->diffEntry(
                     'diff',
                     __('magic-starter::admin_ai.prompts.versions.diff_current'),
@@ -128,6 +133,7 @@ class VersionsRelationManager extends RelationManager
                         'key' => $record->key,
                         'body' => $record->body,
                         'loaded_default_hash' => $data['loaded_default_hash'] ?? null,
+                        'loaded_version' => $data['loaded_version'] ?? null,
                     ]),
                     'ai_prompt.restored',
                     $this->getOwnerRecord(),

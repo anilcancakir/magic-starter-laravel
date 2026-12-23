@@ -9,6 +9,7 @@ use AnilcanCakir\MagicStarter\Enums\BillingEventType;
 use AnilcanCakir\MagicStarter\Enums\BillingSource;
 use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Models\AiPromptOverride;
 use AnilcanCakir\MagicStarter\Models\AiPromptOverrideVersion;
 use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Models\AiRunAttempt;
@@ -337,6 +338,26 @@ final class ModelAuditListenerTest extends TestCase
         ]);
 
         $this->assertSame(0, Audit::query()->count());
+    }
+
+    public function test_a_prompt_override_is_audited_without_its_body(): void
+    {
+        $this->migrate(true);
+        (require __DIR__ . '/../../database/migrations/create_ai_prompt_overrides_table.php')->up();
+
+        $override = AiPromptOverride::query()->create([
+            'key' => 'incident.analysis',
+            'body' => 'First wording.',
+            'default_hash' => str_repeat('a', 64),
+        ]);
+        $override->update(['body' => 'Second wording.']);
+
+        [$created, $updated] = Audit::query()->orderBy('id')->get()->all();
+
+        $this->assertSame('[redacted]', $created->new_values['body']);
+        $this->assertSame('incident.analysis', $created->new_values['key']);
+        $this->assertSame('[redacted]', $updated->old_values['body']);
+        $this->assertSame('[redacted]', $updated->new_values['body']);
     }
 
     public function test_a_device_code_is_a_credential_and_is_never_audited(): void
