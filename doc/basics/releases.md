@@ -105,7 +105,8 @@ app(UpdatesMinimumBuilds::class)->update($staff, ['ios' => 118, 'android' => nul
 - A stored value wins over `releases.minimum_build`, and shows on the next request: it is read outside the cached response body. A platform nobody set follows the config value.
 - A value is a whole number from 1 to 2147483647, or null for no minimum. A stored null wins over the config value too.
 - A minimum above the latest published build of its platform is refused, so a platform with no published build accepts no minimum. Publish the release first, then raise the minimum.
-- A platform left out of the input is not touched, and a value equal to the one clients already read writes nothing.
+- A platform left out of the input is not touched, and a value equal to the one clients already read writes nothing. The form sends only the platforms you changed since you opened it.
+- After you withdraw or delete a release, lower the minimum if it points at that build: nothing does it for you.
 - Every change adds a row to `release_minimum_build_changes` with the user and both values, in the same transaction as the value.
 
 ---
