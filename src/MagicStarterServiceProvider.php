@@ -175,6 +175,12 @@ class MagicStarterServiceProvider extends ServiceProvider
             static fn (): Support\CampaignCodeValidator => new Support\CampaignCodeValidator(Cashier::stripe()),
         );
 
+        // How staff publish announcements. Unconditional like the AppRelease binds.
+        // `ResolvesAnnouncementAudience` is the host's to bind and has no default.
+        $this->app->bind(Contracts\CreatesAnnouncements::class, Actions\CreateAnnouncement::class);
+        $this->app->bind(Contracts\UpdatesAnnouncements::class, Actions\UpdateAnnouncement::class);
+        $this->app->bind(Contracts\DeletesAnnouncements::class, Actions\DeleteAnnouncement::class);
+
         // Bound unconditionally, like every binding above it: the billing
         // feature gates the SCHEMA (see InstallCommand), not the arbitration
         // contract. A consumer has to be able to bind its own entitlement
@@ -1577,6 +1583,11 @@ class MagicStarterServiceProvider extends ServiceProvider
 
         // Public releases feed: cached server-side, so the limit only guards the cache hit.
         RateLimiter::for('magic-starter-releases', function ($request) {
+            return Limit::perMinute(60)->by($this->addressKey($request));
+        });
+
+        // Public announcements. Per address and not per caller: a made-up token must not open a fresh bucket.
+        RateLimiter::for('magic-starter-announcements', function ($request) {
             return Limit::perMinute(60)->by($this->addressKey($request));
         });
 

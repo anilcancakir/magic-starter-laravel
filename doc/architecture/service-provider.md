@@ -101,6 +101,9 @@ All bindings are registered in `register()`. Each entry maps an interface from `
 | `Contracts\ConnectsSocialAccounts` | `Actions\ConnectSocialAccount` | Social login |
 | `Contracts\DisconnectsSocialAccounts` | `Actions\DisconnectSocialAccount` | Social login |
 | `Contracts\SetsUserPasswords` | `Actions\SetUserPassword` | Social login |
+| `Contracts\CreatesAnnouncements` | `Actions\CreateAnnouncement` | Announcements |
+| `Contracts\UpdatesAnnouncements` | `Actions\UpdateAnnouncement` | Announcements |
+| `Contracts\DeletesAnnouncements` | `Actions\DeleteAnnouncement` | Announcements |
 | `Contracts\UpdatesRemoteSwitches` | `Actions\UpdateRemoteSwitch` | Remote switches |
 
 In addition to the interface bindings, `Support\TwoFactorAuthenticationProvider` and `Social\AppleProviderFactory` are registered as **singletons**:
@@ -173,6 +176,7 @@ The route prefix is read from `config('magic-starter.route_prefix')` (default: `
 | `magic-starter-device-token` | 60 / minute | `ip` (IPv6 by /64) |
 | `magic-starter-device-approve` | 10 / 10 minutes, twice | `user.id` and, separately, `ip` (IPv6 by /64) |
 | `magic-starter-releases` | 60 / minute | `ip` |
+| `magic-starter-announcements` | 60 / minute | `ip` (IPv6 by /64) |
 | `magic-starter-push-test` | 5 / minute | `user.id` or `ip` |
 
 The request field in a key counts as empty unless it is a string: a limiter runs before validation. `email` is cut to 255 characters, lowercased and stripped of accents and marks first, so the usual spellings of one address share a bucket; the limit per IP holds for the rest.

@@ -22,9 +22,9 @@ use UnitEnum;
  * - Never auto-discovered: the plugin decides what is mounted, under its gates.
  * - Policies are skipped: panel access is the gate, and the explicit refusals
  *   (deleting an owner, a last admin) live in the resources and the contracts.
- * - A record id in the url that cannot be a uuid binds to nothing, which Filament answers as a
- *   404, when the model keys on uuids: PostgreSQL refuses to compare a uuid column with text
- *   (SQLSTATE 22P02) and the panel would answer 500.
+ * - A record id in the url that the model's key column cannot hold binds to nothing, which
+ *   Filament answers as a 404: PostgreSQL refuses to compare a uuid or a bigint column with
+ *   such a text (SQLSTATE 22P02, 22003) and the panel would answer 500.
  * - Writes leave through {@see updateRecordUsing()} and {@see createRecordUsing()},
  *   which call the package contracts rather than `Model::update()`.
  *
@@ -60,11 +60,11 @@ abstract class MagicStarterResource extends Resource
     }
 
     /**
-     * Answers null without a query when the model keys on uuids and the id is not one.
+     * Answers null without a query when the model keys on uuids or integers and the id is not one.
      */
     public static function resolveRecordRouteBinding(int|string $key, ?Closure $modifyQuery = null): ?Model
     {
-        if (static::cannotBeUuidKey($key)) {
+        if (static::cannotBeUuidKey($key) || static::cannotBeIntegerKey($key)) {
             return null;
         }
 
@@ -106,23 +106,36 @@ abstract class MagicStarterResource extends Resource
 
     /**
      * Whether the id is looked up against a uuid primary key and is not a uuid.
-     *
-     * Only the package's own uuid models are judged: a host model that keys on something else, or
-     * a resource bound to another column, goes to the database as before.
      */
     protected static function cannotBeUuidKey(int|string $key): bool
     {
+        return MigrationHelper::usesUuids()
+            && static::bindsPackageKey(app(static::getModel()))
+            && ! Str::isUuid((string) $key);
+    }
+
+    /**
+     * Whether the id is looked up against an integer primary key and is not an integer a bigint can hold.
+     */
+    protected static function cannotBeIntegerKey(int|string $key): bool
+    {
         $model = app(static::getModel());
 
-        $keysOnUuids = MigrationHelper::usesUuids()
-            && in_array(ConditionallyUsesUuids::class, class_uses_recursive($model), true);
+        return ! MigrationHelper::usesUuids()
+            && $model->getKeyType() === 'int'
+            && static::bindsPackageKey($model)
+            && filter_var($key, FILTER_VALIDATE_INT) === false;
+    }
 
-        if (! $keysOnUuids) {
-            return false;
-        }
-
-        $routeKey = static::getRecordRouteKeyName() ?? $model->getRouteKeyName();
-
-        return $routeKey === $model->getKeyName() && ! Str::isUuid((string) $key);
+    /**
+     * Whether the resource looks its records up by a primary key of the type the package configures.
+     *
+     * A host model that keys on something else, or a resource bound to another column, goes to the
+     * database unjudged.
+     */
+    protected static function bindsPackageKey(Model $model): bool
+    {
+        return in_array(ConditionallyUsesUuids::class, class_uses_recursive($model), true)
+            && (static::getRecordRouteKeyName() ?? $model->getRouteKeyName()) === $model->getKeyName();
     }
 }

@@ -157,7 +157,7 @@ Each package resource names its own group and place, from `AdminNavigationGroup`
 | Support | Support inbox, Feedback |
 | Billing | Subscriptions, Manual plans, Campaigns, Billing events, Webhook deliveries |
 | AI | AI runs, AI prompts |
-| Communication | Releases, Newsletter subscribers |
+| Communication | Releases, Newsletter subscribers, Announcements |
 | Operations | Audit trail, Remote switches, then the Horizon, Pulse, Telescope and Sentry links |
 
 Sorts step by 10, so an application resource joins a group between them:
@@ -189,6 +189,7 @@ Every resource sits behind the feature that owns its data.
 | Manual plans | Read every [manual grant](billing.md#manual-grants), open or ended; "Grant a plan" to a customer picked by name or email (revoke stays on the customer's Billing tab) | `billing` |
 | Newsletter subscribers | Read the list and each row's consent record; deactivate an active subscriber; export CSV | `newsletter-subscription` |
 | Audits | List and view | `audit` |
+| Announcements | Create and edit a time-boxed [notice](announcements.md): text per locale, severity, audience, platforms and window. Deleting withdraws it and keeps the row, which stays readable through the trashed filter | `announcements` |
 | Remote switches | Turn a registered capability off for everyone or for chosen platforms and builds, turn it back on, and read who changed it ([guide](../guides/remote-switches.md)) | `remote-switches` |
 | Releases | Create, edit and delete [release notes](releases.md); set the [minimum supported build](releases.md#minimum-supported-build) of each platform | `releases` |
 | Campaigns | Create and edit a time-boxed [campaign](billing.md#campaigns): window, products, copy per locale and the Stripe promotion code, which is checked in Stripe on save. Switch one off to stop it; there is no delete. The list shows the stored discount and a "Campaign checkouts" count of completed checkouts that redeemed the code (a $0 trial checkout counts) | `campaigns` and `billing` |
