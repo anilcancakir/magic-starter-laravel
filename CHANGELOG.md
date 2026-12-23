@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-23
+
 ### Added
 
 - **A product can be billed every three months.** Set `cycle` to `quarterly` in `magic-starter.billing.products`. `billing:manifest` spells it `THREE_MONTHS` for App Store Connect, `P3M` for a Play base plan and `month` with `interval_count` 3 for Stripe, and `GET billing` and `GET billing/plans` send `quarterly`, which needs a client that knows the word. Monthly and annual manifests and payloads are unchanged. (`src/Enums/BillingCycle.php`, `src/Support/BillingManifest.php`, `config/magic-starter.php`, `doc/basics/billing.md`, `resources/boost/skills/magic-starter-development/references/billing-setup.md`)
