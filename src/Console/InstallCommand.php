@@ -31,7 +31,7 @@ class InstallCommand extends Command
      */
     protected $signature = 'magic-starter:install
         {--all : Install all features without prompting}
-        {--features=* : Features to install (teams, profile-photos, sessions, social-login, newsletter-subscription, analytics-preference, extended-profile, notifications, email-verification, guest-auth, phone-otp, email-otp, timezones, billing, audit, ai-runs, ai-prompts, remote-switches)}
+        {--features=* : Features to install (teams, profile-photos, sessions, social-login, newsletter-subscription, analytics-preference, extended-profile, notifications, email-verification, guest-auth, phone-otp, email-otp, timezones, billing, audit, ai-runs, ai-prompts, ai-models, remote-switches)}
         {--uuid : Use UUID primary keys}
         {--no-uuid : Use auto-incrementing integer primary keys}
         {--route-prefix= : Route prefix for package routes}
@@ -70,6 +70,7 @@ class InstallCommand extends Command
         'announcements' => 'Announcements (time-boxed in-app notices per locale and audience)',
         'ai-runs' => 'AI run log (model calls with usage, cost and attempts)',
         'ai-prompts' => 'AI prompt overrides (staff tune prompts in the admin panel)',
+        'ai-models' => 'AI model settings (staff choose the model and limits of each task)',
         'remote-switches' => 'Remote switches (staff turn a capability off from the admin panel)',
     ];
 
@@ -98,6 +99,7 @@ class InstallCommand extends Command
         'announcements' => 'announcements',
         'ai-runs' => 'aiRuns',
         'ai-prompts' => 'aiPrompts',
+        'ai-models' => 'aiModels',
         'remote-switches' => 'remoteSwitches',
     ];
 
@@ -229,9 +231,14 @@ class InstallCommand extends Command
         'ai-runs' => [
             'create_ai_runs_table.php',
             'create_ai_run_attempts_table.php',
+            'add_settings_hash_to_ai_runs_table.php',
         ],
         'ai-prompts' => [
             'create_ai_prompt_overrides_table.php',
+        ],
+        'ai-models' => [
+            'create_ai_model_overrides_table.php',
+            'create_ai_model_settings_versions_table.php',
         ],
         'remote-switches' => [
             'create_remote_switches_table.php',

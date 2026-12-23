@@ -380,6 +380,16 @@ class FeaturesTest extends TestCase
         $this->assertNotContains(Features::aiPrompts(), config('magic-starter.features'));
     }
 
+    public function test_ai_models_feature_is_off_until_it_is_listed(): void
+    {
+        $this->assertSame('ai-models', Features::aiModels());
+        $this->assertFalse(Features::hasAiModelFeatures());
+
+        config(['magic-starter.features' => [Features::aiModels()]]);
+
+        $this->assertTrue(Features::hasAiModelFeatures());
+    }
+
     public function test_remote_switches_feature_is_off_by_default_and_follows_the_config(): void
     {
         $this->assertSame('remote-switches', Features::remoteSwitches());

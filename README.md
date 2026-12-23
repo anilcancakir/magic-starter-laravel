@@ -95,6 +95,7 @@ Every feature is off until its key is in the `features` array of `config/magic-s
 | `support-proposals` | Subscription changes the support AI asks for and staff approve; needs `support` and `billing` | no, add by hand |
 | `ai-runs` | A log of the model calls your app makes | yes |
 | `ai-prompts` | Prompt overrides staff tune in the admin panel | yes |
+| `ai-models` | The model, fallback and limits of each AI task, chosen in the admin panel | yes |
 | `remote-switches` | Capabilities staff turn off in the admin panel, refused on the route | yes |
 
 ## Authentication
@@ -145,7 +146,7 @@ With `support` on, every customer contact becomes a conversation that only its o
 
 ## AI run log and prompt overrides
 
-`ai-runs` records each model call your app makes as one run with its provider attempts, token usage, cost and masked bodies, read-only in the admin panel; `magic-starter:ai-runs:prune` runs hourly. `ai-prompts` lets you register a prompt in code with its boundary and required phrases, and staff tune its body in the admin panel with a diff against the code default and a stale check when that default changes. See [AI run log](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-runs) and [AI prompt overrides](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-prompts).
+`ai-runs` records each model call your app makes as one run with its provider attempts, token usage, cost and masked bodies, read-only in the admin panel; `magic-starter:ai-runs:prune` runs hourly. `ai-prompts` lets you register a prompt in code with its boundary and required phrases, and staff tune its body in the admin panel with a diff against the code default and a stale check when that default changes. `ai-models` lets staff choose the model, fallback and limits of each task you register, from the models you allow, with every change kept as a version they can restore. See [AI run log](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-runs), [AI prompt overrides](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-prompts) and [AI model settings](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-models).
 
 ## Remote switches
 
