@@ -160,10 +160,21 @@ class AiPromptWorkbenchTest extends FilamentTestCase
     public function test_an_edit_page_open_since_before_a_removal_is_not_found_and_saves_nothing(): void
     {
         $override = $this->save('First incident wording.');
-        $page = $this->edit($override)->fillForm(['body' => 'Second incident wording.']);
+        $first = $this->version('First incident wording.');
+        Livewire::withoutLazyLoading();
+        $page = (string) $this->actingAs($this->staff())
+            ->get(AiPromptOverrideResource::getUrl('edit', ['record' => $override]))
+            ->assertOk()
+            ->getContent();
+        $editor = $this->snapshotOf($page, EditAiPromptOverride::class);
+        $list = $this->snapshotOf($page, VersionsRelationManager::class);
         app(DeletesAiPromptOverrides::class)->delete($this->staff(), $override);
 
-        $page->call('save')->assertNotFound();
+        $this->callComponent($editor, [['save', []]], ['data.body' => 'Second incident wording.'])->assertNotFound();
+        $this->callComponent($list, [
+            ['mountTableAction', ['restore', (string) $first->getKey()]],
+            ['callMountedTableAction', []],
+        ])->assertNotFound();
 
         $this->assertSame(0, AiPromptOverride::query()->count());
     }
