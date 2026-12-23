@@ -10,18 +10,23 @@ use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptRegistry;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptResolver;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\ResolvedPrompt;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Cache\Repository;
 use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use ReflectionProperty;
 use RuntimeException;
+use SensitiveParameterValue;
 
 /**
  * Locks the resolver's promise to the host's AI call path: the boundary always
@@ -160,6 +165,53 @@ class PromptResolverTest extends TestCase
         $override->update(['body' => 'Answer up or down, please.']);
         $this->resolve();
         Log::shouldHaveReceived('warning')->times(3);
+    }
+
+    public function test_an_ignored_override_is_silent_while_the_cache_cannot_count_its_warning(): void
+    {
+        $this->refuseCacheMarkers();
+        $this->override('Look closely, then answer up or down.');
+        Exceptions::fake();
+        Log::spy();
+
+        $this->assertSame(AiPromptSource::CODE, $this->resolve()->source);
+
+        Log::shouldNotHaveReceived('warning');
+        Exceptions::assertNothingReported();
+    }
+
+    public function test_unreadable_overrides_warn_once_a_process_while_the_cache_cannot_count(): void
+    {
+        $this->refuseCacheMarkers();
+        Schema::drop('ai_prompt_overrides');
+        Exceptions::fake();
+        Log::spy();
+
+        $this->resolve();
+        $this->resolve();
+
+        Log::shouldHaveReceived('warning')->once();
+        Exceptions::assertNothingReported();
+    }
+
+    public function test_a_failure_while_warning_hides_the_body_in_the_arguments_of_its_frames(): void
+    {
+        $this->override('Secret wording, up or down.');
+        Log::shouldReceive('warning')->andReturnUsing(static fn (): never => throw new RuntimeException('Log down.'));
+        $ignored = (string) ini_set('zend.exception_ignore_args', '0');
+
+        try {
+            $this->resolve();
+            $this->fail('The failure should have come through.');
+        } catch (RuntimeException $exception) {
+            $frame = Arr::first(
+                $exception->getTrace(),
+                static fn (array $frame): bool => $frame['function'] === 'ignored',
+            );
+            $this->assertInstanceOf(SensitiveParameterValue::class, $frame['args'][1]);
+        } finally {
+            ini_set('zend.exception_ignore_args', $ignored);
+        }
     }
 
     public function test_an_applied_override_logs_nothing(): void
@@ -352,6 +404,24 @@ class PromptResolverTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         $this->app->make(ResolvesPrompts::class)->resolve('missing.key');
+    }
+
+    /**
+     * A cache that reads and keeps the map but cannot store a marker.
+     */
+    private function refuseCacheMarkers(): void
+    {
+        Cache::extend('no-markers', fn (): Repository => new Repository(new class extends ArrayStore
+        {
+            public function add(string $key, mixed $value, int $seconds): never
+            {
+                throw new RuntimeException('No room.');
+            }
+        }));
+        config([
+            'cache.default' => 'no-markers',
+            'cache.stores.no-markers' => ['driver' => 'no-markers'],
+        ]);
     }
 
     private function resolve(): ResolvedPrompt

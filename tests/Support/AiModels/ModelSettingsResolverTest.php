@@ -11,10 +11,13 @@ use AnilcanCakir\MagicStarter\Support\AiModels\ModelSettings;
 use AnilcanCakir\MagicStarter\Support\AiModels\ModelSettingsResolver;
 use AnilcanCakir\MagicStarter\Support\AiModels\ResolvedModelSettings;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Cache\Repository;
 use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -156,6 +159,29 @@ class ModelSettingsResolverTest extends TestCase
             'above a lowered highest' => [1.0, 'temperature_out_of_range'],
             'a task that takes none now' => [null, 'temperature_not_accepted'],
         ];
+    }
+
+    public function test_ignored_settings_are_silent_while_the_cache_cannot_count_their_warning(): void
+    {
+        $this->override(['model' => 'retired']);
+        Exceptions::fake();
+        Log::spy();
+        Cache::extend('no-markers', fn (): Repository => new Repository(new class extends ArrayStore
+        {
+            public function add(string $key, mixed $value, int $seconds): never
+            {
+                throw new RuntimeException('No room.');
+            }
+        }));
+        config([
+            'cache.default' => 'no-markers',
+            'cache.stores.no-markers' => ['driver' => 'no-markers'],
+        ]);
+
+        $this->assertCodeDefaults($this->resolve());
+
+        Log::shouldNotHaveReceived('warning');
+        Exceptions::assertNothingReported();
     }
 
     public function test_an_override_saved_again_and_refused_again_is_a_new_log_line(): void

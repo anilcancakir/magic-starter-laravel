@@ -11,6 +11,7 @@ use AnilcanCakir\MagicStarter\Support\RareWarning;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use PDOException;
+use SensitiveParameter;
 
 /**
  * Answers a registered prompt's effective text: a body, then two newlines, then
@@ -110,8 +111,11 @@ final class PromptResolver implements ResolvesPrompts
      *
      * @param  array{body: string, default_hash: string}  $override
      */
-    private static function ignored(string $key, array $override, AiPromptOverrideStatus $status): null
-    {
+    private static function ignored(
+        string $key,
+        #[SensitiveParameter] array $override,
+        AiPromptOverrideStatus $status,
+    ): null {
         RareWarning::log(
             implode(':', [
                 'ai-prompt-override-ignored',
@@ -171,6 +175,7 @@ final class PromptResolver implements ResolvesPrompts
                         // A database-backed cache store binds the bodies, which the whole message repeats.
                         'exception' => PromptOverrideWriteFailed::reason($exception),
                     ],
+                    evenUncounted: true,
                 );
             }
 

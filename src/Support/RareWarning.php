@@ -17,15 +17,21 @@ final class RareWarning
     /**
      * @param  string  $marker  What the warning is about; an equal one is held back for the interval.
      * @param  array<string, mixed>  $context
+     * @param  bool  $evenUncounted  Whether to log when the cache cannot store the marker. Only for a caller
+     *                               that limits itself, or a cache that is down writes a line per occurrence.
      */
-    public static function log(string $marker, int $seconds, string $message, array $context): void
-    {
-        // The cache only keeps the warning rare: without it the warning repeats, and the caller goes on.
+    public static function log(
+        string $marker,
+        int $seconds,
+        string $message,
+        array $context,
+        bool $evenUncounted = false,
+    ): void {
+        // Not reported: the failure would repeat on every request, which is what this class prevents.
         try {
             $isDue = Cache::add('magic-starter:warned:' . hash('sha256', $marker), true, $seconds);
-        } catch (Throwable $exception) {
-            report($exception);
-            $isDue = true;
+        } catch (Throwable) {
+            $isDue = $evenUncounted;
         }
 
         if ($isDue) {
