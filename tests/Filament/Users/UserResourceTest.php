@@ -23,9 +23,11 @@ use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use Filament\Actions\Action;
 use Filament\Resources\RelationManagers\RelationManager;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Notifications\RoutesNotifications;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Schema;
 use Livewire\Livewire;
 
 /**
@@ -231,7 +233,6 @@ class UserResourceTest extends FilamentTestCase
             ->assertTableColumnExists('deletion_scheduled_at')
             ->assertTableColumnExists('created_at')
             ->assertTableColumnDoesNotExist('two_factor_confirmed_at')
-            ->assertTableColumnDoesNotExist('is_guest')
             ->assertTableColumnDoesNotExist('teams_count');
 
         $this->enableAllFeatures();
@@ -239,6 +240,34 @@ class UserResourceTest extends FilamentTestCase
             ->assertTableColumnExists('two_factor_confirmed_at')
             ->assertTableColumnExists('is_guest')
             ->assertTableColumnExists('teams_count');
+    }
+
+    public function test_the_list_shows_and_filters_guests_while_their_column_exists_whatever_the_feature_says(): void
+    {
+        config()->set('magic-starter.features', []);
+        $member = $this->member();
+        $guest = $this->member('guest@example.com');
+        $guest->forceFill(['is_guest' => true])->save();
+
+        Livewire::actingAs($this->staff())->test(ListUsers::class)
+            ->assertTableColumnExists('is_guest')
+            ->filterTable('guest', true)
+            ->assertCanSeeTableRecords([$guest])
+            ->assertCanNotSeeTableRecords([$member]);
+    }
+
+    public function test_the_list_leaves_guests_out_where_their_column_was_never_migrated(): void
+    {
+        $this->enableAllFeatures();
+        Schema::table('users', static fn (Blueprint $table) => $table->dropColumn('is_guest'));
+        $member = $this->member();
+
+        $page = Livewire::actingAs($this->staff())->test(ListUsers::class)
+            ->assertOk()
+            ->assertCanSeeTableRecords([$member])
+            ->assertTableColumnDoesNotExist('is_guest');
+
+        $this->assertSame(['verified', 'scheduled'], array_keys($page->instance()->getTable()->getFilters()));
     }
 
     public function test_the_list_filters_by_verified_scheduled_and_guest(): void

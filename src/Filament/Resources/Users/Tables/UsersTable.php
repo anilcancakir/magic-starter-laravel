@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Filament\Resources\Users\Tables;
 
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Filament\Resources\Users\UserResource;
+use AnilcanCakir\MagicStarter\Support\GuestColumn;
 use Filament\Actions\Action;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
@@ -13,8 +14,10 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * The user directory. Columns follow the features that fill them; there is no
- * delete and no bulk action, so a row can only be opened.
+ * The user directory. Columns follow the features that fill them, and the guest
+ * column and filter the users table itself ({@see GuestColumn}), so guests left
+ * from a feature that was turned off can still be found. There is no delete and
+ * no bulk action, so a row can only be opened.
  */
 class UsersTable
 {
@@ -57,7 +60,7 @@ class UsersTable
                 ->boolean();
         }
 
-        if (Features::hasGuestAuthFeatures()) {
+        if (GuestColumn::exists()) {
             $columns[] = IconColumn::make('is_guest')
                 ->label(__('magic-starter::admin_users.columns.guest'))
                 ->boolean()
@@ -102,7 +105,7 @@ class UsersTable
                 ->nullable(),
         ];
 
-        if (Features::hasGuestAuthFeatures()) {
+        if (GuestColumn::exists()) {
             $filters[] = TernaryFilter::make('guest')
                 ->label(__('magic-starter::admin_users.filters.guest'))
                 ->attribute('is_guest');

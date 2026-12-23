@@ -24,12 +24,16 @@ use AnilcanCakir\MagicStarter\Filament\Resources\Users\UserResource;
 use AnilcanCakir\MagicStarter\Filament\Widgets\StarterStatsWidget;
 use AnilcanCakir\MagicStarter\Models\NewsletterSubscriber;
 use AnilcanCakir\MagicStarter\Models\Subscription;
+use AnilcanCakir\MagicStarter\Support\GuestColumn;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteTeam;
 use Filament\Facades\Filament;
 use Filament\Panel;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Cashier\Cashier;
 use Laravel\Cashier\Subscription as CashierSubscription;
 use Laravel\Cashier\SubscriptionItem as CashierSubscriptionItem;
@@ -593,6 +597,77 @@ class MiscResourcesTest extends FilamentTestCase
             __('magic-starter::admin_misc.dashboard.stats.guests'),
             __('magic-starter::admin_misc.dashboard.stats.teams'),
         ], array_slice(array_keys($stats), 0, 3));
+    }
+
+    public function test_the_stats_widget_counts_guests_with_the_feature_on(): void
+    {
+        config()->set('magic-starter.features', [Features::guestAuth()]);
+        $this->guest();
+
+        Livewire::actingAs($this->admin())->test(StarterStatsWidget::class)
+            ->assertOk()
+            ->assertSeeInOrder([
+                __('magic-starter::admin_misc.dashboard.stats.users'),
+                __('magic-starter::admin_misc.dashboard.stats.guests'),
+            ]);
+        $this->assertSame([1, 1], array_slice(array_values($this->stats()), 0, 2));
+    }
+
+    public function test_the_stats_widget_still_counts_the_guests_left_after_the_feature_was_turned_off(): void
+    {
+        config()->set('magic-starter.features', []);
+        $this->guest();
+
+        Livewire::actingAs($this->admin())->test(StarterStatsWidget::class)
+            ->assertOk()
+            ->assertSee(__('magic-starter::admin_misc.dashboard.stats.guests'));
+        $this->assertSame([1, 1], array_slice(array_values($this->stats()), 0, 2));
+    }
+
+    /**
+     * The User stub always carries the guest trait, while its column is migrated only with the feature.
+     */
+    public function test_the_stats_widget_counts_plainly_where_the_guest_column_was_never_migrated(): void
+    {
+        config()->set('magic-starter.features', [Features::teams()]);
+        $this->dropGuestColumn();
+        $admin = $this->admin();
+        ConcreteTeam::query()->create(['name' => 'Acme', 'user_id' => $admin->getKey(), 'personal_team' => false]);
+
+        $this->assertTrue(method_exists($admin, 'isGuest'));
+        Livewire::actingAs($admin)->test(StarterStatsWidget::class)
+            ->assertOk()
+            ->assertSee(__('magic-starter::admin_misc.dashboard.stats.users'))
+            ->assertDontSee(__('magic-starter::admin_misc.dashboard.stats.guests'));
+        $this->assertSame([
+            __('magic-starter::admin_misc.dashboard.stats.users') => 1,
+            __('magic-starter::admin_misc.dashboard.stats.teams') => 1,
+            __('magic-starter::admin_misc.dashboard.stats.scheduled_deletions') => 0,
+        ], $this->stats());
+    }
+
+    public function test_the_guest_column_is_looked_up_once_and_again_after_the_answer_expired(): void
+    {
+        $this->dropGuestColumn();
+        $this->stats();
+        DB::enableQueryLog();
+        $this->stats();
+
+        $this->assertNotSame([], DB::getQueryLog());
+        $this->assertSame([], array_filter(
+            array_column(DB::getQueryLog(), 'query'),
+            static fn (string $sql): bool => str_contains($sql, 'pragma') || str_contains($sql, 'pg_attribute'),
+        ), 'the second read used the cached answer');
+
+        Schema::table('users', static fn (Blueprint $table) => $table->boolean('is_guest')->default(false));
+        $this->travel(GuestColumn::TTL_SECONDS + 1)->seconds();
+
+        $this->assertArrayHasKey(__('magic-starter::admin_misc.dashboard.stats.guests'), $this->stats());
+    }
+
+    private function dropGuestColumn(): void
+    {
+        Schema::table('users', static fn (Blueprint $table) => $table->dropColumn('is_guest'));
     }
 
     /**
