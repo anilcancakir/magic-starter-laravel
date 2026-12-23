@@ -298,7 +298,7 @@ trait AuthenticatesUsers
      * Clear a deletion the user scheduled, and mark the request so the response
      * says so.
      *
-     * The rules (an orphan's schedule stays, the event that lets a host resume)
+     * The rules (what is cleared, the event that lets a host resume)
      * are {@see CancelsUserDeletion}'s. The flag rides on the REQUEST rather
      * than on the controller, because a route caches its controller instance
      * and a long-lived worker would carry one sign-in's flag into the next.

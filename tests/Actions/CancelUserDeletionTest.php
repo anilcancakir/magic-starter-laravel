@@ -12,9 +12,8 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Cancelling a scheduled deletion clears the schedule and tells the host, and
- * leaves an orphan's schedule alone: the identity provider deleted that
- * account, so nobody on this side can take the request back.
+ * Cancelling a scheduled deletion clears the schedule and tells the host, for
+ * an account its identity provider reported deleted too.
  */
 final class CancelUserDeletionTest extends TestCase
 {
@@ -58,14 +57,16 @@ final class CancelUserDeletionTest extends TestCase
         Event::assertNotDispatched(UserDeletionCancelled::class);
     }
 
-    public function test_an_orphans_schedule_stays(): void
+    public function test_an_orphan_is_kept_and_is_no_orphan_any_more(): void
     {
         $user = $this->createUser(scheduled: true, orphan: true);
 
-        $this->assertFalse(app(CancelsUserDeletion::class)->cancel($user));
+        $this->assertTrue(app(CancelsUserDeletion::class)->cancel($user));
 
-        $this->assertNotNull($user->refresh()->deletion_scheduled_at);
-        Event::assertNotDispatched(UserDeletionCancelled::class);
+        $user->refresh();
+        $this->assertNull($user->deletion_scheduled_at);
+        $this->assertNull($user->orphaned_at);
+        Event::assertDispatched(UserDeletionCancelled::class);
     }
 
     private function createUser(bool $scheduled, bool $orphan = false): ConcreteUser

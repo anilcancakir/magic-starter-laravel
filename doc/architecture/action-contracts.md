@@ -555,7 +555,8 @@ public function send(string $phone, string $code): void;
 ```
 
 Delivers `$code` to `$phone` (E.164 format). Override with Twilio, Vonage, AWS SNS, or any other
-SMS gateway. It never receives an email address.
+SMS gateway. It never receives an email address. The default masks the number in the log line, all but
+its last two digits, and while it is bound a phone is never named in `identity_code_channel`.
 
 ---
 

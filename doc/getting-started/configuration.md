@@ -185,6 +185,7 @@ Every key available in `config/magic-starter.php`:
 | `registration.requires_name` | `env('MAGIC_STARTER_REGISTRATION_REQUIRES_NAME', true)` | Whether `POST auth/register` refuses a request without a `name`, see [Registering Without a Name](../basics/authentication.md#registering-without-a-name) |
 | `otp.registration` | `env('MAGIC_STARTER_OTP_REGISTRATION', false)` | Whether a right one-time code for an unknown phone or email creates the account, see [Account Creation](../basics/authentication.md#otp-account-creation) |
 | `otp.max_sends` | `5` | Codes one recipient is sent per `otp.send_window_minutes`, whatever the IP; one IP gets half of them, rounded up |
+| `otp.max_sends_per_day` | `20` | Codes one recipient is sent in the 24 hours from the first of them, whatever the IP; one IP gets half of them, rounded up |
 | `otp.max_sends_per_ip` | `30` | Codes one IP sends to all recipients together per `otp.send_window_minutes`. Raise it when many of your users share an IP |
 | `otp.send_window_minutes` | `15` | Minutes the send limit counts over |
 | `otp.resend_seconds` | `30` | Seconds one recipient waits between two codes |

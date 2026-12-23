@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Tests\Http;
 
 use AnilcanCakir\MagicStarter\Actions\CacheOtpVerifier;
+use AnilcanCakir\MagicStarter\Support\KeyedHash;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -98,7 +99,7 @@ final class RateLimiterAddressKeyTest extends TestCase
     public function test_the_ipv4_key_is_the_address_itself(): void
     {
         $this->assertSame(
-            ['ip|203.0.113.7', '203.0.113.7|a@example.test'],
+            ['ip|203.0.113.7', '203.0.113.7|' . KeyedHash::of('a@example.test')],
             $this->keysFor('magic-starter-auth-login', 'POST', '/auth/login', '203.0.113.7'),
         );
     }
@@ -206,7 +207,7 @@ final class RateLimiterAddressKeyTest extends TestCase
         $used = $guessKey();
         Cache::put(CacheOtpVerifier::sendKey('+905550000000'), 'second-send', 300);
 
-        $this->assertSame('203.0.113.7|verify|phone|+905550000000', $without);
+        $this->assertStringStartsWith('203.0.113.7|verify|', $without);
         $this->assertSame($without . '|first-send', $first);
         $this->assertSame($first, $used);
         $this->assertSame($without . '|second-send', $guessKey());
@@ -225,7 +226,27 @@ final class RateLimiterAddressKeyTest extends TestCase
                 'phone' => $phone,
             ]);
 
-            $this->assertSame('203.0.113.7|verify|phone|' . $phone, $keys[1]);
+            $this->assertStringStartsWith('203.0.113.7|verify|', $keys[1]);
+        }
+    }
+
+    /**
+     * A limiter key reaches the cache as it is once an application turns the framework's hashing of it off.
+     */
+    public function test_no_limiter_key_holds_what_the_client_typed_about_a_person(): void
+    {
+        $keys = implode("\n", [
+            ...$this->keysFor('magic-starter-auth-login', 'POST', '/auth/login', '203.0.113.7'),
+            ...$this->keysFor('magic-starter-auth-password-reset', 'POST', '/auth/forgot-password', '203.0.113.7'),
+            ...$this->keysFor('magic-starter-guest-auth', 'POST', '/auth/guest', '203.0.113.7'),
+            ...$this->keysFor('magic-starter-otp', 'POST', '/auth/otp/send', '203.0.113.7'),
+            ...$this->keysFor('magic-starter-otp', 'POST', '/auth/otp/send', '203.0.113.7', input: ['phone' => null]),
+            ...$this->keysFor('magic-starter-otp', 'POST', '/auth/otp/verify', '203.0.113.7'),
+            ...$this->keysFor('magic-starter-support-public', 'POST', '/support/public', '203.0.113.7'),
+        ]);
+
+        foreach (['a@example.test', '905550000000', 'device-1'] as $typed) {
+            $this->assertStringNotContainsString($typed, $keys);
         }
     }
 

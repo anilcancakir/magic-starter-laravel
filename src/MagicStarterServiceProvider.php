@@ -1284,7 +1284,8 @@ class MagicStarterServiceProvider extends ServiceProvider
 
     /**
      * The `email` field as part of a limiter key, folded the way the endpoints
-     * fold it, so each spelling of one address does not get attempts of its own.
+     * fold it, so each spelling of one address does not get attempts of its own,
+     * and hashed.
      *
      * Accents, marks and characters that are not drawn go too, because a database
      * that compares by letters finds one account with and without them. The value
@@ -1294,7 +1295,7 @@ class MagicStarterServiceProvider extends ServiceProvider
     {
         $email = mb_strtolower(mb_substr(trim($this->inputKey($request, 'email')), 0, 255));
 
-        return Str::transliterate((string) preg_replace('/[\p{M}\p{C}]/u', '', $email));
+        return Support\KeyedHash::of(Str::transliterate((string) preg_replace('/[\p{M}\p{C}]/u', '', $email)));
     }
 
     /**
@@ -1377,20 +1378,21 @@ class MagicStarterServiceProvider extends ServiceProvider
      */
     private function otpGuessKey(string $recipientKey): string
     {
+        $hashed = Support\KeyedHash::of($recipientKey);
+
         // 1. The bare recipient, spelled as `recipient()` on the requests spells
         //    it, or the id of the send would not be found.
         $recipient = Str::after($recipientKey, '|');
 
-        // 2. Validation has not run yet, and a phone is a cache key as typed (an
-        //    email is hashed): one no code can be sent to is not looked up.
+        // 2. Validation has not run yet: a phone no code can be sent to is not looked up.
         if (! str_contains($recipient, '@') && ! Str::isMatch('/^\+\d{1,15}$/D', $recipient)) {
-            return $recipientKey;
+            return $hashed;
         }
 
         // 3. A random id rather than the code, which is gone once it is used.
         $sendId = Cache::get(Actions\CacheOtpVerifier::sendKey($recipient));
 
-        return is_string($sendId) ? $recipientKey . '|' . $sendId : $recipientKey;
+        return is_string($sendId) ? $hashed . '|' . $sendId : $hashed;
     }
 
     /**
@@ -1506,7 +1508,7 @@ class MagicStarterServiceProvider extends ServiceProvider
 
             return [
                 Limit::perMinute(60)->by('guest-ip|' . $address),
-                Limit::perMinute(10)->by($address . '|' . $this->inputKey($request, 'device_id')),
+                Limit::perMinute(10)->by($address . '|' . Support\KeyedHash::of($this->inputKey($request, 'device_id'))),
             ];
         });
 
@@ -1514,7 +1516,7 @@ class MagicStarterServiceProvider extends ServiceProvider
         // are checked in order, and a refusal leaves the later ones uncounted.
         RateLimiter::for('magic-starter-otp', function ($request) {
             $address = $this->addressKey($request);
-            $recipient = $this->otpRecipientKey($request);
+            $recipientKey = $this->otpRecipientKey($request);
             $guesses = (int) config('magic-starter.otp.max_guesses', 5);
 
             // 1. One address may not spray guesses over many recipients, nor
@@ -1525,17 +1527,20 @@ class MagicStarterServiceProvider extends ServiceProvider
                 return [
                     Limit::perMinute(30)->by('otp-verify-ip|' . $address),
                     Limit::perSecond($guesses, Actions\CacheOtpVerifier::TTL_SECONDS)
-                        ->by($address . '|verify|' . $this->otpGuessKey($recipient)),
+                        ->by($address . '|verify|' . $this->otpGuessKey($recipientKey)),
                 ];
             }
 
             $sends = (int) config('magic-starter.otp.max_sends', 5);
             $minutes = (int) config('magic-starter.otp.send_window_minutes', 15);
+            $daily = (int) config('magic-starter.otp.max_sends_per_day', 20);
+            $recipient = Support\KeyedHash::of($recipientKey);
 
             // 2. A send is limited per address, or one could mail everybody,
             //    and per recipient whatever address asks, or many could flood
-            //    one inbox. One address gets half of a recipient's sends,
-            //    rounded up, so it cannot keep the owner from asking. That share
+            //    one inbox. One address gets half of a recipient's sends, of the
+            //    window's and of the day's, rounded up, so it cannot keep the
+            //    owner from asking. That share
             //    is checked before the wait and counted after it, so a resend
             //    tapped too early costs none of it.
             return [
@@ -1544,9 +1549,13 @@ class MagicStarterServiceProvider extends ServiceProvider
                 Limit::perMinutes($minutes, intdiv($sends + 1, 2))
                     ->by($address . '|send|' . $recipient)
                     ->after(fn (): bool => true),
+                Limit::perDay(intdiv($daily + 1, 2))
+                    ->by($address . '|send-day|' . $recipient)
+                    ->after(fn (): bool => true),
                 Limit::perSecond(1, (int) config('magic-starter.otp.resend_seconds', 30))
                     ->by('otp-resend|' . $recipient),
                 Limit::perMinutes($minutes, $sends)->by('otp-window|' . $recipient),
+                Limit::perDay($daily)->by('otp-day|' . $recipient),
             ];
         });
 
@@ -1679,7 +1688,9 @@ class MagicStarterServiceProvider extends ServiceProvider
             if (! is_string($token)) {
                 return [
                     Limit::perHour(3)->by('ip|' . $this->addressKey($request)),
-                    Limit::perDay(3)->by('email|' . mb_strtolower(trim($this->inputKey($request, 'email')))),
+                    Limit::perDay(3)->by('email|' . Support\KeyedHash::of(
+                        mb_strtolower(trim($this->inputKey($request, 'email'))),
+                    )),
                 ];
             }
 

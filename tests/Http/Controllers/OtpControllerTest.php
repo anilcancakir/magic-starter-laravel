@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Actions\CacheOtpVerifier;
 use AnilcanCakir\MagicStarter\Http\Controllers\OtpController;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteTeam;
@@ -104,7 +105,7 @@ class OtpControllerTest extends TestCase
                 'message' => 'OTP sent successfully',
             ]);
 
-        $this->assertTrue(Cache::has('otp_+14155552671'), 'OTP must be cached for the phone number.');
+        $this->assertTrue(Cache::has(CacheOtpVerifier::key('+14155552671')), 'OTP must be cached for the phone number.');
     }
 
     /**
@@ -120,7 +121,7 @@ class OtpControllerTest extends TestCase
 
         Log::shouldHaveReceived('info')
             ->once()
-            ->withArgs(fn ($msg) => str_contains((string) $msg, 'OTP for +14155552671: '));
+            ->withArgs(fn ($msg) => preg_match('/^OTP for \*{10}71: \d{6}$/', (string) $msg) === 1);
     }
 
     /**
@@ -132,7 +133,7 @@ class OtpControllerTest extends TestCase
             'phone' => '+14155552671',
         ]);
 
-        Cache::put('otp_+14155552671', '123456', 300);
+        Cache::put(CacheOtpVerifier::key('+14155552671'), '123456', 300);
 
         $response = $this->postJson('/auth/otp/verify', [
             'phone' => '+14155552671',
@@ -148,7 +149,7 @@ class OtpControllerTest extends TestCase
                 ],
             ]);
 
-        $this->assertFalse(Cache::has('otp_+14155552671'), 'OTP must be consumed after successful verification.');
+        $this->assertFalse(Cache::has(CacheOtpVerifier::key('+14155552671')), 'OTP must be consumed after successful verification.');
     }
 
     /**
@@ -156,7 +157,7 @@ class OtpControllerTest extends TestCase
      */
     public function test_otp_verify_with_wrong_code_returns_401(): void
     {
-        Cache::put('otp_+14155552671', '123456', 300);
+        Cache::put(CacheOtpVerifier::key('+14155552671'), '123456', 300);
 
         $this->postJson('/auth/otp/verify', [
             'phone' => '+14155552671',
@@ -177,7 +178,7 @@ class OtpControllerTest extends TestCase
             'phone' => '+14155552671',
         ]);
 
-        Cache::put('otp_+14155552671', '123456', 300);
+        Cache::put(CacheOtpVerifier::key('+14155552671'), '123456', 300);
 
         // First verification succeeds
         $this->postJson('/auth/otp/verify', [
@@ -198,7 +199,7 @@ class OtpControllerTest extends TestCase
     public function test_otp_verify_with_nonexistent_phone_returns_404(): void
     {
         // OTP is cached, meaning it's valid, but no user has this phone number.
-        Cache::put('otp_+14155552671', '123456', 300);
+        Cache::put(CacheOtpVerifier::key('+14155552671'), '123456', 300);
 
         $this->postJson('/auth/otp/verify', [
             'phone' => '+14155552671',

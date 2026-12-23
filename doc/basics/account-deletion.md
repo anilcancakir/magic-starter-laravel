@@ -26,7 +26,7 @@ How an account is deleted: a request that only schedules and locks it, a grace p
 |:-----|:------|
 | Request | `DELETE {prefix}/user` (`POST` works too), `auth:sanctum`, answers `202`. |
 | Proof | `password`, or a TOTP `code` or `confirmation_token` for a password-less account. A guest without a password sends no proof. |
-| Grace period | `grace_days` days; a sign-in during it cancels the deletion, except an orphan's, see [Grace Period](#grace-period). |
+| Grace period | `grace_days` days; a sign-in during it cancels the deletion, see [Grace Period](#grace-period). |
 | Immediate | `immediately: true` queues the purge at once, unless [`allow_immediate`](#refusing-immediate-deletion) is off. |
 | Purge | `php artisan magic-starter:purge-deleted-users`; the host schedules it. |
 | Events | `UserDeletionScheduled` and `UserDeletionCancelled`. |
@@ -200,7 +200,7 @@ Signing in during the grace period cancels the deletion, by any method: password
 
 The user resource exposes `deletion_scheduled_at`, so a client that holds a token can tell that a deletion is pending.
 
-An **orphan** is an account whose identity provider deleted it: Apple's `account-deleted` [notification](social-login.md#apple-notifications) for a user with no password and no other active provider. Its deletion is scheduled without the refusals above, since nobody is left to act on them, and signing in by another method does not cancel it.
+An **orphan** is an account whose identity provider deleted it: Apple's `account-deleted` [notification](social-login.md#apple-notifications) for a user with no password, no other active provider and no mailed code to sign in with. Its deletion is scheduled without the refusals above, since nobody is left to act on them. Somebody who signs in by another way during the grace period, a code to a phone for example, still uses the account: that cancels the deletion as for any other user, and the account is no orphan any more.
 
 ---
 

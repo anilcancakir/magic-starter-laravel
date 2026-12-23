@@ -102,7 +102,9 @@ class AppleNotificationTest extends TestCase
             $table->uuid('id')->primary();
             $table->string('name');
             $table->string('email')->unique()->nullable();
+            $table->timestamp('email_verified_at')->nullable();
             $table->string('password')->nullable();
+            $table->boolean('is_guest')->default(false);
             $table->timestamps();
         });
 
@@ -282,6 +284,46 @@ class AppleNotificationTest extends TestCase
         $this->assertNotNull($account->fresh()?->revoked_at);
         $this->assertNull($account->fresh()?->refresh_token);
         $this->assertSame(0, $user->tokens()->count());
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    #[DataProvider('mailedCodeAccounts')]
+    public function test_account_deleted_schedules_nothing_only_where_a_mailed_code_still_signs_in(
+        array $attributes,
+        bool $emailOtp,
+        bool $scheduled,
+    ): void {
+        $this->fakeAppleKeys();
+        config(['magic-starter.features' => [
+            Features::socialLogin(),
+            ...($emailOtp ? [Features::emailOtp()] : []),
+        ]]);
+        [$user, $account] = $this->appleUser(password: null);
+        $user->forceFill(['email' => 'jane@example.com', 'email_verified_at' => now(), ...$attributes])->save();
+
+        $this->notify($this->payload('account-deleted'))->assertOk();
+
+        $user->refresh();
+        $this->assertSame($scheduled, $user->getAttribute('deletion_scheduled_at') !== null);
+        $this->assertSame($scheduled, $user->getAttribute('orphaned_at') !== null);
+        $this->assertNotNull($account->fresh()?->revoked_at);
+        $this->assertSame(0, $user->tokens()->count());
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, bool, bool}>
+     */
+    public static function mailedCodeAccounts(): iterable
+    {
+        yield 'a proven address' => [[], true, false];
+        yield 'the feature off' => [[], false, true];
+        yield 'an unproven address' => [['email_verified_at' => null], true, true];
+        yield 'no address' => [['email' => null], true, true];
+        yield 'a guest, which no code signs in' => [['is_guest' => true], true, true];
+        // Apple stops forwarding to its relay address with the account.
+        yield 'an Apple relay address' => [['email' => 'Jane@PrivateRelay.AppleId.com'], true, true];
     }
 
     public function test_account_deleted_that_schedules_a_deletion_revokes_the_tokens_once(): void

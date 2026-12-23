@@ -2,6 +2,8 @@
 
 namespace AnilcanCakir\MagicStarter\Support;
 
+use AnilcanCakir\MagicStarter\Actions\LogOtpProvider;
+use AnilcanCakir\MagicStarter\Contracts\SendsOtpCodes;
 use AnilcanCakir\MagicStarter\Features;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Str;
@@ -30,7 +32,7 @@ final readonly class IdentityCodeRecipient
     /**
      * Null when the account confirms another way (a password, a confirmed second
      * factor, or nothing at all as a guest), or holds no address on a channel
-     * that is on.
+     * that is on and delivers: the default phone sender only writes to the log.
      */
     public static function for(Authenticatable $user): ?self
     {
@@ -49,7 +51,11 @@ final readonly class IdentityCodeRecipient
 
         $phone = (string) ($user->phone ?? '');
 
-        if (Features::hasPhoneOtpFeatures() && $phone !== '') {
+        // The exact class: a host's own sender may extend the default one.
+        if (Features::hasPhoneOtpFeatures()
+            && $phone !== ''
+            && app(SendsOtpCodes::class)::class !== LogOtpProvider::class
+        ) {
             return new self('phone', $phone);
         }
 

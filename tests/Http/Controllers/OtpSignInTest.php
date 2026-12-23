@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Actions\Exceptions\OtpSignInRefused;
+use AnilcanCakir\MagicStarter\Actions\LogOtpProvider;
 use AnilcanCakir\MagicStarter\Actions\SendEmailOtpCode;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesOtpUsers;
 use AnilcanCakir\MagicStarter\Contracts\SendsEmailOtpCodes;
@@ -1015,6 +1016,63 @@ final class OtpSignInTest extends TestCase
         $this->requestCode([$field => $recipient])->assertOk();
     }
 
+    /**
+     * An address nobody holds is refused at the same send with the same answer, so the cap tells nothing about one.
+     */
+    #[DataProvider('recipients')]
+    public function test_a_recipient_gets_a_day_of_codes_across_addresses(string $field, string $recipient): void
+    {
+        config(['magic-starter.otp.max_sends_per_day' => 3]);
+        $this->freezeSecond();
+        $this->makeUser(['email_verified_at' => now()]);
+
+        $unknown = $field === 'email' ? 'nobody@example.com' : '+14155550000';
+
+        foreach (range(1, 3) as $ignored) {
+            $this->requestCode([$field => $recipient])->assertOk();
+            $this->requestCode([$field => $unknown])->assertOk();
+            $this->travel(1)->hours();
+        }
+
+        $known = $this->requestCode([$field => $recipient])
+            ->assertTooManyRequests()
+            ->assertHeader('Retry-After', 21 * 3600);
+        $other = $this->requestCode([$field => $unknown])
+            ->assertTooManyRequests()
+            ->assertHeader('Retry-After', 21 * 3600);
+        $this->assertSame($known->json('message'), $other->json('message'));
+
+        $this->travel(21)->hours();
+        $this->requestCode([$field => $recipient])->assertOk();
+    }
+
+    public function test_one_address_gets_half_of_a_recipients_day(): void
+    {
+        config(['magic-starter.otp.max_sends_per_day' => 3]);
+
+        foreach (range(1, 2) as $ignored) {
+            $this->requestCode(['email' => self::EMAIL], address: '203.0.113.7')->assertOk();
+            $this->travel(1)->hours();
+        }
+
+        $this->requestCode(['email' => self::EMAIL], address: '203.0.113.7')->assertTooManyRequests();
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+    }
+
+    public function test_a_config_from_before_the_day_limit_gets_twenty(): void
+    {
+        $otp = config('magic-starter.otp');
+        unset($otp['max_sends_per_day']);
+        config(['magic-starter.otp' => $otp]);
+
+        foreach (range(1, 20) as $ignored) {
+            $this->requestCode(['email' => self::EMAIL])->assertOk();
+            $this->travel(20)->minutes();
+        }
+
+        $this->requestCode(['email' => self::EMAIL])->assertTooManyRequests();
+    }
+
     public function test_the_case_of_an_email_opens_no_second_send_budget(): void
     {
         $this->requestCode(['email' => self::EMAIL])->assertOk();
@@ -1264,6 +1322,23 @@ final class OtpSignInTest extends TestCase
             ]],
             'an unverified email' => [['email_verified_at' => null]],
         ];
+    }
+
+    /**
+     * The default sender only writes a log line, so nobody would ever get the code.
+     */
+    public function test_a_phone_is_no_channel_while_no_sender_is_bound(): void
+    {
+        $user = $this->makeUser(['password' => null, 'phone' => self::PHONE]);
+        $headers = $this->bearer($user);
+        $this->getJson('/auth/user', $headers)->assertJsonPath('data.identity_code_channel', 'phone');
+
+        $this->app->bind(SendsOtpCodes::class, LogOtpProvider::class);
+
+        $this->getJson('/auth/user', $headers)->assertJsonPath('data.identity_code_channel', null);
+        $this->confirmIdentity('123456', $headers)
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.code.0', __('magic-starter::social.step_up_required'));
     }
 
     public function test_guesses_are_limited_per_account(): void

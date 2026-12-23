@@ -975,21 +975,24 @@ class ScheduleUserDeletionTest extends TestCase
     }
 
     /**
-     * An orphan's schedule is not the user's to cancel: the provider deleted the
-     * identity, so a sign-in by another method leaves it standing.
+     * The provider deleted the identity, not the person: whoever signs in by
+     * another method still uses the account.
      */
-    public function test_a_sign_in_does_not_cancel_an_orphan_schedule(): void
+    public function test_a_sign_in_cancels_an_orphan_schedule(): void
     {
         $user = $this->createUser('orphan@example.test');
         $this->app->make(SchedulesUserDeletion::class)->schedule($user, orphan: true);
 
-        $response = $this->postJson('/login', [
+        $this->postJson('/login', [
             'email' => 'orphan@example.test',
             'password' => 'Password123',
-        ])->assertOk();
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.deletion_cancelled', true);
 
-        $this->assertArrayNotHasKey('deletion_cancelled', $response->json('data'));
-        $this->assertNotNull($user->refresh()->deletion_scheduled_at);
+        $user->refresh();
+        $this->assertNull($user->deletion_scheduled_at);
+        $this->assertNull($user->orphaned_at);
     }
 
     /**

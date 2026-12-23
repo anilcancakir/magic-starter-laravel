@@ -162,7 +162,8 @@ The route prefix is read from `config('magic-starter.route_prefix')` (default: `
 | `magic-starter-guest-auth` | 60 / minute | `ip` |
 | `magic-starter-otp` (send) | `otp.max_sends_per_ip` / `otp.send_window_minutes` | `ip` |
 | `magic-starter-otp` (send) | half of `otp.max_sends`, rounded up / `otp.send_window_minutes` | `ip\|send\|recipient` |
-| `magic-starter-otp` (send) | 1 / `otp.resend_seconds` and `otp.max_sends` / `otp.send_window_minutes` | `recipient` |
+| `magic-starter-otp` (send) | half of `otp.max_sends_per_day`, rounded up / day | `ip\|send-day\|recipient` |
+| `magic-starter-otp` (send) | 1 / `otp.resend_seconds`, `otp.max_sends` / `otp.send_window_minutes` and `otp.max_sends_per_day` / day | `recipient` |
 | `magic-starter-otp` (verify) | 30 / minute | `ip` |
 | `magic-starter-otp` (verify) | `otp.max_guesses` / 5 minutes | `ip\|verify\|recipient\|send id` |
 | `magic-starter-confirm-identity` | `otp.max_guesses` / 5 minutes | `user.id` |
@@ -179,7 +180,7 @@ The route prefix is read from `config('magic-starter.route_prefix')` (default: `
 | `magic-starter-announcements` | 60 / minute | `ip` (IPv6 by /64) |
 | `magic-starter-push-test` | 5 / minute | `user.id` or `ip` |
 
-The request field in a key counts as empty unless it is a string: a limiter runs before validation. `email` is cut to 255 characters, lowercased and stripped of accents and marks first, so the usual spellings of one address share a bucket; the limit per IP holds for the rest.
+The request field in a key counts as empty unless it is a string: a limiter runs before validation. `email` is cut to 255 characters, lowercased and stripped of accents and marks first, so the usual spellings of one address share a bucket; the limit per IP holds for the rest. An email, a phone number and a device id enter a key as a hash keyed with `APP_KEY`, never as typed.
 
 The two-factor challenge counts every request with a live challenge for an account, right codes included. A person who has used the 20 of an hour waits for it to end; their other devices stay signed in. The challenge a [sign-in handoff](../basics/sign-in-handoff.md) returns counts apart from a sign-in's, with the same numbers. `Retry-After` names the limit that refused, so it can say a minute first and the rest of the hour on the next try.
 
