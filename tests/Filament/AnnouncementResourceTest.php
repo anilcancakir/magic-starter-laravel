@@ -274,17 +274,44 @@ class AnnouncementResourceTest extends FilamentTestCase
                 'Title (TR): -',
                 'Platforms: All',
                 'Users can dismiss it: Yes',
-                'Ends at: Jan 10, 2027 9:00 AM',
+                'Ends at: Jan 10, 2027 9:00:00 AM',
             ], $changed)
             ->assertTableColumnStateSet('new_state', [
                 'Title (TR): Bakım',
                 'Platforms: iOS',
                 'Users can dismiss it: No',
-                'Ends at: Jan 10, 2027 10:00 AM',
+                'Ends at: Jan 10, 2027 10:00:00 AM',
             ], $changed)
             ->assertTableColumnStateSet('old_state', null, $created)
             ->assertTableColumnStateSet('new_state', null, $deleted)
             ->assertDontSeeHtml('<b>Back</b>');
+    }
+
+    public function test_the_history_names_a_change_smaller_than_a_minute_or_that_reads_alike(): void
+    {
+        config()->set('magic-starter.admin.timezone', 'UTC');
+        $staff = $this->staff();
+        $announcement = Announcement::factory()->create([
+            'title' => ['en' => 'Maintenance'],
+            'starts_at' => '2027-01-10 05:00:15',
+            'ends_at' => '2027-01-10 06:00:00',
+        ]);
+        $before = $announcement->historyState();
+        $announcement->update(['title' => ['en' => 'Maintenance', 'tr' => '-'], 'starts_at' => '2027-01-10 05:00:45']);
+        $announcement->recordChange($staff, $before);
+
+        Livewire::actingAs($staff)->test(ChangesRelationManager::class, [
+            'ownerRecord' => $announcement,
+            'pageClass' => EditAnnouncement::class,
+        ])
+            ->assertTableColumnStateSet('old_state', [
+                'Title (TR): -',
+                'Starts at: Jan 10, 2027 5:00:15 AM',
+            ], $announcement->changes()->sole())
+            ->assertTableColumnStateSet('new_state', [
+                'Title (TR): -',
+                'Starts at: Jan 10, 2027 5:00:45 AM',
+            ], $announcement->changes()->sole());
     }
 
     public function test_the_pages_of_a_live_and_a_withdrawn_announcement_carry_the_history(): void

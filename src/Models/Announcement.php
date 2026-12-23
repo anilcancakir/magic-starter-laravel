@@ -59,6 +59,15 @@ class Announcement extends Model
     /** The longest body in one locale, in characters. */
     public const BODY_MAX_LENGTH = 1000;
 
+    /**
+     * The column's default, so a notice created without the flag says before a reload what was stored.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'dismissible' => true,
+    ];
+
     /** @var list<string> */
     protected $fillable = [
         'title',

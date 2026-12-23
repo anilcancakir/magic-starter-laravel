@@ -90,22 +90,29 @@ class ChangesRelationManager extends RelationManager
             ->unique()
             ->values()
             ->all();
-        $old = $change->old_state === null ? null : $this->lines($change->old_state, $locales);
-        $new = $change->new_state === null ? null : $this->lines($change->new_state, $locales);
+        [$old, $new] = [$change->old_state, $change->new_state];
 
-        // Both sides list the same fields in the same order, so a line differs exactly where its field does.
+        // The stored values are compared, because two of them can read alike in words.
+        $side = fn (?array $state): ?array => $state === null ? null : array_values(array_filter(
+            $this->lines($state, $locales),
+            static fn (string $field): bool => $old === null
+                || $new === null
+                || data_get($old, $field) !== data_get($new, $field),
+            ARRAY_FILTER_USE_KEY,
+        ));
+
         return [
-            'old_state' => $old === null ? null : array_values(array_diff_assoc($old, $new ?? [])),
-            'new_state' => $new === null ? null : array_values(array_diff_assoc($new, $old ?? [])),
+            'old_state' => $side($old),
+            'new_state' => $side($new),
         ];
     }
 
     /**
-     * A state in the words of the form, a line per field and per locale.
+     * A state in the words of the form, a line per field and per locale, keyed by where the state holds it.
      *
      * @param  array<string, mixed>  $state
      * @param  list<string>  $locales
-     * @return list<string>
+     * @return array<string, string>
      */
     protected function lines(array $state, array $locales): array
     {
@@ -115,12 +122,12 @@ class ChangesRelationManager extends RelationManager
         );
         $moment = static fn (string $at): string => Carbon::parse($at)
             ->setTimezone(FilamentTimezone::get())
-            ->isoFormat('ll LT');
+            ->isoFormat('ll LTS');
         $lines = [];
 
         foreach (['title', 'body'] as $field) {
             foreach ($locales as $locale) {
-                $lines[] = $label($field, $locale) . ': ' . ($state[$field][$locale] ?? '-');
+                $lines[$field . '.' . $locale] = $label($field, $locale) . ': ' . ($state[$field][$locale] ?? '-');
             }
         }
 
@@ -131,14 +138,15 @@ class ChangesRelationManager extends RelationManager
 
         return [
             ...$lines,
-            $label('severity') . ': ' . AnnouncementSeverity::from($state['severity'])->label(),
-            $label('audience') . ': ' . (AnnouncementAudiences::options()[$state['audience']] ?? $state['audience']),
-            $label('platforms') . ': ' . (implode(', ', $platforms)
-                ?: __('magic-starter::admin_misc.announcements.all_platforms')),
-            $label('dismissible') . ': ' . __('magic-starter::admin_misc.announcements.history.'
-                . ($state['dismissible'] ? 'yes' : 'no')),
-            $label('starts_at') . ': ' . $moment($state['starts_at']),
-            $label('ends_at') . ': ' . $moment($state['ends_at']),
+            'severity' => $label('severity') . ': ' . AnnouncementSeverity::from($state['severity'])->label(),
+            'audience' => $label('audience') . ': '
+                . (AnnouncementAudiences::options()[$state['audience']] ?? $state['audience']),
+            'platforms' => $label('platforms') . ': '
+                . (implode(', ', $platforms) ?: __('magic-starter::admin_misc.announcements.all_platforms')),
+            'dismissible' => $label('dismissible') . ': '
+                . __('magic-starter::admin_misc.announcements.history.' . ($state['dismissible'] ? 'yes' : 'no')),
+            'starts_at' => $label('starts_at') . ': ' . $moment($state['starts_at']),
+            'ends_at' => $label('ends_at') . ': ' . $moment($state['ends_at']),
         ];
     }
 }

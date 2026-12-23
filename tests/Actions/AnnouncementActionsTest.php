@@ -466,6 +466,11 @@ class AnnouncementActionsTest extends TestCase
         $this->assertEquals($announcement->getKey(), $change->announcement_id);
     }
 
+    public function test_a_new_notice_knows_the_flag_its_column_defaults_to(): void
+    {
+        $this->assertTrue((new Announcement)->dismissible);
+    }
+
     public function test_deleting_the_staff_user_keeps_the_history_without_a_name(): void
     {
         Schema::enableForeignKeyConstraints();
