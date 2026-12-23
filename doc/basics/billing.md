@@ -349,7 +349,7 @@ An application that has published nothing gets an empty list, not a 404.
 
 #### Translating tier copy
 
-Copy is passed through `__()` per request, so author it as English source strings or translation keys. Every top-level string of a tier except `id`, and every string inside a list such as `features`, is translated into the request locale; a line with no translation comes back unchanged. An associative array such as `limits`, and any value that is not a string, is served as configured. A Turkish plan grid is then one entry per line in `lang/tr.json`:
+Copy is passed through `__()` per request, so author it as English source strings or translation keys. Every top-level string of a tier except `id`, and every string inside a list such as `features`, is translated into the request locale; a line with no translation comes back unchanged. An associative array such as `limits`, and any value that is not a string, is served as configured. The admin panel passes a tier's `name` through `__()` too, in its own locale, while its filters and stored values keep the tier id. A Turkish plan grid is then one entry per line in `lang/tr.json`:
 
 ```json
 {

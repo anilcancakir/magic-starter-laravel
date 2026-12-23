@@ -10,11 +10,13 @@ use AnilcanCakir\MagicStarter\Filament\Resources\Teams\Pages\ListTeams;
 use AnilcanCakir\MagicStarter\Filament\Resources\Teams\TeamResource;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Tests\Filament\FilamentTestCase;
+use AnilcanCakir\MagicStarter\Tests\Fixtures\CastTier;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -103,6 +105,24 @@ class TeamResourceTest extends FilamentTestCase
             ->assertTableColumnVisible('plan')
             ->assertTableColumnVisible('plan_status')
             ->assertCanSeeTableRecords([$team]);
+    }
+
+    public function test_the_plan_column_names_the_tier_in_the_panel_locale(): void
+    {
+        Lang::addJsonPath(__DIR__ . '/../../Fixtures/lang');
+        app()->setLocale('tr');
+        config()->set('magic-starter.features', [Features::teams(), Features::billing()]);
+        config()->set('magic-starter.billing.tier_order', ['free', 'pro']);
+        config()->set('magic-starter.billing.tiers', ['pro' => ['name' => 'Pro']]);
+        $team = $this->team($this->user('owner@example.com'));
+        $team->forceFill(['plan' => 'pro'])->save();
+
+        $list = Livewire::actingAs($this->staff())
+            ->test(ListTeams::class)
+            ->assertTableColumnFormattedStateSet('plan', 'Profesyonel', $team);
+
+        // A host that casts `plan` to an enum of its own hands the column the case, not the word.
+        $this->assertSame('Profesyonel', $list->instance()->getTable()->getColumn('plan')->formatState(CastTier::Pro));
     }
 
     public function test_the_list_has_no_create_action_and_the_table_no_bulk_actions(): void

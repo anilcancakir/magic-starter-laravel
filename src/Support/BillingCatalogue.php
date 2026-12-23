@@ -229,6 +229,32 @@ final class BillingCatalogue
     }
 
     /**
+     * The name a person reads for a tier, in the current locale; the bare id for a tier that has no name.
+     *
+     * Display only: whatever stores, filters or matches a tier uses its id.
+     */
+    public static function tierName(string $tier): string
+    {
+        $name = self::tiers()[$tier]['name'] ?? null;
+
+        return is_string($name) ? self::translatedCopy($name) : $tier;
+    }
+
+    /**
+     * One line of catalogue copy in the current locale. The configured English is the translation key, so a line
+     * with no translation comes back unchanged.
+     *
+     * `__()` falls back to the PHP translation GROUP of the same name when the JSON lookup misses, so copy that
+     * happens to read `validation` would come back as the whole validation file. Such a line is served as written.
+     */
+    public static function translatedCopy(string $line): string
+    {
+        $translated = __($line);
+
+        return is_string($translated) ? $translated : $line;
+    }
+
+    /**
      * Every product, normalised, keyed by its catalogue key in config order.
      *
      * Normalised once per distinct config (see {@see self::$normalised}),
