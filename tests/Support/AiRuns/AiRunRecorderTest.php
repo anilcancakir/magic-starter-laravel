@@ -260,7 +260,9 @@ class AiRunRecorderTest extends TestCase
         $this->migrate('add_settings_hash_to_ai_runs_table.php');
         $this->migrate('add_settings_hash_to_ai_runs_table.php');
 
-        $this->assertTrue(Schema::hasIndex('ai_runs', ['settings_hash']));
+        $this->assertTrue(Schema::hasColumn('ai_runs', 'settings_hash'));
+        // Nothing filters runs by the hash, and building an index blocks inserts on a large table.
+        $this->assertFalse(Schema::hasIndex('ai_runs', ['settings_hash']));
 
         (require __DIR__ . '/../../../database/migrations/add_settings_hash_to_ai_runs_table.php')->down();
 

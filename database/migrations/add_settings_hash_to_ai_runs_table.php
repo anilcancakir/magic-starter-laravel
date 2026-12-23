@@ -10,7 +10,9 @@ use Illuminate\Support\Facades\Schema;
  *
  * Additive only: the column is nullable and no existing row is read or
  * rewritten. An application that has not run it keeps recording runs without
- * the hash. Guarded by `hasColumn`, so a second run is a no-op.
+ * the hash. It carries no index: nothing filters runs by the hash, and building
+ * one blocks inserts on a large table. Guarded by `hasColumn`, so a second run
+ * is a no-op.
  */
 return new class extends Migration
 {
@@ -24,7 +26,7 @@ return new class extends Migration
         }
 
         Schema::table('ai_runs', function (Blueprint $table): void {
-            $table->char('settings_hash', 64)->nullable()->index();
+            $table->char('settings_hash', 64)->nullable();
         });
     }
 
@@ -38,7 +40,6 @@ return new class extends Migration
         }
 
         Schema::table('ai_runs', function (Blueprint $table): void {
-            $table->dropIndex(['settings_hash']);
             $table->dropColumn('settings_hash');
         });
     }
