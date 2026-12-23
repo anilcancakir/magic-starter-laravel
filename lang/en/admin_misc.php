@@ -327,6 +327,16 @@ return [
                 'success' => 'Announcement deleted',
             ],
         ],
+        'history' => [
+            'title' => 'History',
+            'created_at' => 'When',
+            'actor' => 'Who',
+            'old_state' => 'Before',
+            'new_state' => 'After',
+            'no_text' => '(no text)',
+            'yes' => 'Yes',
+            'no' => 'No',
+        ],
     ],
 
     'dashboard' => [

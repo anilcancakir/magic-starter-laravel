@@ -34,7 +34,7 @@ class UpdateAnnouncement implements UpdatesAnnouncements
             'updated_by' => Announcement::actorKey($user),
         ];
 
-        DB::transaction(static function () use ($announcement, $attributes): void {
+        DB::transaction(static function () use ($user, $announcement, $attributes): void {
             // The caller's copy may be stale, so the stored row decides and takes the write.
             $stored = Announcement::withTrashed()->lockForUpdate()->findOrFail($announcement->getKey());
 
@@ -44,11 +44,15 @@ class UpdateAnnouncement implements UpdatesAnnouncements
                 ]);
             }
 
+            $before = $stored->historyState();
+
             if (! $stored->update($attributes)) {
                 throw ValidationException::withMessages([
                     'announcement' => __('magic-starter::admin_misc.announcements.stopped'),
                 ]);
             }
+
+            $stored->recordChange($user, $before);
 
             $announcement->setRawAttributes($stored->getAttributes(), true);
         });

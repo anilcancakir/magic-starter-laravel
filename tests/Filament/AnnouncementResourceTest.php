@@ -2,7 +2,10 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Filament;
 
+use AnilcanCakir\MagicStarter\Contracts\CreatesAnnouncements;
+use AnilcanCakir\MagicStarter\Contracts\DeletesAnnouncements;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesAnnouncementAudience;
+use AnilcanCakir\MagicStarter\Contracts\UpdatesAnnouncements;
 use AnilcanCakir\MagicStarter\Events\AdminActionPerformed;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Filament\MagicStarterPlugin;
@@ -11,6 +14,7 @@ use AnilcanCakir\MagicStarter\Filament\Resources\Announcements\Pages\CreateAnnou
 use AnilcanCakir\MagicStarter\Filament\Resources\Announcements\Pages\EditAnnouncement;
 use AnilcanCakir\MagicStarter\Filament\Resources\Announcements\Pages\ListAnnouncements;
 use AnilcanCakir\MagicStarter\Filament\Resources\Announcements\Pages\ViewAnnouncement;
+use AnilcanCakir\MagicStarter\Filament\Resources\Announcements\RelationManagers\ChangesRelationManager;
 use AnilcanCakir\MagicStarter\Models\Announcement;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
 use Filament\Facades\Filament;
@@ -20,6 +24,7 @@ use Filament\Panel;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\SanctumServiceProvider;
 use Livewire\Livewire;
 
@@ -229,6 +234,122 @@ class AnnouncementResourceTest extends FilamentTestCase
         $this->actingAs($staff)
             ->get(AnnouncementResource::getUrl('edit', ['record' => $announcement]))
             ->assertNotFound();
+    }
+
+    public function test_the_history_shows_newest_first_what_changed_and_who_changed_it(): void
+    {
+        config()->set('magic-starter.admin.timezone', 'Europe/Istanbul');
+        Filament::bootCurrentPanel();
+        $staff = $this->staff();
+        $input = [
+            'title' => ['en' => 'Maintenance'],
+            'body' => ['en' => '<b>Back</b> at six.'],
+            'severity' => 'info',
+            'audience' => 'everyone',
+            'platforms' => null,
+            'dismissible' => true,
+            'starts_at' => '2027-01-10 05:00:00',
+            'ends_at' => '2027-01-10 06:00:00',
+        ];
+        $announcement = app(CreatesAnnouncements::class)->create($staff, $input);
+        $other = app(CreatesAnnouncements::class)->create($staff, $input);
+        app(UpdatesAnnouncements::class)->update($staff, $announcement, [
+            ...$input,
+            'title' => ['en' => 'Maintenance', 'tr' => 'Bakım'],
+            'platforms' => ['ios'],
+            'dismissible' => false,
+            'ends_at' => '2027-01-10 07:00:00',
+        ]);
+        app(DeletesAnnouncements::class)->delete($staff, $announcement);
+        [$created, $changed, $deleted] = $announcement->changes()->orderBy('id')->get()->all();
+
+        Livewire::actingAs($staff)->test(ChangesRelationManager::class, [
+            'ownerRecord' => $announcement,
+            'pageClass' => ViewAnnouncement::class,
+        ])
+            ->assertCanSeeTableRecords([$deleted, $changed, $created], inOrder: true)
+            ->assertCanNotSeeTableRecords($other->changes()->get())
+            ->assertTableColumnStateSet('actor', 'staff', $changed)
+            ->assertTableColumnStateSet('old_state', [
+                'Title (TR): (no text)',
+                'Platforms: All',
+                'Users can dismiss it: Yes',
+                'Ends at: Jan 10, 2027 9:00:00 AM',
+            ], $changed)
+            ->assertTableColumnStateSet('new_state', [
+                'Title (TR): Bakım',
+                'Platforms: iOS',
+                'Users can dismiss it: No',
+                'Ends at: Jan 10, 2027 10:00:00 AM',
+            ], $changed)
+            ->assertTableColumnStateSet('old_state', null, $created)
+            ->assertTableColumnStateSet('new_state', null, $deleted)
+            ->assertDontSeeHtml('<b>Back</b>');
+    }
+
+    public function test_the_history_names_a_change_smaller_than_a_minute_or_that_reads_alike(): void
+    {
+        config()->set('magic-starter.admin.timezone', 'UTC');
+        $staff = $this->staff();
+        $announcement = Announcement::factory()->create([
+            'title' => ['en' => 'Maintenance'],
+            'starts_at' => '2027-01-10 05:00:15',
+            'ends_at' => '2027-01-10 06:00:00',
+        ]);
+        $before = $announcement->historyState();
+        $announcement->update(['title' => ['en' => 'Maintenance', 'tr' => '-'], 'starts_at' => '2027-01-10 05:00:45']);
+        $announcement->recordChange($staff, $before);
+
+        Livewire::actingAs($staff)->test(ChangesRelationManager::class, [
+            'ownerRecord' => $announcement,
+            'pageClass' => EditAnnouncement::class,
+        ])
+            ->assertTableColumnStateSet('old_state', [
+                'Title (TR): (no text)',
+                'Starts at: Jan 10, 2027 5:00:15 AM',
+            ], $announcement->changes()->sole())
+            ->assertTableColumnStateSet('new_state', [
+                'Title (TR): -',
+                'Starts at: Jan 10, 2027 5:00:45 AM',
+            ], $announcement->changes()->sole());
+    }
+
+    public function test_the_pages_of_a_live_and_a_withdrawn_announcement_carry_the_history(): void
+    {
+        $staff = $this->staff();
+        $announcement = Announcement::factory()->create();
+
+        $this->actingAs($staff)
+            ->get(AnnouncementResource::getUrl('edit', ['record' => $announcement]))
+            ->assertSeeLivewire(ChangesRelationManager::class);
+
+        app(DeletesAnnouncements::class)->delete($staff, $announcement);
+
+        $this->get(AnnouncementResource::getUrl('view', ['record' => $announcement]))
+            ->assertSeeLivewire(ChangesRelationManager::class);
+    }
+
+    public function test_a_save_refreshes_the_history_on_the_page(): void
+    {
+        $announcement = Announcement::factory()->create();
+
+        Livewire::actingAs($this->staff())
+            ->test(EditAnnouncement::class, ['record' => $announcement->getKey()])
+            ->fillForm(['title' => ['en' => 'Moved']])
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->assertDispatched(ChangesRelationManager::ANNOUNCEMENT_SAVED);
+    }
+
+    public function test_the_panel_hides_the_history_until_its_migration_has_run(): void
+    {
+        Schema::drop('announcement_changes');
+        $announcement = Announcement::factory()->create();
+
+        $this->actingAs($this->staff())
+            ->get(AnnouncementResource::getUrl('edit', ['record' => $announcement]))
+            ->assertOk()
+            ->assertDontSeeLivewire(ChangesRelationManager::class);
     }
 
     public function test_a_host_audience_is_offered_only_while_a_resolver_is_bound(): void

@@ -226,6 +226,7 @@ class InstallCommand extends Command
         ],
         'announcements' => [
             'create_announcements_table.php',
+            'create_announcement_changes_table.php',
         ],
         // Attempts point at runs, so the runs table is stamped first.
         'ai-runs' => [

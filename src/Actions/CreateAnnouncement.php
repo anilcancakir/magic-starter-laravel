@@ -9,6 +9,7 @@ use AnilcanCakir\MagicStarter\Models\Announcement;
 use AnilcanCakir\MagicStarter\Support\AnnouncementAudiences;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -32,20 +33,25 @@ class CreateAnnouncement implements CreatesAnnouncements
     public function create(Authenticatable $user, array $input): Model
     {
         $actor = Announcement::actorKey($user);
-
-        $announcement = Announcement::query()->create([
+        $attributes = [
             ...$this->attributes($input),
             'created_by' => $actor,
             'updated_by' => $actor,
-        ]);
+        ];
 
-        if (! $announcement->exists) {
-            throw ValidationException::withMessages([
-                'announcement' => __('magic-starter::admin_misc.announcements.stopped'),
-            ]);
-        }
+        return DB::transaction(static function () use ($user, $attributes): Announcement {
+            $announcement = Announcement::query()->create($attributes);
 
-        return $announcement;
+            if (! $announcement->exists) {
+                throw ValidationException::withMessages([
+                    'announcement' => __('magic-starter::admin_misc.announcements.stopped'),
+                ]);
+            }
+
+            $announcement->recordChange($user, null);
+
+            return $announcement;
+        });
     }
 
     /**

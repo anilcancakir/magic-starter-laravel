@@ -9,6 +9,7 @@ use AnilcanCakir\MagicStarter\Contracts\UpdatesAnnouncements;
 use AnilcanCakir\MagicStarter\Enums\AnnouncementPlatform;
 use AnilcanCakir\MagicStarter\Enums\AnnouncementSeverity;
 use AnilcanCakir\MagicStarter\Models\Announcement;
+use AnilcanCakir\MagicStarter\Models\AnnouncementChange;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteTeam;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
@@ -21,6 +22,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 
 /**
  * The write contracts staff publish announcements through: what they refuse,
@@ -44,6 +46,13 @@ class AnnouncementActionsTest extends TestCase
         });
 
         (require __DIR__ . '/../../database/migrations/create_announcements_table.php')->up();
+    }
+
+    protected function tearDown(): void
+    {
+        AnnouncementChange::flushEventListeners();
+
+        parent::tearDown();
     }
 
     public function test_create_stores_the_notice_and_who_wrote_it(): void
@@ -305,6 +314,198 @@ class AnnouncementActionsTest extends TestCase
         $announcement = $this->create(new GenericUser(['id' => (new ConcreteTeam)->newUniqueId()]));
 
         $this->assertNull($announcement->fresh()->created_by);
+    }
+
+    public function test_every_change_leaves_who_made_it_and_what_it_replaced(): void
+    {
+        $this->migrateHistory();
+        [$author, $editor, $withdrawer] = [$this->staff(), $this->staff(), $this->staff()];
+
+        $announcement = $this->create($author, ['platforms' => ['web', 'ios']]);
+        app(UpdatesAnnouncements::class)->update($editor, $announcement, $this->input([
+            'title' => ['tr' => 'Bakım', 'en' => 'Moved'],
+            'ends_at' => '2027-01-10T10:00:00+03:00',
+        ]));
+        app(DeletesAnnouncements::class)->delete($withdrawer, $announcement);
+
+        $first = [
+            'title' => ['en' => 'Maintenance'],
+            'body' => ['en' => 'Back at six.'],
+            'severity' => 'info',
+            'audience' => 'everyone',
+            'platforms' => ['ios', 'web'],
+            'dismissible' => true,
+            'starts_at' => '2027-01-10T05:00:00Z',
+            'ends_at' => '2027-01-10T06:00:00Z',
+        ];
+        $second = [
+            ...$first,
+            'title' => ['en' => 'Moved', 'tr' => 'Bakım'],
+            'platforms' => null,
+            'ends_at' => '2027-01-10T07:00:00Z',
+        ];
+        $changes = $announcement->changes()->orderBy('id')->get();
+        $this->assertEquals([null, $first, $second], $changes->pluck('old_state')->all());
+        $this->assertEquals([$first, $second, null], $changes->pluck('new_state')->all());
+        $this->assertSame(
+            [$author->getKey(), $editor->getKey(), $withdrawer->getKey()],
+            $changes->pluck('changed_by')->all(),
+        );
+        $this->assertNotNull($changes[0]->created_at);
+    }
+
+    public function test_a_save_that_changes_nothing_and_a_second_delete_leave_no_history(): void
+    {
+        $this->migrateHistory();
+        $input = ['title' => ['en' => 'Maintenance', 'tr' => 'Bakım'], 'platforms' => ['ios', 'web']];
+        $announcement = $this->create($this->staff(), $input);
+
+        app(UpdatesAnnouncements::class)->update($this->staff(), $announcement, $this->input([
+            'title' => ['tr' => 'Bakım', 'en' => 'Maintenance'],
+            'platforms' => ['web', 'ios'],
+        ]));
+        $this->assertSame(1, AnnouncementChange::query()->count());
+
+        app(DeletesAnnouncements::class)->delete($this->staff(), $announcement);
+        app(DeletesAnnouncements::class)->delete($this->staff(), $announcement);
+        $this->assertSame(2, AnnouncementChange::query()->count());
+    }
+
+    /**
+     * Loosely compared, `1e3` and `1000` are one number, and these are two titles.
+     */
+    public function test_texts_that_read_as_one_number_are_a_change(): void
+    {
+        $this->migrateHistory();
+        $announcement = $this->create($this->staff(), ['title' => ['en' => '1e3']]);
+
+        app(UpdatesAnnouncements::class)->update($this->staff(), $announcement, $this->input([
+            'title' => ['en' => '1000'],
+        ]));
+
+        $this->assertSame(2, AnnouncementChange::query()->count());
+    }
+
+    public function test_a_refused_write_leaves_no_history(): void
+    {
+        $this->migrateHistory();
+        $announcement = $this->create($this->staff());
+        Announcement::creating(static fn (): bool => false);
+        Announcement::updating(static fn (): bool => false);
+
+        $this->assertRefused('announcement', fn () => $this->create($this->staff()));
+        $this->assertRefused('announcement', fn () => app(UpdatesAnnouncements::class)->update(
+            $this->staff(),
+            $announcement,
+            $this->input(['title' => ['en' => 'Moved']]),
+        ));
+        $this->assertRefused(
+            'announcement',
+            fn () => app(DeletesAnnouncements::class)->delete($this->staff(), $announcement),
+        );
+
+        $this->assertSame(1, AnnouncementChange::query()->count());
+    }
+
+    public function test_a_change_whose_history_cannot_be_written_is_not_made(): void
+    {
+        $this->migrateHistory();
+        $announcement = $this->create($this->staff());
+        AnnouncementChange::creating(static fn () => throw new RuntimeException('History down.'));
+
+        $writes = [
+            fn () => $this->create($this->staff()),
+            fn () => app(UpdatesAnnouncements::class)->update(
+                $this->staff(),
+                $announcement,
+                $this->input(['title' => ['en' => 'Moved']]),
+            ),
+            fn () => app(DeletesAnnouncements::class)->delete($this->staff(), $announcement),
+        ];
+
+        foreach ($writes as $write) {
+            $this->assertThrows($write, RuntimeException::class);
+        }
+
+        $this->assertSame(['en' => 'Maintenance'], Announcement::query()->sole()->title);
+    }
+
+    public function test_a_change_whose_history_a_listener_cancels_is_not_made(): void
+    {
+        $this->migrateHistory();
+        $announcement = $this->create($this->staff());
+        AnnouncementChange::creating(static fn (): bool => false);
+
+        $this->assertThrows(
+            fn () => app(UpdatesAnnouncements::class)->update(
+                $this->staff(),
+                $announcement,
+                $this->input(['title' => ['en' => 'Moved']]),
+            ),
+            RuntimeException::class,
+        );
+
+        $this->assertSame(['en' => 'Maintenance'], Announcement::query()->sole()->title);
+    }
+
+    /**
+     * An action of the app's own that deletes for good: the row is gone, and was never trashed.
+     */
+    public function test_a_notice_deleted_for_good_leaves_its_history(): void
+    {
+        $this->migrateHistory();
+        $staff = $this->staff();
+        $announcement = $this->create($staff);
+        $before = $announcement->historyState();
+
+        $announcement->forceDelete();
+        $announcement->recordChange($staff, $before);
+
+        $change = AnnouncementChange::query()->whereNull('new_state')->sole();
+        $this->assertEquals($before, $change->old_state);
+        $this->assertEquals($announcement->getKey(), $change->announcement_id);
+    }
+
+    public function test_a_new_notice_knows_the_flag_its_column_defaults_to(): void
+    {
+        $this->assertTrue((new Announcement)->dismissible);
+    }
+
+    public function test_deleting_the_staff_user_keeps_the_history_without_a_name(): void
+    {
+        Schema::enableForeignKeyConstraints();
+        $this->migrateHistory();
+        $staff = $this->staff();
+        $this->create($staff);
+
+        $staff->delete();
+
+        $change = AnnouncementChange::query()->sole();
+        $this->assertNull($change->changed_by);
+        $this->assertNull($change->actor);
+        $this->assertSame('Maintenance', $change->new_state['title']['en']);
+    }
+
+    /**
+     * An application that updated the package and has not run the new migration.
+     */
+    public function test_without_the_history_table_everything_is_saved_as_before(): void
+    {
+        $announcement = $this->create($this->staff());
+        app(UpdatesAnnouncements::class)->update($this->staff(), $announcement, $this->input([
+            'title' => ['en' => 'Moved'],
+        ]));
+        $this->assertSame(['en' => 'Moved'], Announcement::query()->sole()->title);
+
+        app(DeletesAnnouncements::class)->delete($this->staff(), $announcement);
+
+        $this->assertSoftDeleted($announcement);
+        $this->assertFalse(Schema::hasTable('announcement_changes'));
+    }
+
+    private function migrateHistory(): void
+    {
+        (require __DIR__ . '/../../database/migrations/create_announcement_changes_table.php')->up();
     }
 
     private function staff(): ConcreteUser

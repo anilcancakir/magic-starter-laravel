@@ -202,8 +202,9 @@ jobs:
       # AiModel rides along: its first-save race commits from a second connection, which SQLite cannot show.
       # AiPromptOverride rides along: only PostgreSQL aborts the save when a racing first save took its key.
       # PushDevice rides along: a report locks its access token, and a second connection tries to delete it.
+      # Announcement rides along: its history compares states read back from real json columns.
       - name: Run support tests
-        run: vendor/bin/phpunit --filter 'Support|AiRunResource|RewriteStoredClassNames|DeviceCode|MinimumBuild|RemoteSwitch|AiModel|PushDevice|AiPromptOverride'
+        run: vendor/bin/phpunit --filter 'Support|AiRunResource|RewriteStoredClassNames|DeviceCode|MinimumBuild|RemoteSwitch|AiModel|PushDevice|AiPromptOverride|Announcement'
 
   lint:
     runs-on: ubuntu-latest
