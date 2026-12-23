@@ -124,17 +124,34 @@ class SupportArticle extends Model
      */
     public static function publicUrl(string $slug, string $locale): ?string
     {
-        $page = config('magic-starter.support.articles.public_url');
+        $page = self::configuredText(config('magic-starter.support.articles.public_url'), $locale);
 
-        if (is_array($page)) {
-            $page = $page[$locale] ?? $page[(string) config('magic-starter.defaults.locale')] ?? null;
+        return $page === null ? null : "{$page}#{$slug}";
+    }
+
+    /**
+     * The section's name for a reader in the locale, or null while none is configured.
+     *
+     * `magic-starter.support.articles.section_labels` maps a stored section key to one label for
+     * every locale or to labels keyed by locale, read like {@see self::publicUrl()}.
+     */
+    public static function sectionLabel(string $section, string $locale): ?string
+    {
+        $labels = (array) config('magic-starter.support.articles.section_labels');
+
+        return self::configuredText($labels[$section] ?? null, $locale);
+    }
+
+    /**
+     * A config value that is one text for every locale, or texts keyed by locale with the default locale's as fallback.
+     */
+    private static function configuredText(mixed $value, string $locale): ?string
+    {
+        if (is_array($value)) {
+            $value = $value[$locale] ?? $value[(string) config('magic-starter.defaults.locale')] ?? null;
         }
 
-        if (! is_string($page) || $page === '') {
-            return null;
-        }
-
-        return "{$page}#{$slug}";
+        return is_string($value) && $value !== '' ? $value : null;
     }
 
     /**

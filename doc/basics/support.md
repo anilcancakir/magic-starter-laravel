@@ -30,6 +30,7 @@ Customer conversations the package records and staff answer from the admin panel
 | Signed in | `GET` and `POST {prefix}/support/conversations`, `GET {prefix}/support/conversations/{conversation}`, `POST` to its `messages` and `seen`. |
 | Visitor | `POST {prefix}/support/public/conversations`, then the thread at `{prefix}/support/public/thread/{token}`. |
 | Opening a conversation | A `topic` from `support.topics` and a `body`. |
+| Help page | `GET {prefix}/support/article-sections` and `GET {prefix}/support/articles/{slug}`, while `support.articles.enabled` is on (see [Knowledge Base](#knowledge-base)). |
 | Staff | Answer from the admin panel; the reply action does not authorize its staff argument, the panel gate does. |
 | AI desk | Off until the host binds `RespondsToSupport`. |
 | Override | `RepliesToSupport` and `ChangesSupportConversations`. |
@@ -88,6 +89,9 @@ Signed in (`auth:sanctum`, throttle `magic-starter-support`):
 | POST | `{prefix}/support/conversations/{conversation}/messages` | Add a message, with `attachments` under `support-attachments` and `page_context` (see [Page Context](#page-context)) |
 | POST | `{prefix}/support/conversations/{conversation}/seen` | Mark the thread read |
 | POST | `{prefix}/support/conversations/{conversation}/rating` | Rate a resolved conversation (`support-csat`) |
+| GET | `{prefix}/support/articles` | Article suggestions for `search` (`support.articles.enabled`) |
+| GET | `{prefix}/support/article-sections` | The public articles by section (`support.articles.enabled`) |
+| GET | `{prefix}/support/articles/{slug}` | One public article in full (`support.articles.enabled`) |
 | GET | `{prefix}/support/feedback` | Whether the feedback card is due (`support-feedback`) |
 | POST | `{prefix}/support/feedback` | Answer or dismiss the card (`support-feedback`) |
 | GET | `{prefix}/support/conversations/{conversation}/attachments/{attachment}` | Read one file (`support-attachments`) |
@@ -140,6 +144,7 @@ A conversation belongs to its opener alone. When a visitor verifies an address t
 | `support.page_context.*` | see [Page Context](#page-context) | The page kinds a message may name, and how many |
 | `support.ai.*` | see [The AI Desk](#the-ai-desk) | The AI desk's queue, timeouts, limits and quotas |
 | `support.attachments.*` | see [Attachments](#attachments) | The disk, count, size, type and daily limits of a file |
+| `support.articles.*` | see [Knowledge Base](#knowledge-base) | The knowledge base's switch, image disk and size, public page and section labels |
 | `support.feedback.*` | see [In-app Feedback](#in-app-feedback) | The pacing and the low-score rules of the feedback card |
 
 Replying to a visitor refuses until `support.public.thread_url` is set, because the reply mail carries the link.
@@ -264,13 +269,66 @@ Remove the `RespondsToSupport` binding: every conversation then starts `open` an
 <a name="knowledge-base"></a>
 ## Knowledge Base
 
-Staff write articles in the panel; the AI desk, the public FAQ page and in-app suggestions read them. It is off until `support.articles.enabled` is true, and needs the `create_support_articles_table` migration.
+Staff write articles in the panel; the AI desk, the public FAQ page, in-app suggestions and the app's help page read them. It is off until `support.articles.enabled` is true, and needs the `create_support_articles_table` migration.
 
 - **Articles.** `SupportArticle` is global to the app: a `slug`, a `section`, a `sort`, a `visibility` (`public`, `ai_only` or `staff_only`), a `published_at` (unpublished while null; a future date goes live on time with no write), and `question` (plain text), `body` (Markdown, never HTML) and `locale_state` (`approved` or `draft`) keyed by locale. A locale is readable only while approved. The **Knowledge base** resource (`support_articles`, `src/Filament/Resources/SupportArticles`) edits them. `SupportArticleFeed` is the cached corpus every reader goes through, per audience and locale.
 - **Audience.** `SupportAudience` decides what a reader may see: `page` (the public FAQ) only `public`, `customer` (the AI agent) `public` and `ai_only`, `staff` everything. `SupportToolContext::forConversation()` reads as the customer, `forStaff()` as staff and `none()` as the page; `audience()` and `opener()` expose what a tool may read, and a tool argument never chooses either.
 - **Search.** `SearchesSupportArticles` ranks articles for one audience and locale; the bound `SupportArticleSearch` scores token overlap in PHP, and a host with an embedding index binds its own. A locale without approved text falls back to `magic-starter.defaults.locale` (`SupportArticleFeed::readable()`, the corpus every locale-aware reader uses: the default locale's order, with articles only the requested locale has after). An article answers only with a score of at least 2: one query word in its question, or two distinct query words in its body; one shared body word is no match. The AI tools `search_faq` and `get_faq_article` read through it. The package registers none: a host adds them with `SupportToolRegistry::register()`, see [Support Tools](support-tools.md).
 - **Suggestions.** `GET {prefix}/support/articles?search=&locale=` (signed in) returns up to five public matches as `id`, `slug`, `question`, an `excerpt` and a `url`, which is the requested locale's `support.articles.public_url` plus `#slug`, or null while that is unset. `public_url` is one url or an array keyed by locale; a locale with no entry links the default locale's page. The route answers 404 while the knowledge base is off, and has its own rate-limit bucket (60 a minute per caller) apart from thread reads.
 - **Images.** An editor upload is stored on `support.articles.disk` under `support-articles/`, and a save stores the disk's absolute url of one as its disk-relative path, so a change of `APP_URL` keeps every image. `RemoveSupportArticleImages` deletes an article's images when it is deleted or leaves `public`, keeping a file another article still references, and `php artisan magic-starter:support-articles:prune-images` (scheduled daily) removes uploads no article references.
+
+### Browsing from the app
+
+Both routes are registered with the suggestions, need a signed-in user and serve what the `page` audience may read. `locale` is optional and must be one of `magic-starter.supported_locales`, otherwise 422; without it the default locale answers. An article without approved text in the locale is read in the default one.
+
+`GET {prefix}/support/article-sections?locale=en`
+
+```json
+{
+    "data": [
+        {
+            "section": "billing",
+            "section_label": "Billing",
+            "articles_count": 1,
+            "articles": [
+                { "id": 3, "slug": "cancel", "question": "How do I cancel?" }
+            ]
+        }
+    ]
+}
+```
+
+- Sections come in the order of their key and articles by `sort`; an article only the requested locale has follows the others. The path sits beside `articles`, so an article may use any slug, `sections` included.
+- `section` is the key as staff typed it, and null for articles stored without one.
+- `section_label` is present only when `support.articles.section_labels` names the section: one label for every locale, or labels keyed by locale with the default locale's as fallback, `['billing' => ['en' => 'Billing', 'tr' => 'Ödemeler']]`.
+- At most 50 sections and 50 articles in each are listed. `articles_count` counts every article of the section, so it is larger than the list when some were left out; the suggestions still find those.
+
+`GET {prefix}/support/articles/{slug}?locale=en`
+
+```json
+{
+    "data": {
+        "id": 3,
+        "slug": "cancel",
+        "section": "billing",
+        "section_label": "Billing",
+        "question": "How do I cancel?",
+        "body": "Open **Billing** and choose *Cancel*.",
+        "body_format": "markdown",
+        "url": "https://example.com/faq#cancel",
+        "related": [
+            { "id": 4, "slug": "refund", "question": "How do refunds work?" }
+        ]
+    }
+}
+```
+
+- `body` is Markdown, and `body_format` is always `markdown`. Only staff write it, in the admin panel. The package does not remove HTML typed inside it, so use a Markdown renderer with raw HTML turned off. `question` is plain text.
+- An uploaded image is sent as the url `support.articles.disk` serves it at, so give that disk an absolute `url`; any other link or image stays as written. A body is cut at 50,000 characters, ending in `…`.
+- `url` is the same link the suggestions send. `related` holds up to three other articles of the section, empty for an article without one.
+- An article that is not public, not published yet, not approved or does not exist answers the same 404.
+- Placeholder tokens are filled by `ResolvesSupportArticlePlaceholders`; one the host does not know stays as written.
+- Both routes read the cached corpus, and share one rate-limit bucket (60 a minute per caller) apart from the suggestions.
 
 ### Articles on an answer
 
@@ -284,7 +342,7 @@ Each is optional; the package works with none bound.
 
 - `TranslatesSupportArticles`: the Knowledge base resource calls `queueDraft($article, $locale)` after the save commits, for each locale that has just become a draft (left empty by staff). Unbound, an empty locale stays empty and nothing is queued.
 - `ValidatesSupportArticleMarkdown`: the resource calls `validate($markdown, $visibility, $locale)` for each locale body on save, after its own image rule; every string returned is a form error. Unbound, only the package's image rule applies.
-- `ResolvesSupportArticlePlaceholders`: `SupportArticleText` calls `resolve($markdown, $locale)` before reducing an article to text, for the FAQ tools, the suggestions and the answer cards. Unbound, placeholder tokens stay as written.
+- `ResolvesSupportArticlePlaceholders`: `SupportArticleText` calls `resolve($markdown, $locale)` before reducing an article to text, for the FAQ tools, the suggestions and the answer cards, and on every question and body the browse routes send. That is one call per listed question, so keep the values at hand. Unbound, placeholder tokens stay as written.
 - `CapsSupportSpend`: `RespondToSupportConversation` reads `exceeded()` once per turn before the quota reserves, see below. Unbound, there is no cap.
 - `ResolvesSupportLocale`: `SupportHandoff::locale()` calls `locale($conversation)` first, so a host can have the desk write in the language the customer writes in rather than the account's setting; the package does no language detection itself. The AI turn, its article cards, the handoff line and the proposal lines follow the answer. An answer that is null or not one of `magic-starter.supported_locales` is ignored, and an exception it throws is reported and ignored, so it never blocks a reply or a handoff. Unbound, the desk writes in the opener's `locale`, else `app.locale`.
 

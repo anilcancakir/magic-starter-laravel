@@ -121,6 +121,7 @@ Read the matching file before you implement in that area:
 - `references/overriding.md`: overriding actions, models, routes and config; every contract with its default
 - `references/admin-panel.md`: the optional Filament admin panel, adding an app resource, eject, ops tools, its rules
 - `references/audit.md`: the audit trail, exclude and redact config, `Auditor`, pruning, what is not captured
+- `references/support-articles.md`: the knowledge base routes an in-app help page reads, the body's format, section labels, placeholders
 - `references/ai-models.md`: registering an AI task, resolving its model settings, the hash on a run, what staff may change
 - `references/remote-switches.md`: registering a capability staff can turn off, the route middleware, the client headers, `failClosed`
 - `references/billing-setup.md`: applying the billing catalogue to App Store Connect, Google Play, RevenueCat and Stripe with `asc`, `gplay`, `rc` and `stripe` from `billing:manifest`, then `billing:doctor`; vendor writes only on the owner's request

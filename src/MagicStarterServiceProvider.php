@@ -1639,6 +1639,11 @@ class MagicStarterServiceProvider extends ServiceProvider
                 return Limit::perMinute(60)->by('articles|' . $caller);
             }
 
+            // The help page is read, not typed into: its own bucket, so neither starves the other.
+            if (str_contains($path, 'support/articles/') || str_ends_with($path, 'support/article-sections')) {
+                return Limit::perMinute(60)->by('browse|' . $caller);
+            }
+
             $writes = $request->isMethod('POST') && ! str_ends_with($path, '/seen');
 
             return $writes

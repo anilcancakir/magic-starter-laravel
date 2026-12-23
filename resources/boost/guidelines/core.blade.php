@@ -145,6 +145,8 @@ public function register(): void
 | `magic-starter.admin.emails` | `[]` | Emails admitted to the admin panel (`MAGIC_STARTER_ADMIN_EMAILS`); empty admits nobody |
 | `magic-starter.admin.host` | `null` | Host the generated admin panel answers on (`MAGIC_STARTER_ADMIN_HOST`) |
 | `magic-starter.ai_models.max_tokens_cap` | `32768` | Highest max tokens an AI task's code defaults or staff may set |
+| `magic-starter.support.articles.enabled` | `false` | The knowledge base and its routes: suggestions, `support/article-sections`, `support/articles/{slug}` |
+| `magic-starter.support.articles.section_labels` | `[]` | Section key to one label, or to labels keyed by locale; sent as `section_label` |
 | `magic-starter.audit.exclude` | `[PersonalAccessToken::class]` | Model classes never audited |
 | `magic-starter.audit.redact` | `[]` | Attribute names stored as `[redacted]`, added to the built-in list |
 | `magic-starter.audit.retention_days` | `365` | Age in days past which `magic-starter:audit:prune` deletes a row |

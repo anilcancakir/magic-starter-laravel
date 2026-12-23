@@ -38,6 +38,9 @@ final class SupportArticleText
     /** Cap on an article body, long enough for any article written as an answer. */
     public const BODY_MAX_LENGTH = 4000;
 
+    /** Cap on a body handed out as Markdown, which bounds the answer and is far above any real article. */
+    public const MARKDOWN_MAX_LENGTH = 50000;
+
     private const LINK_MARKER = '[link]';
 
     private const ELLIPSIS = '…';
@@ -73,6 +76,18 @@ final class SupportArticleText
     }
 
     /**
+     * The article's body as the Markdown staff wrote, with the host's placeholder values filled in.
+     *
+     * Links, images and any HTML in it stay, so this is for a reader that renders Markdown, never for the model.
+     *
+     * @param  string|null  $locale  The language the article is read in; the app's when null.
+     */
+    public function markdown(string $markdown, ?string $locale = null): string
+    {
+        return $this->cap(mb_scrub($this->filled($markdown, $locale), 'UTF-8'), self::MARKDOWN_MAX_LENGTH);
+    }
+
+    /**
      * The payload as a provenance line naming the app and a JSON document.
      *
      * Pass only text already reduced by {@see self::line()} or {@see self::body()}.
@@ -89,12 +104,15 @@ final class SupportArticleText
             . json_encode($payload, self::JSON_FLAGS);
     }
 
+    private function filled(string $markdown, ?string $locale): string
+    {
+        return $this->placeholders?->resolve($markdown, $locale ?? app()->getLocale()) ?? $markdown;
+    }
+
     private function plain(string $markdown, ?string $locale): string
     {
         // 0. The host's values first, so they are reduced like the rest.
-        if ($this->placeholders !== null) {
-            $markdown = $this->placeholders->resolve($markdown, $locale ?? app()->getLocale());
-        }
+        $markdown = $this->filled($markdown, $locale);
 
         // 1. Valid bytes before any /u pattern, and no invisible characters.
         $text = (string) preg_replace('/\p{Cf}/u', '', mb_scrub($markdown, 'UTF-8'));
