@@ -81,6 +81,11 @@
         }
     },
     "config": {
+        "audit": {
+            "ignore": {
+                "PKSA-fzw3-cjhk-3239": "openspout 4 reader memory exhaustion: development only, through Filament, which uses the writers. Remove once Filament accepts openspout 5.16.1."
+            }
+        },
         "optimize-autoloader": true,
         "preferred-install": "dist",
         "sort-packages": true
