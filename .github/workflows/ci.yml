@@ -198,8 +198,9 @@ jobs:
       # RewriteStoredClassNames rides along: its exact-match updates are the claim to prove off SQLite.
       # DeviceCode rides along: its poll race holds the row from a second connection, which SQLite cannot show.
       # MinimumBuild rides along: only PostgreSQL aborts a transaction on the read of a table not migrated yet.
+      # AiModel rides along: its first-save race commits from a second connection, which SQLite cannot show.
       - name: Run support tests
-        run: vendor/bin/phpunit --filter 'Support|AiRunResource|RewriteStoredClassNames|DeviceCode|MinimumBuild'
+        run: vendor/bin/phpunit --filter 'Support|AiRunResource|RewriteStoredClassNames|DeviceCode|MinimumBuild|AiModel'
 
   lint:
     runs-on: ubuntu-latest
