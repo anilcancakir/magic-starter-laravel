@@ -271,7 +271,7 @@ class AnnouncementResourceTest extends FilamentTestCase
             ->assertCanNotSeeTableRecords($other->changes()->get())
             ->assertTableColumnStateSet('actor', 'staff', $changed)
             ->assertTableColumnStateSet('old_state', [
-                'Title (TR): -',
+                'Title (TR): (no text)',
                 'Platforms: All',
                 'Users can dismiss it: Yes',
                 'Ends at: Jan 10, 2027 9:00:00 AM',
@@ -305,7 +305,7 @@ class AnnouncementResourceTest extends FilamentTestCase
             'pageClass' => EditAnnouncement::class,
         ])
             ->assertTableColumnStateSet('old_state', [
-                'Title (TR): -',
+                'Title (TR): (no text)',
                 'Starts at: Jan 10, 2027 5:00:15 AM',
             ], $announcement->changes()->sole())
             ->assertTableColumnStateSet('new_state', [

@@ -335,6 +335,7 @@ return [
             'actor' => 'Kim',
             'old_state' => 'Önce',
             'new_state' => 'Sonra',
+            'no_text' => '(metin yok)',
             'yes' => 'Evet',
             'no' => 'Hayır',
         ],

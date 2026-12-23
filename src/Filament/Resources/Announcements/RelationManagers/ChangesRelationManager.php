@@ -127,7 +127,8 @@ class ChangesRelationManager extends RelationManager
 
         foreach (['title', 'body'] as $field) {
             foreach ($locales as $locale) {
-                $lines[$field . '.' . $locale] = $label($field, $locale) . ': ' . ($state[$field][$locale] ?? '-');
+                $lines[$field . '.' . $locale] = $label($field, $locale) . ': '
+                    . ($state[$field][$locale] ?? __('magic-starter::admin_misc.announcements.history.no_text'));
             }
         }
 
