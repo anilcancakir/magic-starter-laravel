@@ -13,6 +13,7 @@ use AnilcanCakir\MagicStarter\Filament\Resources\Teams\TeamResource;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\Subscription;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\BillableTeam;
+use AnilcanCakir\MagicStarter\Tests\Fixtures\CastTier;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Lang;
@@ -365,12 +366,4 @@ class SubscriptionResourceTest extends FilamentTestCase
             'quantity' => 1,
         ]);
     }
-}
-
-/**
- * A tier enum of the kind an application casts `plan` to.
- */
-enum CastTier: string
-{
-    case Pro = 'pro';
 }
