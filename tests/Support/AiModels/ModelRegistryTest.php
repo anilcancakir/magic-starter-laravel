@@ -62,6 +62,19 @@ class ModelRegistryTest extends TestCase
         $registry->define('photo.estimate', 'Again', ['junior'], new ModelSettings('junior', null, 1500));
     }
 
+    /**
+     * MySQL compares the `key` columns without case, so two such tasks would share one row.
+     */
+    public function test_a_key_that_differs_only_by_case_throws(): void
+    {
+        $registry = $this->define(new ModelSettings('junior', null, 1500));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('[Photo.Estimate] is already defined as [photo.estimate]');
+
+        $registry->define('Photo.Estimate', 'Again', ['junior'], new ModelSettings('junior', null, 1500));
+    }
+
     public function test_a_key_longer_than_its_column_throws(): void
     {
         $this->expectException(InvalidArgumentException::class);

@@ -32,8 +32,8 @@ final class ModelRegistry
     /**
      * @param  list<string>  $allowed  The models staff may choose from, by the host's own names.
      *
-     * @throws InvalidArgumentException When the key is too long or taken, an allowed model has no usable name,
-     *                                  or the defaults are not settings staff could save.
+     * @throws InvalidArgumentException When the key is too long or taken (letter case aside), an allowed model has
+     *                                  no usable name, or the defaults are not settings staff could save.
      */
     public function define(string $key, string $label, array $allowed, ModelSettings $defaults): void
     {
@@ -43,8 +43,11 @@ final class ModelRegistry
             );
         }
 
-        if (isset($this->definitions[$key])) {
-            throw new InvalidArgumentException("The AI task [{$key}] is already defined.");
+        // MySQL compares the `key` columns without case, so two such tasks would share one row.
+        foreach (array_keys($this->definitions) as $taken) {
+            if (mb_strtolower((string) $taken) === mb_strtolower($key)) {
+                throw new InvalidArgumentException("The AI task [{$key}] is already defined as [{$taken}].");
+            }
         }
 
         foreach ($allowed as $model) {
