@@ -225,6 +225,10 @@ class OneSignalChannel
      */
     private function warnWhenNobodyRegisters(bool $hasTable): void
     {
+        if ($hasTable && PushDevice::query()->exists()) {
+            return;
+        }
+
         [$reason, $message] = match (true) {
             ! $hasTable => [
                 'push_devices_table_missing',
@@ -235,14 +239,21 @@ class OneSignalChannel
                 'push_report_route_off',
                 'POST devices/push-state is off; enable the notifications and onesignal features',
             ],
-            ! PushDevice::query()->exists() => [
+            default => [
                 'push_devices_empty',
                 'no device has reported to POST devices/push-state; the client has to report its push state',
             ],
-            default => [null, ''],
         };
 
-        if ($reason === null || ! Cache::add("magic-starter:push-unsent:{$reason}", true, now()->addHour())) {
+        // The cache only keeps the warning rare: without it the warning repeats, and the send goes on.
+        try {
+            $isDue = Cache::add("magic-starter:push-unsent:{$reason}", true, now()->addHour());
+        } catch (Throwable $exception) {
+            report($exception);
+            $isDue = true;
+        }
+
+        if (! $isDue) {
             return;
         }
 

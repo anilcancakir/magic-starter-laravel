@@ -263,13 +263,14 @@ final class PushDeviceControllerTest extends TestCase
     {
         $owner = $this->createUser('owner@example.test');
         $intruder = $this->createUser('intruder@example.test');
-        $this->report($owner, $this->snapshot($owner, reachability: 'on', subscriptionId: 'owner-phone'))
+        $phone = '1dd608f2-c6a1-11e3-851d-000c2940e62c';
+        $this->report($owner, $this->snapshot($owner, reachability: 'on', subscriptionId: $phone))
             ->assertNoContent();
         $before = PushDevice::query()->sole()->getAttributes();
 
         // The same answer an unknown id gets, so it confirms nothing about a
         // row the caller does not own.
-        $this->release($intruder, 'owner-phone')->assertNoContent();
+        $this->release($intruder, $phone)->assertNoContent();
 
         $this->assertSame($before, PushDevice::query()->sole()->getAttributes());
         $this->assertTrue(PushDevice::canReachByPush($owner));
@@ -289,14 +290,15 @@ final class PushDeviceControllerTest extends TestCase
     {
         $user = $this->createUser('ada@example.test');
 
-        $this->report($user, $this->snapshot($user, reachability: 'on'))->assertNoContent();
+        $phone = '1dd608f2-c6a1-11e3-851d-000c2940e62c';
+        $this->report($user, $this->snapshot($user, reachability: 'on', subscriptionId: $phone))->assertNoContent();
         $this->assertTrue(PushDevice::canReachByPush($user));
 
         $this->travel(PushDevice::FRESH_FOR_HOURS + 1)->hours();
         $this->assertFalse(PushDevice::canReachByPush($user));
         $this->travelBack();
 
-        $this->release($user, 'sub-1')->assertNoContent();
+        $this->release($user, $phone)->assertNoContent();
         $this->assertFalse(PushDevice::canReachByPush($user));
     }
 

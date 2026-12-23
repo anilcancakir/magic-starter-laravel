@@ -527,7 +527,7 @@ A device registers through `POST devices/push-state`, which needs `Features::not
 },
 ```
 
-While the route is off, the `push_devices` table is missing, or no device has ever reported, a push that finds no device logs a warning, at most once an hour. An app that does not report yet ships the reporting client first, waits until it is adopted, and upgrades the server after that.
+While `push_devices` is missing or empty, a push that finds no device logs a warning, at most once an hour, that names the cause: the table, the route that is off, or a client that does not report. An app that does not report yet ships the reporting client first, waits until it is adopted, and upgrades the server after that.
 
 A row of `push_devices` counts when its `reachability` is `on`, it carries a subscription id in UUID form, its `external_id` is the user's own and its session is live:
 

@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -23,6 +24,7 @@ use onesignal\client\api\DefaultApi;
 use onesignal\client\model\Filter;
 use onesignal\client\model\Notification as OneSignalNotification;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 
 /**
  * A push to a user goes to the devices the user has registered, and to nothing
@@ -105,6 +107,7 @@ final class OneSignalRegisteredDevicesTest extends TestCase
         $user = $this->createUser();
         $this->register($user, $attributes);
 
+        $this->assertFalse(PushDevice::canReachByPush($user));
         $this->send($user);
         $this->assertSame([], $this->sent);
 
@@ -198,10 +201,26 @@ final class OneSignalRegisteredDevicesTest extends TestCase
         $log->shouldHaveReceived('warning')->twice();
     }
 
+    /**
+     * The cache only keeps the warning rare, so losing it must not fail the notification.
+     */
+    public function test_a_failing_cache_store_is_reported_and_the_warning_still_logged(): void
+    {
+        $failure = new RuntimeException('no such table: cache');
+        Cache::shouldReceive('add')->once()->andThrow($failure);
+        $handler = $this->createMock(ExceptionHandler::class);
+        $handler->expects($this->once())->method('report')->with($failure);
+        $this->app->instance(ExceptionHandler::class, $handler);
+        $log = Log::spy();
+
+        $this->assertNull($this->send($this->createUser()));
+
+        $log->shouldHaveReceived('warning')->once();
+    }
+
     public function test_a_report_route_that_is_off_is_warned_about(): void
     {
         config(['magic-starter.features' => [Features::onesignal()]]);
-        $this->register($this->createUser());
         $log = Log::spy();
 
         $this->send($this->createUser());
@@ -211,9 +230,24 @@ final class OneSignalRegisteredDevicesTest extends TestCase
         );
     }
 
-    public function test_a_user_without_a_device_is_no_warning_while_others_register(): void
+    /**
+     * @return array<string, array{list<string>}>
+     */
+    public static function reportRoutes(): array
     {
-        config(['magic-starter.features' => [Features::notifications(), Features::onesignal()]]);
+        return [
+            'on the package route' => [[Features::notifications(), Features::onesignal()]],
+            'on a route of the application' => [[Features::onesignal()]],
+        ];
+    }
+
+    /**
+     * @param  list<string>  $features
+     */
+    #[DataProvider('reportRoutes')]
+    public function test_a_user_without_a_device_is_no_warning_while_others_register(array $features): void
+    {
+        config(['magic-starter.features' => $features]);
         $this->register($this->createUser());
         $log = Log::spy();
 

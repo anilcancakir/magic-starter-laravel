@@ -11,9 +11,12 @@ use AnilcanCakir\MagicStarter\Models\PushDevice;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasNotifications;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
@@ -244,6 +247,57 @@ final class PushDeviceSessionTest extends TestCase
         $this->report($token, (string) Str::uuid())->assertUnauthorized();
 
         $this->assertSame(0, PushDevice::query()->count());
+    }
+
+    /**
+     * A session that ends while the report runs has to wait for the row, or the row would outlive it.
+     *
+     * The second connection ends the session once the report reaches `push_devices`, and gives up on a lock
+     * timeout. Without the shared lock on the token its delete goes through before the row is written.
+     */
+    public function test_a_session_cannot_end_between_the_check_and_the_row(): void
+    {
+        if (DB::connection()->getDriverName() !== 'pgsql') {
+            $this->markTestSkipped('Row locks show only on PostgreSQL; run with DB_CONNECTION=pgsql.');
+        }
+
+        $token = $this->user->createToken('phone');
+        config()->set('database.connections.session_ender', config('database.connections.pgsql'));
+        $ender = DB::connection('session_ender');
+        $ender->statement("set lock_timeout = '300ms'");
+        $endSession = static fn (): int => $ender->table('personal_access_tokens')
+            ->where('id', $token->accessToken->getKey())
+            ->delete();
+        $refusal = null;
+        DB::connection()->listen(static function (QueryExecuted $query) use ($endSession, &$refusal): void {
+            if ($refusal !== null
+                || $query->connectionName !== 'pgsql'
+                || ! str_contains($query->sql, 'from "push_devices"')
+            ) {
+                return;
+            }
+
+            try {
+                $endSession();
+                $refusal = 'the session ended';
+            } catch (QueryException $exception) {
+                $refusal = $exception->getCode();
+            }
+        });
+
+        try {
+            $this->report($token, (string) Str::uuid())->assertNoContent();
+
+            // 55P03: lock_not_available, the lock timeout and nothing else.
+            $this->assertSame('55P03', $refusal);
+            $this->assertSame(1, PushDevice::query()->count());
+
+            // Released, the session ends and takes the row with it.
+            $this->assertSame(1, $endSession());
+            $this->assertSame(0, PushDevice::query()->count());
+        } finally {
+            $ender->disconnect();
+        }
     }
 
     /**

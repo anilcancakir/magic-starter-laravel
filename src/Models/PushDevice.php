@@ -154,7 +154,7 @@ class PushDevice extends Model
      * hold:
      *
      * 1. It said `on`.
-     * 2. It holds a subscription id, the address a push is delivered to.
+     * 2. It holds a subscription id OneSignal can read, the address a push is delivered to.
      * 3. It is subscribed as THIS person, not a previous user of a shared phone.
      * 4. Its session is live, see {@see reachableDevices()}.
      * 5. It was heard from inside {@see FRESH_FOR_HOURS}, on the server's clock.
@@ -173,10 +173,9 @@ class PushDevice extends Model
      * The subscription ids a push to the user is sent to, latest report first.
      *
      * The conditions are those of {@see canReachByPush()} without the
-     * freshness: an app nobody opened today still has to ring. An id that is no
-     * UUID is left out, because OneSignal refuses the whole message for one it
-     * cannot read. Nobody has more devices than one message takes, so the
-     * surplus of an account that says it does is dropped rather than sent apart.
+     * freshness: an app nobody opened today still has to ring. Nobody has more
+     * devices than one message takes, so the surplus of an account that says it
+     * does is dropped rather than sent apart.
      *
      * @return list<string>
      */
@@ -184,7 +183,6 @@ class PushDevice extends Model
     {
         return array_values(self::reachableDevices($user)
             ->map(static fn (self $device): string => (string) $device->subscription_id)
-            ->filter(static fn (string $id): bool => Str::isUuid($id))
             ->all());
     }
 
@@ -194,7 +192,9 @@ class PushDevice extends Model
      * A device tied to an access token counts while that token signs in; the
      * row itself stays until the token is pruned. Nothing ends the session of a
      * device tied to none, so it counts for
-     * `magic-starter.onesignal.untied_device_days` after its last report.
+     * `magic-starter.onesignal.untied_device_days` after its last report. A
+     * subscription id that is no UUID is left out, because OneSignal refuses
+     * the whole message for one it cannot read.
      *
      * @return Collection<int, self>
      */
@@ -213,7 +213,8 @@ class PushDevice extends Model
             ->whereNotNull('subscription_id')
             ->latest('reported_at')
             ->limit(self::MAX_SUBSCRIPTIONS_PER_SEND)
-            ->get();
+            ->get()
+            ->filter(static fn (self $device): bool => Str::isUuid($device->subscription_id));
 
         $liveTokens = self::liveTokenKeys($devices);
         $untiedSince = now()->subDays(self::untiedDays());
