@@ -9,10 +9,13 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * Refuses a signed-in account that has to prove its email address first.
  *
- * The package puts it on no route of its own; the host names it on its routes, after `auth:sanctum`. It asks
- * `requiresEmailVerification()` of the user model, the answer the user resource publishes, so the client and the
- * server never disagree. Laravel's own `verified` middleware sends a client no code to tell this 403 from another
- * one, and also stops an account that a provider already proved.
+ * The package puts it on no route of its own; the host names it on its routes, never in
+ * `magic-starter.route_middleware`, which would close the routes that prove the address too. The service provider
+ * ranks it behind the authentication, so a group that lists it first still checks the caller.
+ *
+ * It asks `requiresEmailVerification()` of the user model, the answer the user resource publishes, so the client
+ * and the server never disagree. Laravel's own `verified` middleware does not ask it, and sends no code to tell its
+ * 403 from another one.
  */
 final class RequireVerifiedEmail
 {

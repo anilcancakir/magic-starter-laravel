@@ -5,7 +5,6 @@ namespace AnilcanCakir\MagicStarter\Traits;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Notifications\VerifyEmailNotification;
 use Illuminate\Auth\Events\Verified;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
 trait MustVerifyEmail
@@ -33,31 +32,16 @@ trait MustVerifyEmail
      * The one place that decides it: the user resource publishes it as `requires_email_verification` and
      * `RequireVerifiedEmail` refuses on it. Override it on the user model to decide otherwise.
      *
-     * True while `email-verification` is on, for an account whose address is unproven and that no provider link
-     * proved either. Such a link is confirmed (`owner_confirmed`) and not revoked, and counts while `social-login`
-     * is on. A mailed sign-in code sets `email_verified_at`, except on an account with a confirmed second factor; a
-     * code sent to a phone leaves no mark, so a phone never counts here.
-     *
-     * The links are read through the relation, only for an unproven address: load `socialAccounts` with a list.
+     * True while `email-verification` is on, for an account that is no guest and whose address is unproven. A
+     * confirmed provider link does not count: it was confirmed while the address of that time was proven, so beside
+     * an unproven one it only says that the address changed. A code sent to a phone leaves no mark to count.
      */
     public function requiresEmailVerification(): bool
     {
-        if (! Features::hasEmailVerificationFeatures()
-            || (string) $this->email === ''
-            || $this->is_guest
-            || $this->hasVerifiedEmail()
-        ) {
-            return false;
-        }
-
-        if (! Features::hasSocialLoginFeatures() || ! method_exists($this, 'socialAccounts')) {
-            return true;
-        }
-
-        return ! $this->socialAccounts->contains(
-            static fn (Model $link): bool => $link->getAttribute('owner_confirmed')
-                && $link->getAttribute('revoked_at') === null,
-        );
+        return Features::hasEmailVerificationFeatures()
+            && (string) $this->email !== ''
+            && ! $this->is_guest
+            && ! $this->hasVerifiedEmail();
     }
 
     /**

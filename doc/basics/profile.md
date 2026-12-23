@@ -10,6 +10,8 @@ The JSON endpoints a signed-in user manages their own profile with: details, pas
 - [HasProfilePhoto Trait](#has-profile-photo-trait)
 - [Email Verification](#email-verification)
   - [Who Has to Verify](#requires-email-verification)
+  - [Refusing on the Server](#refusing-on-the-server)
+  - [Verifying Can Sign Out](#verifying-can-sign-out)
 - [Settings API](#settings-api)
 - [Newsletter Subscription](#newsletter)
   - [Consent Record](#newsletter-consent)
@@ -353,8 +355,11 @@ Every user payload carries `requires_email_verification`, a boolean a client can
 
 - the `email-verification` feature is on and the user model uses the package's `MustVerifyEmail` trait,
 - the account is not a guest and has an email address,
-- `email_verified_at` is empty,
-- no provider link proved the owner of the account. A link counts when it is confirmed (`owner_confirmed`) and not revoked, while `social-login` is on. It proves the owner, not the current address: it still counts after the address changed.
+- `email_verified_at` is empty.
+
+A client reads a missing field as `false`, because an older server does not send it.
+
+A sign-up through a provider that vouched for the address sets `email_verified_at`. The link alone does not count: after a change of address it says nothing about the new one, so such an account answers `true`, as a password account does.
 
 A sign-in with a mailed code sets `email_verified_at`, so it proves the address. The exception is an account with a confirmed second factor: it signs in through the challenge and the mailed code is not recorded, so with an unproven address it answers `true` until the verification link is opened.
 
@@ -374,7 +379,17 @@ public function requiresEmailVerification(): bool
 }
 ```
 
-In a list, load the relation with the users (`User::with('socialAccounts')`); otherwise each unproven account asks for its links.
+Accounts created before you turned `email-verification` on, and never verified since, answer `true` as well. A client that starts to read the field holds them from that day. To let them in, hold only newer ones:
+
+```php
+public function requiresEmailVerification(): bool
+{
+    return $this->created_at?->isAfter('2027-01-01') && $this->starterRequiresEmailVerification();
+}
+```
+
+<a name="refusing-on-the-server"></a>
+### Refusing on the Server
 
 To refuse such an account on the server too, put the middleware on your own routes. The package puts it on none:
 
@@ -386,7 +401,26 @@ Route::middleware(['auth:sanctum', RequireVerifiedEmail::class])->group(function
 });
 ```
 
-It answers `403` with `{"message": "...", "code": "email_unverified"}`. Laravel's own `verified` middleware works as well, with two differences: its 403 carries no `code`, and it stops an account that only a provider proved, where `requires_email_verification` is `false`.
+It answers `403` with `{"message": "...", "code": "email_unverified"}`, and it runs after the authentication wherever a group lists it. Laravel's own `verified` middleware sends no `code` with its 403. It also reads `hasVerifiedEmail()` and not `requiresEmailVerification()`, so it refuses accounts the field lets in: one without an address, and an unproven one while the feature is off.
+
+> [!WARNING]
+> Never put it into `magic-starter.route_middleware`. That list wraps every package route, so a held account could no longer prove its address, correct it, sign out or delete itself.
+
+When you gate a group of your own that also holds the package's actions, leave these routes outside it:
+
+| Route | Why a held account needs it |
+|:------|:----------------------------|
+| `GET auth/user` | The client asks whether the address is proven by now. |
+| `POST auth/logout` | Leaving. |
+| `PUT user/profile` | Correcting a mistyped address. |
+| `POST email/verification-notification`, `GET email/verify/{id}/{hash}` | Sending and opening the link. |
+| `DELETE user` and `POST user` | Deleting the account; both do the same. |
+| `POST user/confirm-identity` | Confirms a deletion on an account without a password. |
+
+<a name="verifying-can-sign-out"></a>
+### Verifying Can Sign Out
+
+Opening the verification link deletes every provider link that was never confirmed, and with one of them every token of the account (see [Provisional links](./social-login.md#provisional-links)). A Microsoft sign-up is always such an account, because Microsoft does not vouch for the address. So a client has to expect a `401` right after the address was verified, from the same request that asks whether it is. The provider button no longer opens that account either: offer a password reset, or a sign-in with a mailed code where `email-otp` is on.
 
 ---
 

@@ -36,6 +36,8 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
+use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\MigrationsEnded;
 use Illuminate\Http\Request;
@@ -555,6 +557,14 @@ class MagicStarterServiceProvider extends ServiceProvider
                 Http\Middleware\EnforceRemoteSwitch::class,
             );
         }
+
+        // 3.68. The address gate reads the caller, so it runs after the authentication even where a group lists
+        //       it first. On the kernel and not the router: Sanctum, booting later, copies the kernel's list over
+        //       the router's.
+        $this->app->make(HttpKernel::class)->addToMiddlewarePriorityAfter(
+            AuthenticatesRequests::class,
+            Http\Middleware\RequireVerifiedEmail::class,
+        );
 
         // 3.7. Register package translations, and the framework's own mail strings (password reset,
         // template chrome), which Laravel ships as English JSON keys with no translation. The JSON

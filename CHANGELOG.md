@@ -4,10 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Upgrading
+
+- **Decide about older accounts before a client reads `requires_email_verification`.** An account from before you turned `email-verification` on that never verified answers `true`, so it is held on the day the client starts to read the field. To let those in, override `requiresEmailVerification()` on your user model and ask only accounts with a `created_at` after a date of yours; `doc/basics/profile.md` has the example. A client reads a missing field as `false`.
+
 ### Added
 
-- **The user payload says whether an account still has to prove its email address.** `requires_email_verification` is a boolean in every answer that carries a user. It is `true` only while `email-verification` is on, for an account that is no guest, has an address with an empty `email_verified_at`, and holds no provider link that proved its owner (confirmed, not revoked, and counted only while `social-login` is on). A sign-in by a mailed code proves the address, except on an account with a confirmed second factor, where the code is not recorded; one by a phone code is not recorded either, so a phone never counts. `requiresEmailVerification()` of the `MustVerifyEmail` trait decides it, and a user model can override it. (`src/Traits/MustVerifyEmail.php`, `src/Http/Resources/UserResource.php`, `doc/basics/profile.md`)
-- **A middleware an app can put on its own routes refuses such an account.** `RequireVerifiedEmail` answers 403 with the code `email_unverified`, in English and Turkish. The package puts it on no route, so nothing changes until you do. (`src/Http/Middleware/RequireVerifiedEmail.php`, `lang/en/auth.php`, `lang/tr/auth.php`)
+- **The user payload says whether an account still has to prove its email address.** `requires_email_verification` is a boolean in every answer that carries a user. It is `true` only while `email-verification` is on, for an account that is no guest and has an address with an empty `email_verified_at`. A sign-in by a mailed code proves the address, except on an account with a confirmed second factor, where the code is not recorded; one by a phone code is not recorded either. A provider link does not count by itself, so an account that changed its address proves the new one however it signs in. `requiresEmailVerification()` of the `MustVerifyEmail` trait decides it, and a user model can override it. (`src/Traits/MustVerifyEmail.php`, `src/Http/Resources/UserResource.php`, `doc/basics/profile.md`)
+- **A middleware an app can put on its own routes refuses such an account.** `RequireVerifiedEmail` answers 403 with the code `email_unverified`, in English and Turkish, and runs after the authentication wherever a group lists it. The package puts it on no route, so nothing changes until you do; keep it out of `magic-starter.route_middleware`, which wraps the routes that prove an address too. (`src/Http/Middleware/RequireVerifiedEmail.php`, `src/MagicStarterServiceProvider.php`, `lang/en/auth.php`, `lang/tr/auth.php`)
 
 ## [1.6.0] - 2026-12-23
 

@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Middleware\RequireVerifiedEmail;
 use AnilcanCakir\MagicStarter\Http\Resources\UserResource;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
 use AnilcanCakir\MagicStarter\Models\SocialAccount;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
@@ -13,9 +14,12 @@ use AnilcanCakir\MagicStarter\Traits\MustVerifyEmail;
 use Illuminate\Contracts\Auth\MustVerifyEmail as MustVerifyEmailContract;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
+use Laravel\Sanctum\HasApiTokens;
+use Laravel\Sanctum\SanctumServiceProvider;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -23,6 +27,18 @@ use PHPUnit\Framework\Attributes\DataProvider;
  */
 final class RequiresEmailVerificationTest extends TestCase
 {
+    /**
+     * @param  \Illuminate\Foundation\Application  $app
+     * @return array<int, class-string>
+     */
+    protected function getPackageProviders($app): array
+    {
+        return [
+            SanctumServiceProvider::class,
+            MagicStarterServiceProvider::class,
+        ];
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -47,7 +63,9 @@ final class RequiresEmailVerificationTest extends TestCase
             $table->timestamps();
         });
 
-        (require __DIR__ . '/../../database/migrations/create_social_accounts_table.php')->up();
+        foreach (['create_social_accounts_table', 'create_personal_access_tokens_table'] as $migration) {
+            (require __DIR__ . '/../../database/migrations/' . $migration . '.php')->up();
+        }
     }
 
     protected function tearDown(): void
@@ -89,47 +107,30 @@ final class RequiresEmailVerificationTest extends TestCase
     }
 
     /**
-     * @param  array<string, mixed>  $link
+     * A link is confirmed only while the address of that moment is proven, so beside an unproven one it says
+     * that the address changed since. Nobody has proven the new one.
      */
-    #[DataProvider('links')]
-    public function test_only_a_confirmed_and_unrevoked_link_counts_as_a_proven_way_in(
-        array $link,
-        bool $expected,
-    ): void {
+    public function test_a_confirmed_provider_link_does_not_prove_a_changed_address(): void
+    {
         $user = $this->account();
-        $this->link($user, $link);
+        SocialAccount::query()->create([
+            'user_id' => $user->getKey(),
+            'provider' => 'google',
+            'provider_user_id' => 'sub-1',
+            'email_at_link' => 'before@example.com',
+            'owner_confirmed' => true,
+        ]);
 
-        $this->assertSame($expected, $this->answer($user));
+        $this->assertTrue($this->answer($user));
     }
 
-    /**
-     * @return iterable<string, array{array<string, mixed>, bool}>
-     */
-    public static function links(): iterable
+    public function test_it_asks_the_database_nothing(): void
     {
-        yield 'confirmed' => [['owner_confirmed' => true], false];
-        yield 'the provider did not vouch' => [['owner_confirmed' => false], true];
-        yield 'revoked at the provider' => [['owner_confirmed' => true, 'revoked_at' => '2026-01-01 00:00:00'], true];
-    }
-
-    public function test_the_links_are_not_asked_for_while_social_login_is_off(): void
-    {
-        config(['magic-starter.features' => [Features::emailVerification()]]);
-        Schema::drop('social_accounts');
-
-        $this->assertTrue($this->answer($this->account()));
-    }
-
-    public function test_a_list_with_its_links_loaded_asks_nothing_per_user(): void
-    {
-        $this->link($this->account(['email' => 'a@example.com']), ['owner_confirmed' => true]);
-        $this->account(['email' => 'b@example.com']);
-        $users = EmailGateUser::query()->with('socialAccounts')->orderBy('email')->get();
+        $user = $this->account();
 
         DB::enableQueryLog();
-        $answers = $users->map(fn (EmailGateUser $user): bool => $user->requiresEmailVerification())->all();
 
-        $this->assertSame([false, true], $answers);
+        $this->assertTrue($user->requiresEmailVerification());
         $this->assertSame([], DB::getQueryLog());
     }
 
@@ -174,6 +175,28 @@ final class RequiresEmailVerificationTest extends TestCase
         $this->getJson('/gated')->assertOk();
     }
 
+    /**
+     * An app's own group may name the gate first; without the priority it would see no caller yet and let it in.
+     */
+    public function test_the_middleware_runs_after_the_authentication_wherever_it_is_listed(): void
+    {
+        Route::middlewareGroup('gate-first', [RequireVerifiedEmail::class]);
+        Route::get('/gated', static fn (): string => 'in')->middleware(['gate-first', 'auth:sanctum']);
+        $held = $this->account(['email' => 'held@example.com']);
+        $proven = $this->account(['email' => 'proven@example.com', 'email_verified_at' => now()]);
+
+        $this->withToken($held->createToken('test')->plainTextToken)
+            ->getJson('/gated')
+            ->assertForbidden()
+            ->assertJsonPath('code', 'email_unverified');
+
+        Auth::forgetGuards();
+        $this->withToken($proven->createToken('test')->plainTextToken)->getJson('/gated')->assertOk();
+
+        Auth::forgetGuards();
+        $this->withToken('1|unknown')->getJson('/gated')->assertUnauthorized();
+    }
+
     private function gatedRoute(): void
     {
         Route::get('/gated', static fn (): string => 'in')->middleware(RequireVerifiedEmail::class);
@@ -199,23 +222,11 @@ final class RequiresEmailVerificationTest extends TestCase
             ...$attributes,
         ]);
     }
-
-    /**
-     * @param  array<string, mixed>  $attributes
-     */
-    private function link(ConcreteUser $user, array $attributes): void
-    {
-        SocialAccount::query()->create([
-            'user_id' => $user->getKey(),
-            'provider' => 'google',
-            'provider_user_id' => 'sub-' . $user->getKey(),
-            ...$attributes,
-        ]);
-    }
 }
 
 class EmailGateUser extends ConcreteUser implements MustVerifyEmailContract
 {
+    use HasApiTokens;
     use MustVerifyEmail;
 }
 
