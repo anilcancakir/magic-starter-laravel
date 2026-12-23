@@ -217,6 +217,18 @@ return [
                 'success' => 'Release deleted',
             ],
         ],
+        'minimum_builds' => [
+            'label' => 'Minimum supported build',
+            'heading' => 'Minimum supported build',
+            'description' => 'Apps older than this build are told to update. Leave a platform empty for no minimum.',
+            'latest' => 'Latest published build: :build',
+            'no_published_build' => 'No published release has a build for this platform yet.',
+            'success' => 'Minimum supported build saved',
+            'refusals' => [
+                'above_latest' => ':platform: the minimum cannot be above the latest published build, :latest.',
+                'no_published_build' => ':platform: publish a release with a build before setting a minimum.',
+            ],
+        ],
     ],
 
     /*
