@@ -12,22 +12,33 @@ use Illuminate\Support\Facades\RateLimiter;
  * One sender gets half of them, rounded up. Past them the recipient still gets
  * one code an hour, asked for by a sender that sent it none that day; the hour
  * is shared by all such senders, so a recipient is sent at most 24 codes more
- * however many addresses ask.
+ * however many addresses ask. A sender that entered a right code before
+ * ({@see KnownOtpSenders}) has its half whatever the others were sent, and
+ * takes nothing from theirs.
  *
  * The throttle middleware takes one limit or another, not one instead of
  * another, and hides its counts. So the `magic-starter-otp` limiter asks
  * {@see self::enforce()}, and the send counts itself with {@see self::spend()}
  * before the code goes out, so a slow delivery is counted while it runs.
  */
-final readonly class OtpDayLimit
+final class OtpDayLimit
 {
     private const DAY = 86400;
 
-    private string $dayKey;
+    private readonly string $dayKey;
 
-    private string $senderKey;
+    private readonly string $senderKey;
 
-    private string $spareKey;
+    private readonly string $spareKey;
+
+    private readonly bool $known;
+
+    /**
+     * The counts this send added one to, with the seconds each lasts.
+     *
+     * @var array<string, int>
+     */
+    private array $spent = [];
 
     /**
      * @param  string  $recipient  The recipient as a limiter key, hashed ({@see KeyedHash::of()}).
@@ -37,8 +48,9 @@ final readonly class OtpDayLimit
     public function __construct(
         string $recipient,
         string $sender,
-        private int $codes,
+        private readonly int $codes,
     ) {
+        $this->known = KnownOtpSenders::has($recipient, $sender);
         $this->dayKey = 'magic-starter-otp-day|' . $recipient;
         $this->senderKey = $this->dayKey . '|' . $sender;
         $this->spareKey = 'magic-starter-otp-spare|' . $recipient;
@@ -74,12 +86,29 @@ final readonly class OtpDayLimit
      */
     public function spend(): void
     {
-        if ($this->dayIsSpent()) {
-            RateLimiter::hit($this->spareKey, 3600);
+        $this->spent = [$this->senderKey => self::DAY];
+
+        if (! $this->known) {
+            $this->spent += $this->dayIsSpent()
+                ? [$this->dayKey => self::DAY, $this->spareKey => 3600]
+                : [$this->dayKey => self::DAY];
         }
 
-        RateLimiter::hit($this->dayKey, self::DAY);
-        RateLimiter::hit($this->senderKey, self::DAY);
+        foreach ($this->spent as $key => $seconds) {
+            RateLimiter::hit($key, $seconds);
+        }
+    }
+
+    /**
+     * Take the count back for a code that was not sent.
+     */
+    public function refund(): void
+    {
+        foreach ($this->spent as $key => $seconds) {
+            RateLimiter::decrement($key, $seconds);
+        }
+
+        $this->spent = [];
     }
 
     /**
@@ -95,7 +124,7 @@ final readonly class OtpDayLimit
             return [$this->senderKey, $share];
         }
 
-        if (! $this->dayIsSpent()) {
+        if ($this->known || ! $this->dayIsSpent()) {
             return null;
         }
 

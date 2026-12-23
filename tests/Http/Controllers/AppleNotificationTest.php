@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Contracts\ReleasesUserBilling;
+use AnilcanCakir\MagicStarter\Contracts\ResolvesOtpUsers;
 use AnilcanCakir\MagicStarter\Contracts\SendsOtpCodes;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
@@ -15,9 +16,11 @@ use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
 use Firebase\JWT\JWT;
 use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
@@ -28,6 +31,7 @@ use Laravel\Sanctum\HasApiTokens;
 use Laravel\Sanctum\SanctumServiceProvider;
 use OpenSSLAsymmetricKey;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 /**
@@ -376,44 +380,53 @@ class AppleNotificationTest extends TestCase
      * A phone code opens the first account on a number, so the number keeps no other one.
      */
     #[DataProvider('sharedNumbers')]
-    public function test_a_shared_phone_number_is_a_way_in_only_for_the_account_a_code_opens(bool $first): void
-    {
+    public function test_a_shared_phone_number_is_a_way_in_only_for_the_account_a_code_opens(
+        bool $first,
+        bool $ownResolver,
+        bool $kept,
+    ): void {
+        if ($ownResolver) {
+            $this->app->bind(ResolvesOtpUsers::class, fn (): ResolvesOtpUsers => new class implements ResolvesOtpUsers
+            {
+                public function resolve(string $field, string $recipient, ?string $name, Request $request): ?Model
+                {
+                    throw new RuntimeException('Asking who can sign in must sign nobody in.');
+                }
+            });
+        }
+
         $this->fakeAppleKeys();
         config(['magic-starter.features' => [Features::socialLogin(), Features::phoneOtp()]]);
         $this->app->instance(SendsOtpCodes::class, new class implements SendsOtpCodes
         {
             public function send(string $phone, string $code): void {}
         });
-        $other = fn (): AppleNotificationTestUser => AppleNotificationTestUser::query()->forceCreate([
+
+        [$user] = $this->appleUser(password: null);
+        $user->forceFill(['phone' => '+14155552671'])->save();
+        // The lowest key is the first account, whichever row was written first.
+        AppleNotificationTestUser::query()->forceCreate([
+            'id' => $first ? 'ffffffff-ffff-4fff-bfff-ffffffffffff' : '00000000-0000-4000-8000-000000000000',
             'name' => 'Other',
             'email' => 'other@example.com',
             'phone' => '+14155552671',
         ]);
 
-        if (! $first) {
-            $other();
-        }
-
-        [$user] = $this->appleUser(password: null);
-        $user->forceFill(['phone' => '+14155552671'])->save();
-
-        if ($first) {
-            $other();
-        }
-
         $this->notify($this->payload('account-deleted'))->assertOk();
 
-        $this->assertSame($first, $user->refresh()->getAttribute('orphaned_at') === null);
+        $this->assertSame($kept, $user->refresh()->getAttribute('orphaned_at') === null);
     }
 
     /**
-     * @return array<string, array{bool}>
+     * @return array<string, array{bool, bool, bool}>
      */
     public static function sharedNumbers(): array
     {
         return [
-            'the account the code opens' => [true],
-            'another account on the number' => [false],
+            'the account the code opens' => [true, false, true],
+            'another account on the number' => [false, false, false],
+            // Which account an application's own resolver opens is unknown, so each is kept.
+            'another account, with a resolver of the application' => [false, true, true],
         ];
     }
 

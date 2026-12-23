@@ -211,7 +211,7 @@ Any of these is another way in, and keeps the account:
 - a password;
 - another active provider link;
 - with `email-otp` on, a verified email address, for an account that is no guest. An Apple relay address does not count, because it stops forwarding with the Apple account. An iCloud address does, although it may close with that account too: keeping the account is the safer error;
-- with `phone-otp` on and your own `SendsOtpCodes` bound, the account's phone number. It counts although nobody proved it, because the package records no proof of a number and a code to it signs the account in. When several accounts hold one number, it counts for the first alone, the one the code opens.
+- with `phone-otp` on and your own `SendsOtpCodes` bound, the account's phone number. It counts although nobody proved it, because the package records no proof of a number and a code to it signs the account in. When several accounts hold one number, it counts for the one with the lowest key alone, the one the code opens. With a `ResolvesOtpUsers` of your own bound, it counts for each of them.
 
 [The purge](#purging) asks the same question again before it deletes an orphan.
 
@@ -231,9 +231,12 @@ The command selects every account whose `deletion_scheduled_at` is older than th
 | The user owns a shared team (it gained a member during the grace period), and `hand_on_shared_teams` is off. | **Un-scheduled** and reported. Deleting the user would take the new member's team with them. |
 | The account owns a team that a subscription is still billing, or is itself billed by one (with `billing` set to `release`, only by a card subscription that is still valid: a store's does not hold it). | **Held** and reported. It is left exactly as it was and retried on the next run. |
 | The user signed in after the walk loaded them (the schedule was cleared). | **Cancelled**: skipped without a change. The row is read again under a lock, so a sign-in that lands during the purge waits for it instead of racing the deletion. |
-| An orphan has another [way in](#ways-in), and nobody asked for the deletion. | **Un-scheduled** and reported, with `UserDeletionCancelled`. This also covers orphans scheduled before a way in was counted. A request by the person or an administrator stands, whether it came before the provider's notice or after it; after it, the account is no orphan any more and keeps the date it had. |
+| An orphan has another [way in](#ways-in), and nobody asked for the deletion. | **Un-scheduled** and reported, with `UserDeletionCancelled`. This also covers orphans scheduled before a way in was counted. A request by the person or an administrator stands, whether it came before the provider's notice or after it, except an older one after a notice, see below the table; after a notice, the account is no orphan any more and keeps the date it had. |
 | An orphan owns shared teams, or the user does and `hand_on_shared_teams` is on. | Each team moves to its earliest-joined admin, else its earliest-joined member, who becomes owner. Then the account is deleted. |
 | Anything else. | **Deleted.** |
+
+> [!IMPORTANT]
+> Before this check existed, a deletion somebody asked for after the provider's notice left no trace on the account. The purge cannot tell such a request from the notice alone, so it keeps an account that has a way in. Compare the accounts it un-schedules (the log line `An account due for deletion was not purged.` names the user and the outcome) with their `admin.user.deletion_scheduled` audit rows, or with your own record of `UserDeletionScheduled`, and schedule the deletion again where somebody asked for it.
 
 Deletion goes through the `DeletesUsers` contract in one transaction. The user's solo teams are deleted through `DeletesTeams`, so the [billing guard](#team-deletion-guard) runs on every one of them, and so are the ones they [trashed](teams.md#restorable-delete), for good (a trashed team never counts as a shared one); memberships of other people's teams are detached; every linked social identity and every token is removed, and so are the user's database notifications, notification settings and newsletter subscription, together with the audit rows that describe them. A refusal part way rolls back the teams already deleted. The Apple grants are revoked and the profile photo is deleted only after the outermost transaction commits, because neither can be rolled back: a grant revoked for an account that then survives could not be restored.
 

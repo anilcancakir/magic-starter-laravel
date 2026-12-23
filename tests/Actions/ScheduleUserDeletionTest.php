@@ -4,10 +4,13 @@ namespace AnilcanCakir\MagicStarter\Tests\Actions;
 
 use AnilcanCakir\MagicStarter\Actions\ScheduleUserDeletion;
 use AnilcanCakir\MagicStarter\Contracts\SchedulesUserDeletion;
+use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Controllers\AuthController;
 use AnilcanCakir\MagicStarter\Http\Controllers\ProfileController;
 use AnilcanCakir\MagicStarter\Jobs\PurgeUserNow;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Support\OwnedTeams;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteTeam;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
@@ -877,6 +880,32 @@ class ScheduleUserDeletionTest extends TestCase
         $this->assertSame(0, DB::table('push_devices')->where('user_id', $user->getKey())->count());
         $this->assertSame(1, DB::table('push_devices')->where('user_id', $bystander->getKey())->count());
         $this->assertNotNull(ConcreteTeam::query()->find($team->getKey()));
+    }
+
+    /**
+     * An approved code nobody polled yet would sign its device in, and so cancel the deletion.
+     */
+    public function test_scheduling_drops_the_users_approved_device_codes(): void
+    {
+        config(['magic-starter.features' => [Features::deviceCode()]]);
+        (require __DIR__ . '/../../database/migrations/create_device_codes_table.php')->up();
+        $user = $this->createUser('solo@example.test');
+        $bystander = $this->createUser('bystander@example.test');
+
+        foreach (['BCDFGHJK' => $user, 'LMNPQRST' => $bystander] as $code => $approver) {
+            DeviceCode::query()->forceCreate([
+                'user_code' => $code,
+                'device_code_hash' => hash('sha256', $code),
+                'interval' => 5,
+                'expires_at' => now()->addMinutes(5),
+                'status' => DeviceCodeStatus::APPROVED,
+                'user_id' => $approver->getKey(),
+            ]);
+        }
+
+        $this->app->make(SchedulesUserDeletion::class)->schedule($user);
+
+        $this->assertSame(['LMNPQRST'], DeviceCode::query()->pluck('user_code')->all());
     }
 
     /**

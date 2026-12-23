@@ -1391,16 +1391,18 @@ class MagicStarterServiceProvider extends ServiceProvider
     }
 
     /**
-     * The signed-in caller when an OTP request names the address they confirm their identity with, else null.
+     * The signed-in caller when an OTP request names the verified email they confirm their identity with, else null.
      *
-     * The route takes no authentication, so the bearer is read here.
+     * A phone never counts: nobody proved it, so each account could add its own
+     * sends to a number of somebody else's. The route takes no authentication,
+     * so the bearer is read here.
      */
     private function sendsToOwnAddress(string $recipientKey): ?Authenticatable
     {
         $caller = Http\Middleware\RequireTokenAbility::bearer();
         $own = $caller === null ? null : Support\IdentityCodeRecipient::for($caller);
 
-        return $own !== null && $own->channel . '|' . $own->address === $recipientKey ? $caller : null;
+        return $own?->channel === 'email' && 'email|' . $own->address === $recipientKey ? $caller : null;
     }
 
     /**
@@ -1573,8 +1575,8 @@ class MagicStarterServiceProvider extends ServiceProvider
             $minutes = (int) config('magic-starter.otp.send_window_minutes', 15);
             $daily = (int) config('magic-starter.otp.max_sends_per_day', 20);
 
-            // 2. Whoever is signed in and sends to the address they confirm
-            //    their identity with has a budget of their own, counted per
+            // 2. Whoever is signed in and sends to the verified email they
+            //    confirm their identity with has a budget of their own, counted per
             //    account and shared among its sessions, so sends from anywhere
             //    else never hold up a confirmation.
             $caller = $this->sendsToOwnAddress($recipientKey);

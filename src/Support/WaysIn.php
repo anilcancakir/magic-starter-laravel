@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Support;
 
 use AnilcanCakir\MagicStarter\Actions\ResolveOtpUser;
+use AnilcanCakir\MagicStarter\Contracts\ResolvesOtpUsers;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -47,13 +48,20 @@ final class WaysIn
 
     /**
      * A code reaches the number and opens this account, not another one on the same number.
+     *
+     * Which account an application's own resolver opens is not known without
+     * signing somebody in, so with one bound the number keeps every holder.
      */
     private static function byPhoneCode(Authenticatable $user): bool
     {
         $phone = IdentityCodeRecipient::reachablePhone($user);
 
-        return $phone !== null
-            && ResolveOtpUser::firstOn('phone', $phone)?->getKey() === $user->getAuthIdentifier();
+        if ($phone === null) {
+            return false;
+        }
+
+        return app(ResolvesOtpUsers::class)::class !== ResolveOtpUser::class
+            || ResolveOtpUser::firstOn('phone', $phone)?->getKey() === $user->getAuthIdentifier();
     }
 
     private static function byProvider(Authenticatable $user): bool

@@ -76,13 +76,18 @@ class ResolveOtpUser implements ResolvesOtpUsers
     /**
      * The account a code to the recipient opens, or null.
      *
-     * A phone has no unique index in every application, and a code opens the first account on it only.
+     * A phone has no unique index in every application, and a code opens the account with the lowest key on it only.
      *
      * @param  'email'|'phone'  $field
      */
     public static function firstOn(string $field, string $recipient): ?Model
     {
-        return MagicStarter::userModel()::query()->where($field, $recipient)->first();
+        $userModel = MagicStarter::userModel();
+
+        return $userModel::query()
+            ->where($field, $recipient)
+            ->orderBy((new $userModel)->getKeyName())
+            ->first();
     }
 
     /**
