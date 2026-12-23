@@ -2,7 +2,9 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Notifications\Channels;
 
+use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Notifications\Channels\OneSignalChannel;
+use AnilcanCakir\MagicStarter\Tests\Fixtures\TraitlessUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use InvalidArgumentException;
@@ -104,15 +106,15 @@ final class OneSignalChannelTest extends TestCase
     }
 
     /**
-     * The fallback prefixes, and this test used to assert that it did not.
+     * The fallback prefixes the key of a user model that forgot the trait.
      *
      * A bare key is the one shape that can never reach anybody: the Flutter
      * client registers the device as `<prefix><id>`, so a bare id addresses a
      * device nothing registered, and OneSignal rejects a bare numeric
-     * external id outright. Neither failure is visible from the sender, which
-     * is why the old expectation looked reasonable.
+     * external id outright. Asserted on an SMS, since a push to a user is not
+     * addressed by alias.
      */
-    public function test_send_falls_back_to_getkey_when_notifiable_has_no_router(): void
+    public function test_send_falls_back_to_the_prefixed_key_when_the_user_has_no_router(): void
     {
         // Arrange
         $capturedPayload = null;
@@ -125,13 +127,10 @@ final class OneSignalChannelTest extends TestCase
                 return null;
             });
 
-        $notification = new StubOneSignalNotification;
-        $notifiable = new StubBasicNotifiable('777');
-
         $channel = new OneSignalChannel($client);
 
         // Act
-        $channel->send($notifiable, $notification);
+        $channel->send($this->traitlessUser(), $this->smsNotification());
 
         // Assert
         $this->assertSame(['external_id' => ['user_777']], $capturedPayload->getIncludeAliases());
@@ -156,7 +155,7 @@ final class OneSignalChannelTest extends TestCase
         $channel = new OneSignalChannel($client);
 
         // Act
-        $channel->send(new StubBasicNotifiable('777'), new StubOneSignalNotification);
+        $channel->send($this->traitlessUser(), $this->smsNotification());
 
         // Assert
         $this->assertSame(['external_id' => ['operator-777']], $capturedPayload->getIncludeAliases());
@@ -181,7 +180,7 @@ final class OneSignalChannelTest extends TestCase
         $channel = new OneSignalChannel($client);
 
         // Act
-        $channel->send(new StubBasicNotifiable('777'), new StubOneSignalNotification);
+        $channel->send($this->traitlessUser(), $this->smsNotification());
 
         // Assert
         $this->assertSame(['external_id' => ['user_777']], $capturedPayload->getIncludeAliases());
@@ -227,8 +226,8 @@ final class OneSignalChannelTest extends TestCase
 
     public function test_send_rejects_a_notifiable_it_cannot_address(): void
     {
-        // Arrange: no routeNotificationForOneSignal and no getKey means there is
-        // no alias to target, so the send must fail loudly rather than broadcast.
+        // Arrange: neither the user model nor routeNotificationForOneSignal means
+        // there is no address, so the send must fail loudly rather than broadcast.
         $client = $this->createMock(DefaultApi::class);
         $client->expects($this->never())->method('createNotification');
 
@@ -236,7 +235,7 @@ final class OneSignalChannelTest extends TestCase
 
         // Assert
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('must implement routeNotificationForOneSignal() or getKey()');
+        $this->expectExceptionMessage('must implement routeNotificationForOneSignal() to receive');
 
         // Act
         $channel->send(new StubUnaddressableNotifiable, new StubOneSignalNotification);
@@ -256,7 +255,7 @@ final class OneSignalChannelTest extends TestCase
         $this->app->instance(ExceptionHandler::class, $handlerMock);
 
         $notification = new StubOneSignalNotification;
-        $notifiable = new StubBasicNotifiable('1');
+        $notifiable = new StubRoutableNotifiable('1');
 
         $channel = new OneSignalChannel($client);
 
@@ -282,7 +281,7 @@ final class OneSignalChannelTest extends TestCase
         $this->app->instance(ExceptionHandler::class, $handlerMock);
 
         $notification = new StubOneSignalNotification;
-        $notifiable = new StubBasicNotifiable('55');
+        $notifiable = new StubRoutableNotifiable('55');
         $channel = new OneSignalChannel($client);
 
         // Act: an honest no-delivery is reported but must NOT throw.
@@ -307,7 +306,7 @@ final class OneSignalChannelTest extends TestCase
         $this->app->instance(ExceptionHandler::class, $handlerMock);
 
         $notification = new StubOneSignalNotification;
-        $notifiable = new StubBasicNotifiable('55');
+        $notifiable = new StubRoutableNotifiable('55');
         $channel = new OneSignalChannel($client);
 
         // Act
@@ -315,6 +314,21 @@ final class OneSignalChannelTest extends TestCase
 
         // Assert
         $this->assertSame($response, $result);
+    }
+
+    /**
+     * A user, keyed 777, whose model forgot the `HasNotifications` trait.
+     */
+    private function traitlessUser(): TraitlessUser
+    {
+        MagicStarter::useUserModel(TraitlessUser::class);
+
+        return (new TraitlessUser)->forceFill(['id' => '777']);
+    }
+
+    private function smsNotification(): StubOneSignalNotification
+    {
+        return new StubOneSignalNotification((new OneSignalNotification)->setTargetChannel('sms'));
     }
 
     /**

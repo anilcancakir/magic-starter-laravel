@@ -24,4 +24,4 @@ paths:
 - Return typed morphMany/morphTo: `MorphMany<NotificationSetting, $this>`
 - HasProfilePhoto: `null` when no photo is stored; the client draws its own initials, never a generated third-party image
 - HasNotifications: `prefers()` returns true by default if notification type not in registry
-- HasNotifications: `routeNotificationForOneSignal()` returns `['external_id' => ['user_'.$this->getKey()]]` for OneSignal v5 alias targeting; channel driver is `AnilcanCakir\MagicStarter\Notifications\Channels\OneSignalChannel`
+- HasNotifications: `routeNotificationForOneSignal()` returns `['external_id' => ['user_'.$this->getKey()]]`, the alias the account's devices carry. `AnilcanCakir\MagicStarter\Notifications\Channels\OneSignalChannel` sends a push to the user's `push_devices` rows, never to the alias; another channel (SMS) goes to the alias

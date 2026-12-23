@@ -179,6 +179,8 @@ class InstallCommand extends Command
             // installable feature of its own: OneSignal push rides on
             // notifications, so the table ships with them.
             'create_push_devices_table.php',
+            // Ties each row to the access token that ends it.
+            'add_personal_access_token_id_to_push_devices_table.php',
         ],
         'social-login' => [
             'make_password_nullable_on_users_table.php',

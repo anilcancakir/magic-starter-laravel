@@ -5,6 +5,7 @@ namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
+use AnilcanCakir\MagicStarter\Models\PushDevice;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasNotifications;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -14,6 +15,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use onesignal\client\api\DefaultApi;
 use RuntimeException;
@@ -324,6 +326,15 @@ final class PushTestControllerTest extends TestCase
         $this->app->instance(DefaultApi::class, $client);
 
         $user = $this->createUser('unreachable@example.test');
+        (require __DIR__ . '/../../../database/migrations/create_push_devices_table.php')->up();
+        PushDevice::query()->create([
+            'user_id' => $user->getKey(),
+            'external_id' => 'user_' . $user->getKey(),
+            'subscription_id' => (string) Str::uuid(),
+            'reachability' => PushDevice::REACHABLE,
+            'captured_at' => now(),
+            'reported_at' => now(),
+        ]);
 
         $this->push($user)
             ->assertStatus(502)
