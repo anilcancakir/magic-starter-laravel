@@ -20,6 +20,7 @@ use AnilcanCakir\MagicStarter\Traits\HasGuestSupport;
 use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
 use AnilcanCakir\MagicStarter\Traits\MustVerifyEmail as VerifiesEmail;
 use AnilcanCakir\MagicStarter\Traits\TwoFactorAuthenticatable;
+use Closure;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -1024,7 +1025,7 @@ final class OtpSignInTest extends TestCase
     {
         config(['magic-starter.otp.max_sends_per_day' => 3]);
         $this->freezeSecond();
-        $this->makeUser(['email_verified_at' => now()]);
+        $this->makeUser(['email_verified_at' => now(), 'phone' => self::PHONE]);
 
         $unknown = $field === 'email' ? 'nobody@example.com' : '+14155550000';
 
@@ -1055,7 +1056,7 @@ final class OtpSignInTest extends TestCase
     {
         config(['magic-starter.otp.max_sends_per_day' => 2]);
         $this->freezeSecond();
-        $this->makeUser(['email_verified_at' => now()]);
+        $this->makeUser(['email_verified_at' => now(), 'phone' => self::PHONE]);
         $unknown = $field === 'email' ? 'nobody@example.com' : '+14155550000';
         $send = function (string $address) use ($field, $recipient, $unknown): TestResponse {
             $known = $this->requestCode([$field => $recipient], $address);
@@ -1075,6 +1076,31 @@ final class OtpSignInTest extends TestCase
         $this->travel(1)->hours();
         $send('203.0.113.3')->assertTooManyRequests();
         $send('203.0.113.4')->assertOk();
+    }
+
+    /**
+     * A slow delivery must not let a second address have the hour's code as well.
+     */
+    public function test_the_hourly_code_is_counted_before_it_is_delivered(): void
+    {
+        config(['magic-starter.otp.max_sends_per_day' => 1]);
+        $this->requestCode(['phone' => self::PHONE], '203.0.113.1')->assertOk();
+        $this->travel(31)->seconds();
+        $this->app->instance(SendsOtpCodes::class, new class(function (): void {
+            $this->travel(31)->seconds();
+            $this->requestCode(['phone' => self::PHONE], '203.0.113.3')->assertTooManyRequests();
+        }) implements SendsOtpCodes
+        {
+
+            public function __construct(private Closure $whileSending) {}
+
+            public function send(string $phone, string $code): void
+            {
+                ($this->whileSending)();
+            }
+        });
+
+        $this->requestCode(['phone' => self::PHONE], '203.0.113.2')->assertOk();
     }
 
     /**

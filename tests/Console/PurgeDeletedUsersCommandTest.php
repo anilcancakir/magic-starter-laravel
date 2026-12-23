@@ -586,6 +586,21 @@ class PurgeDeletedUsersCommandTest extends TestCase
         $this->assertNull(PurgeDeletedUsersCommandTestUser::query()->find($orphan->getKey()));
     }
 
+    public function test_a_deletion_asked_for_after_the_notice_stands(): void
+    {
+        $this->useSignInColumns();
+        $user = $this->createUser('Leaver');
+        $user->forceFill(['password' => 'hashed-secret'])->save();
+        $this->schedule($user, orphan: true);
+        $this->schedule($user->refresh());
+
+        $this->travel(31)->days();
+
+        $this->artisan(PurgeDeletedUsersCommand::NAME)->assertSuccessful();
+
+        $this->assertNull(PurgeDeletedUsersCommandTestUser::query()->find($user->getKey()));
+    }
+
     /**
      * The earlier date is the person's own request; the provider's notice came
      * later and takes nothing back.

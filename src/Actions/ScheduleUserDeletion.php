@@ -133,9 +133,10 @@ class ScheduleUserDeletion implements SchedulesUserDeletion
 
             $user->forceFill([
                 'deletion_scheduled_at' => $user->getAttribute('deletion_scheduled_at') ?? $stamp,
+                // A request made for an orphan stands on its own, whatever way in the account still has.
                 'orphaned_at' => $orphan
                     ? ($user->getAttribute('orphaned_at') ?? $stamp)
-                    : $user->getAttribute('orphaned_at'),
+                    : null,
             ])->save();
         };
 

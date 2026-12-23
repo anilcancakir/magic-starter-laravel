@@ -231,7 +231,7 @@ The command selects every account whose `deletion_scheduled_at` is older than th
 | The user owns a shared team (it gained a member during the grace period), and `hand_on_shared_teams` is off. | **Un-scheduled** and reported. Deleting the user would take the new member's team with them. |
 | The account owns a team that a subscription is still billing, or is itself billed by one (with `billing` set to `release`, only by a card subscription that is still valid: a store's does not hold it). | **Held** and reported. It is left exactly as it was and retried on the next run. |
 | The user signed in after the walk loaded them (the schedule was cleared). | **Cancelled**: skipped without a change. The row is read again under a lock, so a sign-in that lands during the purge waits for it instead of racing the deletion. |
-| An orphan has another [way in](#ways-in), and nobody had asked for the deletion before the provider reported it. | **Un-scheduled** and reported, with `UserDeletionCancelled`. This also covers orphans scheduled before a way in was counted. A request the person made before the notice stands. |
+| An orphan has another [way in](#ways-in), and nobody asked for the deletion. | **Un-scheduled** and reported, with `UserDeletionCancelled`. This also covers orphans scheduled before a way in was counted. A request by the person or an administrator stands, whether it came before the provider's notice or after it; after it, the account is no orphan any more and keeps the date it had. |
 | An orphan owns shared teams, or the user does and `hand_on_shared_teams` is on. | Each team moves to its earliest-joined admin, else its earliest-joined member, who becomes owner. Then the account is deleted. |
 | Anything else. | **Deleted.** |
 

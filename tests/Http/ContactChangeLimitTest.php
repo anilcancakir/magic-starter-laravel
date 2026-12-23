@@ -147,7 +147,8 @@ final class ContactChangeLimitTest extends TestCase
     public function test_a_phone_the_endpoint_ignores_does_not_count(): void
     {
         config([
-            'magic-starter.features' => [Features::emailVerification()],
+            // A phone code signs in, but only the extended profile saves a number.
+            'magic-starter.features' => [Features::emailVerification(), Features::phoneOtp()],
             'magic-starter.profile.contact_changes_per_hour' => 1,
         ]);
         $user = $this->makeUser('ada@example.com');

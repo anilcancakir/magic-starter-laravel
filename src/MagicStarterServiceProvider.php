@@ -1349,14 +1349,12 @@ class MagicStarterServiceProvider extends ServiceProvider
     /**
      * Whether a profile request names another email address or phone number than the account has.
      *
-     * The email is compared as the endpoint stores it, in lower case, and the phone only where the endpoint reads
-     * it. It runs before validation, so a value that is no string counts as a change.
+     * The email is compared as the endpoint stores it, in lower case, and the phone only with the extended profile,
+     * which alone saves one. It runs before validation, so a value that is no string counts as a change.
      */
     private function changesContact(Request $request, Authenticatable $caller): bool
     {
-        $phoneIsRead = Features::hasExtendedProfileFeatures() || Features::phoneSignsIn();
-
-        foreach ($phoneIsRead ? ['email', 'phone'] : ['email'] as $field) {
+        foreach (Features::hasExtendedProfileFeatures() ? ['email', 'phone'] : ['email'] as $field) {
             if (! $request->exists($field)) {
                 continue;
             }
@@ -1403,31 +1401,6 @@ class MagicStarterServiceProvider extends ServiceProvider
         $own = $caller === null ? null : Support\IdentityCodeRecipient::for($caller);
 
         return $own !== null && $own->channel . '|' . $own->address === $recipientKey ? $caller : null;
-    }
-
-    /**
-     * The limit on a recipient's codes in a day, and past it one code an hour to a sender who sent it none that day.
-     *
-     * The hourly code is one for all such senders together, so a recipient is
-     * sent at most 24 codes a day more, however many addresses ask. Which of
-     * the two applies is read from counts of its own: the middleware hashes the
-     * keys of its limits, so they cannot be read back here. Both counts of a
-     * send are made after it, together.
-     */
-    private function otpDayLimit(int $daily, string $recipient, string $sender): Limit
-    {
-        $day = 'magic-starter-otp-day|' . $recipient;
-        $senderDay = $day . '|' . $sender;
-        $count = static function () use ($day, $senderDay): bool {
-            RateLimiter::hit($day, 86400);
-            RateLimiter::hit($senderDay, 86400);
-
-            return true;
-        };
-
-        return RateLimiter::tooManyAttempts($day, $daily) && ! RateLimiter::tooManyAttempts($senderDay, 1)
-            ? Limit::perHour(1)->by('otp-day-spare|' . $recipient)->after($count)
-            : Limit::perDay($daily)->by('otp-day|' . $recipient)->after($count);
     }
 
     /**
@@ -1617,19 +1590,17 @@ class MagicStarterServiceProvider extends ServiceProvider
             //    owner from asking. That share
             //    is checked before the wait and counted after it, so a resend
             //    tapped too early costs none of it.
+            (new Support\OtpDayLimit($recipient, $sender, $daily))->enforce($request);
+
             return [
                 Limit::perMinutes($minutes, (int) config('magic-starter.otp.max_sends_per_ip', 30))
                     ->by('otp-send-ip|' . $address),
                 Limit::perMinutes($minutes, intdiv($sends + 1, 2))
                     ->by($sender . '|send|' . $recipient)
                     ->after(fn (): bool => true),
-                Limit::perDay(intdiv($daily + 1, 2))
-                    ->by($sender . '|send-day|' . $recipient)
-                    ->after(fn (): bool => true),
                 Limit::perSecond(1, (int) config('magic-starter.otp.resend_seconds', 30))
                     ->by('otp-resend|' . $recipient),
                 Limit::perMinutes($minutes, $sends)->by('otp-window|' . $recipient),
-                $this->otpDayLimit($daily, $recipient, $sender),
             ];
         });
 

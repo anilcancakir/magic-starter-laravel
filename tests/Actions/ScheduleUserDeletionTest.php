@@ -880,6 +880,24 @@ class ScheduleUserDeletionTest extends TestCase
     }
 
     /**
+     * A request of the person's own, or of an administrator, stands on its own:
+     * the account is no longer deleted on the provider's word alone.
+     */
+    public function test_a_request_for_an_orphan_replaces_the_providers_notice_and_keeps_the_date(): void
+    {
+        $user = $this->createUser('orphan@example.test');
+        $this->app->make(SchedulesUserDeletion::class)->schedule($user, orphan: true);
+        $scheduledAt = $user->refresh()->deletion_scheduled_at;
+        $this->travel(1)->days();
+
+        $this->app->make(SchedulesUserDeletion::class)->schedule($user);
+
+        $user->refresh();
+        $this->assertEquals($scheduledAt, $user->deletion_scheduled_at);
+        $this->assertNull($user->orphaned_at);
+    }
+
+    /**
      * An orphan (the identity provider deleted the account) is never refused:
      * there is nobody left to transfer a team or cancel a subscription, so the
      * purge decides what happens to their teams.

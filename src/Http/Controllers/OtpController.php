@@ -11,6 +11,7 @@ use AnilcanCakir\MagicStarter\Contracts\VerifiesOtpCodes;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
 use AnilcanCakir\MagicStarter\Http\Requests\SendOtpRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\VerifyOtpRequest;
+use AnilcanCakir\MagicStarter\Support\OtpDayLimit;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
@@ -35,6 +36,9 @@ class OtpController
     {
         $recipient = $request->recipient();
         $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+
+        // Left by the route's limiter; absent where an application removed the throttle.
+        $request->attributes->get(OtpDayLimit::class)?->spend();
 
         Cache::put(CacheOtpVerifier::sendKey($recipient), Str::random(40), CacheOtpVerifier::TTL_SECONDS);
         Cache::put(CacheOtpVerifier::key($recipient), $code, CacheOtpVerifier::TTL_SECONDS);
