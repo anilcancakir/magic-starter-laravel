@@ -4,7 +4,9 @@ namespace AnilcanCakir\MagicStarter\Tests\Database;
 
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -72,6 +74,68 @@ class PushDevicesMigrationTest extends TestCase
 
         $this->assertTrue(Schema::hasColumn('push_devices', 'legacy_column'));
         $this->assertFalse(Schema::hasColumn('push_devices', 'reachability'));
+    }
+
+    /**
+     * An installed table gains the tie to a token: its rows stay, untied, and a tied row goes with its token.
+     */
+    #[DataProvider('keyModes')]
+    public function test_the_token_column_joins_an_existing_table_and_keeps_its_rows(bool $useUuids): void
+    {
+        config()->set('magic-starter.use_uuids', $useUuids);
+        // Testbench turns SQLite's foreign keys off; an application has them on.
+        Schema::enableForeignKeyConstraints();
+        $this->migrate('create_users_table.php');
+        $this->migrate('create_personal_access_tokens_table.php');
+        $this->migrate('create_push_devices_table.php');
+        $userId = $useUuids ? (string) Str::uuid() : 1;
+        $tokenId = $useUuids ? (string) Str::uuid() : 1;
+        DB::table('users')->insert([
+            'id' => $userId,
+            'name' => 'Ada',
+            'email' => 'ada@example.com',
+            'password' => 'hash',
+        ]);
+        DB::table('personal_access_tokens')->insert([
+            'id' => $tokenId,
+            'tokenable_type' => 'user',
+            'tokenable_id' => $userId,
+            'name' => 'phone',
+            'token' => 'hash',
+        ]);
+        $device = fn (int $number): array => [
+            'id' => $useUuids ? (string) Str::uuid() : $number,
+            'user_id' => $userId,
+            'subscription_id' => "sub-{$number}",
+            'reachability' => 'on',
+            'captured_at' => now(),
+            'reported_at' => now(),
+        ];
+        DB::table('push_devices')->insert($device(1));
+
+        $this->migrate('add_personal_access_token_id_to_push_devices_table.php');
+
+        $this->assertNull(DB::table('push_devices')->sole()->personal_access_token_id);
+        $this->assertTrue(Schema::hasIndex('push_devices', ['user_id', 'subscription_id'], 'unique'));
+        DB::table('push_devices')->insert([...$device(2), 'personal_access_token_id' => $tokenId]);
+        DB::table('personal_access_tokens')->delete();
+        $this->assertSame(['sub-1'], DB::table('push_devices')->pluck('subscription_id')->all());
+    }
+
+    public function test_the_token_column_can_be_added_twice_and_taken_back(): void
+    {
+        $this->migrate('create_users_table.php');
+        $this->migrate('create_personal_access_tokens_table.php');
+        $this->migrate('create_push_devices_table.php');
+        $migration = require __DIR__ . '/../../database/migrations/add_personal_access_token_id_to_push_devices_table.php';
+
+        $migration->up();
+        $migration->up();
+        $this->assertTrue(Schema::hasColumn('push_devices', 'personal_access_token_id'));
+
+        $migration->down();
+        $migration->down();
+        $this->assertFalse(Schema::hasColumn('push_devices', 'personal_access_token_id'));
     }
 
     /**

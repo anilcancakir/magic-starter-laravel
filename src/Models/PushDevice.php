@@ -7,21 +7,25 @@ use AnilcanCakir\MagicStarter\Support\ConditionallyUsesUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 
 /**
  * One push subscription a person's client has reported the delivery state of.
  *
  * A "device" here is exactly one push subscription: no name, no platform, no
- * token, because the only question this table answers is whether a push sent
- * now would arrive. The shape is the client's `PushDeliverySnapshot.toMap()`
- * (`magic_notifications`), stored beside the two facts the server adds: who
- * posted it, and when it arrived.
+ * push token, because the table answers two questions: where a push to a person
+ * goes, and whether one sent now would arrive. The shape is the client's
+ * `PushDeliverySnapshot.toMap()` (`magic_notifications`), stored beside the
+ * facts the server adds: who posted it, on which access token, and when it
+ * arrived. The row is deleted with that token, by its foreign key.
  *
  * Ask through {@see canReachByPush()}: its four conditions are what keep a row
- * from vouching for more than it knows.
+ * from vouching for more than it knows. {@see subscriptionIdsFor()} is where
+ * the push is sent.
  *
  * @property string|int $id
  * @property string|int $user_id
+ * @property string|int|null $personal_access_token_id null on a row from before the column and on a cookie session's
  * @property string|null $external_id
  * @property string|null $subscription_id
  * @property string $reachability
@@ -73,19 +77,33 @@ class PushDevice extends Model
     public const FRESH_FOR_HOURS = 24;
 
     /**
+     * How many subscriptions OneSignal accepts in one message
+     * (documentation.onesignal.com/reference/create-message).
+     *
+     * @var int
+     */
+    public const MAX_SUBSCRIPTIONS_PER_SEND = 20000;
+
+    /**
      * The report timestamps: the app restamps them on every launch, sign-in and
      * permission check, so a report that changed nothing else writes no audit
-     * row. A reachability change still does.
+     * row. A reachability change still does. The access token is the server's
+     * own bookkeeping and changes with every sign-in.
      *
      * @var list<string>
      */
-    protected array $auditIgnore = ['captured_at', 'reported_at'];
+    protected array $auditIgnore = [
+        'captured_at',
+        'reported_at',
+        'personal_access_token_id',
+    ];
 
     /**
      * @var list<string>
      */
     protected $fillable = [
         'user_id',
+        'personal_access_token_id',
         'external_id',
         'subscription_id',
         'reachability',
@@ -149,6 +167,32 @@ class PushDevice extends Model
     }
 
     /**
+     * The subscription ids a push to the user is sent to, latest report first.
+     *
+     * The conditions are those of {@see canReachByPush()} without the
+     * freshness: an app nobody opened today still has to ring. An id that is no
+     * UUID is left out, because OneSignal refuses the whole message for one it
+     * cannot read. Nobody has more devices than one message takes, so the
+     * surplus of an account that says it does is dropped rather than sent apart.
+     *
+     * @return list<string>
+     */
+    public static function subscriptionIdsFor(Model $user): array
+    {
+        return self::query()
+            ->where('user_id', $user->getKey())
+            ->where('reachability', self::REACHABLE)
+            ->where('external_id', self::externalIdFor($user))
+            ->whereNotNull('subscription_id')
+            ->latest('reported_at')
+            ->limit(self::MAX_SUBSCRIPTIONS_PER_SEND)
+            ->pluck('subscription_id')
+            ->filter(static fn (string $id): bool => Str::isUuid($id))
+            ->values()
+            ->all();
+    }
+
+    /**
      * Remove one of the user's devices because the person on it signed out.
      *
      * Addressed by (this user, this subscription id), the key a report writes
@@ -177,14 +221,17 @@ class PushDevice extends Model
      * user has none.
      *
      * Read back through `routeNotificationForOneSignal()` rather than composed
-     * from the prefix, because that method is what the channel actually targets,
-     * and an application that overrides it would otherwise disagree with its own
-     * deliveries.
+     * from the prefix, because that method is what the application says its
+     * devices carry, and one that overrides it would otherwise disagree with its
+     * own deliveries. A user model that forgot the `HasNotifications` trait gets
+     * what the trait would have answered.
      */
     public static function externalIdFor(Model $user): ?string
     {
         if (! method_exists($user, 'routeNotificationForOneSignal')) {
-            return null;
+            return is_a($user, MagicStarter::userModel())
+                ? MagicStarter::onesignalExternalIdPrefix() . $user->getKey()
+                : null;
         }
 
         $aliases = $user->routeNotificationForOneSignal();
