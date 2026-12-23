@@ -22,6 +22,7 @@ final readonly class AiRunStart
      * @param  string|null  $promptHash  A 64-char sha256 of the prompt, so identical prompts group together.
      * @param  array<string, string>  $context  Named context blocks sent with the prompt.
      * @param  list<string>  $tools  The names of the tools offered to the model.
+     * @param  string|null  $settingsHash  The `hash` of the resolved model settings the call is made with.
      */
     public function __construct(
         public string $feature,
@@ -35,5 +36,6 @@ final readonly class AiRunStart
         public ?string $input = null,
         public array $context = [],
         public array $tools = [],
+        public ?string $settingsHash = null,
     ) {}
 }

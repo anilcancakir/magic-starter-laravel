@@ -52,6 +52,10 @@ Most apps override nothing. Extend a model with your domain relations (a `Team` 
 | `CancelsUserDeletion` | `CancelUserDeletion` | `cancel(Authenticatable $user): bool` |
 | `ReleasesUserBilling` | `ReleaseUserBilling` | `release(Authenticatable $user): array` |
 | `UpdatesMinimumBuilds` | `UpdateMinimumBuilds` | `update(Authenticatable $user, array $input): void` |
+| `ResolvesModelSettings` | `ModelSettingsResolver` | `resolve(string $key): ResolvedModelSettings` |
+| `SavesAiModelSettings` | `SaveAiModelSettings` | `save(Authenticatable $actor, array $input): AiModelOverride` |
+| `RestoresAiModelSettings` | `RestoreAiModelSettings` | `restore(Authenticatable $actor, AiModelSettingsVersion $version): AiModelOverride` |
+| `ResetsAiModelSettings` | `ResetAiModelSettings` | `reset(Authenticatable $actor, AiModelOverride $override): AiModelOverride` |
 | `RecordsStoreTransaction` | `DiscardStoreTransaction` | `record(StoreTransaction $transaction): void` |
 | `RevokesApiTokens` | `RevokeApiTokens` | `revoke(Authenticatable $user, ?string $tokenId = null): void` |
 | `CreatesGuestUsers` | `CreateGuestUser` | `create(array $input): Authenticatable` |

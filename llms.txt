@@ -43,6 +43,7 @@ class AppServiceProvider extends ServiceProvider
 - `NotificationPreferenceRegistry`: the per-type, per-channel preference matrix that gates notification channels.
 - Support AI: `Support\SupportAi\Tools\SupportToolRegistry`, the `SupportTool` contract, `UntrustedText`, `ProposeBillingChangeTool`.
 - AI prompts and runs: `Support\AiPrompts\PromptRegistry`, the `ResolvesPrompts` and `RecordsAiRuns` contracts, and `PreviewsPrompts`, which ships unbound and adds a test run to the prompt workbench when the host binds it.
+- AI model settings: `Support\AiModels\ModelRegistry`, `ModelSettings` and the `ResolvesModelSettings` contract.
 - Remote switches: `Support\RemoteSwitches\RemoteSwitchRegistry`, `RemoteSwitches`, `ClientContext`, the `remote-switch:<key>` middleware and the `UpdatesRemoteSwitches` contract.
 - Admin panel: `Filament\MagicStarterPlugin` (`horizon()`, `pulse()`, `telescope()`), `Filament\Concerns\AuthorizesAdminPanel`.
 - Routes: `src/routes/api.php` (the contract with `magic_starter`), `support.php`, `social.php`, `newsletter.php`, `webhooks.php` (Stripe and RevenueCat).
@@ -92,6 +93,7 @@ class AppServiceProvider extends ServiceProvider
 - [Audit trail](https://anilcancakir.com/magic-starter-laravel/docs/basics/audit.md): recording, redaction, pruning.
 - [AI run log](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-runs.md): recording model calls, cost, masking, pruning.
 - [AI prompt overrides](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-prompts.md): registering prompts and the admin workbench.
+- [AI model settings](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-models.md): registering tasks, choosing their model and limits, versions.
 - [Remote switches](https://anilcancakir.com/magic-starter-laravel/docs/guides/remote-switches.md): turning a capability off per platform and build, enforced on the route.
 - [Mail on OneSignal](https://anilcancakir.com/magic-starter-laravel/docs/guides/mail-onesignal.md): the transports, routing a mail class, the doctor.
 - [Action contracts](https://anilcancakir.com/magic-starter-laravel/docs/architecture/action-contracts.md): overriding business logic.

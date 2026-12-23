@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Audit;
 
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Models\AiModelSettingsVersion;
 use AnilcanCakir\MagicStarter\Models\AiPromptOverrideVersion;
 use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Models\AiRunAttempt;
@@ -129,7 +130,9 @@ class ModelAuditListener
      * The audit model, the billing history, the versions of a prompt override
      * and the AI run log are histories already: auditing any of them would copy
      * every row into the trail (two per model call, plus one per attempt, with
-     * the prompt bodies the run log prunes on its own schedule). The support attachment rows
+     * the prompt bodies the run log prunes on its own schedule). A model
+     * settings version is a history too, and the override it belongs to is
+     * audited. The support attachment rows
      * carry no `user_id`, so an erasure could not find their audit copies, and
      * the feedback comments are customer text the trail does not need. A device
      * code is a live credential: its create would copy the user code, every
@@ -149,6 +152,7 @@ class ModelAuditListener
         }
 
         if ($model instanceof Audit
+            || $model instanceof AiModelSettingsVersion
             || $model instanceof AiPromptOverrideVersion
             || $model instanceof AiRun
             || $model instanceof AiRunAttempt

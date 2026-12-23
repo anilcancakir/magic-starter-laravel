@@ -329,6 +329,7 @@ A database failure includes a database-backed cache store, whose failure is a `Q
 ## Related Documentation
 
 - [AI Run Log](./ai-runs.md): record `source` and `hash` on every run, so a change in output ties to a change in wording.
+- [AI Model Settings](./ai-models.md): choosing the model and the limits of a task the same way.
 - [Admin Panel](../basics/admin-panel.md): the panel that hosts the workbench.
 - [Action Contracts](../architecture/action-contracts.md): swapping the save and delete actions.
 - [Configuration](../getting-started/configuration.md): `ai_prompts.previews_per_hour`.

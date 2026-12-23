@@ -199,9 +199,10 @@ jobs:
       # DeviceCode rides along: its poll race holds the row from a second connection, which SQLite cannot show.
       # RemoteSwitch rides along: only PostgreSQL aborts the host's transaction on a failed statement.
       # MinimumBuild rides along: only PostgreSQL aborts a transaction on the read of a table not migrated yet.
+      # AiModel rides along: its first-save race commits from a second connection, which SQLite cannot show.
       # AiPromptOverride rides along: only PostgreSQL aborts the save when a racing first save took its key.
       - name: Run support tests
-        run: vendor/bin/phpunit --filter 'Support|AiRunResource|RewriteStoredClassNames|DeviceCode|MinimumBuild|RemoteSwitch|AiPromptOverride'
+        run: vendor/bin/phpunit --filter 'Support|AiRunResource|RewriteStoredClassNames|DeviceCode|MinimumBuild|RemoteSwitch|AiModel|AiPromptOverride'
 
   lint:
     runs-on: ubuntu-latest

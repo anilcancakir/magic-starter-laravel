@@ -47,14 +47,14 @@ The package never calls a model and has no `laravel/ai` dependency. Your code ma
 ],
 ```
 
-Publish the two migrations, `create_ai_runs_table.php` and then `create_ai_run_attempts_table.php`, and run them:
+Publish the migrations, `create_ai_runs_table.php`, `create_ai_run_attempts_table.php` and `add_settings_hash_to_ai_runs_table.php`, and run them in that order:
 
 ```bash
 php artisan magic-starter:install --features=ai-runs
 php artisan migrate
 ```
 
-The installer stamps the runs table first because the attempts table references it. A host that upgrades without migrating loses nothing: the recorder skips a missing table and logs one warning per process.
+The installer stamps the runs table first because the attempts table references it. A host that upgrades without migrating loses nothing: the recorder skips a missing table, records runs without the settings hash while that column is missing, and logs one warning per process for each.
 
 ---
 
@@ -182,6 +182,8 @@ The host never branches on the recorder. A `null` run key (feature off, table mi
 
 `AiRunStart` also takes `source` (`AiPromptSource::CODE` unless an [override](ai-prompts.md) supplied the prompt, then `AiPromptSource::OVERRIDE`; the package itself writes `AiPromptSource::PREVIEW` for a [body staff tested](ai-prompts.md#testing-an-unsaved-body)), `context` (named blocks sent with the prompt) and `tools` (the tool names offered). An attempt takes `toolCalls`, a list of `name`, `arguments` and `result`.
 
+`settingsHash` is the `hash` of the [model settings](ai-models.md#recording-the-settings-on-a-run) the call was made with, stored in `settings_hash` beside `prompt_hash`.
+
 The `ai_runs` table also holds a `cache_hit` status and a `source_run_id` column for a run that reused another run's answer. [`hit()`](#recording-a-cache-hit) writes them.
 
 ---
@@ -301,5 +303,6 @@ The resource is registered under the key `ai_runs`, so `MagicStarterPlugin::make
 ## Related Documentation
 
 - [AI Prompt Overrides](./ai-prompts.md): the prompt source and hash a run records.
+- [AI Model Settings](./ai-models.md): the settings hash a run records.
 - [Admin Panel](../basics/admin-panel.md): the panel that hosts the run resource.
 - [Configuration](../getting-started/configuration.md): `schedule.ai_runs_prune`.

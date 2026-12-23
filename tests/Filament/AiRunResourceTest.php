@@ -370,6 +370,18 @@ class AiRunResourceTest extends FilamentTestCase
         $this->assertStringContainsString('overloaded' . "\n" . 'retry later', $html);
     }
 
+    public function test_the_view_shows_the_settings_hash_once_the_column_exists(): void
+    {
+        $run = $this->aiRun(['settings_hash' => str_repeat('cd', 32)]);
+        $view = fn () => Livewire::actingAs($this->staff())->test(ViewAiRun::class, ['record' => $run->getKey()]);
+
+        $view()->assertSee('Settings hash')->assertSee(str_repeat('cd', 32));
+
+        (require __DIR__ . '/../../database/migrations/add_settings_hash_to_ai_runs_table.php')->down();
+
+        $view()->assertOk()->assertDontSee('Settings hash');
+    }
+
     public function test_the_bodies_sit_in_tabs_with_the_answer_first(): void
     {
         // Stacked one under another, the instructions alone pushed the answer

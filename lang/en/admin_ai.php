@@ -31,6 +31,7 @@ return [
         'duration_ms' => 'Duration (ms)',
         'error_class' => 'Error class',
         'prompt_hash' => 'Prompt hash',
+        'settings_hash' => 'Settings hash',
         'source_run_id' => 'Reused run',
     ],
 
@@ -187,6 +188,102 @@ return [
                 'success' => 'Override deleted.',
             ],
         ],
+    ],
+
+    /*
+     * The model settings workbench: staff choose the model, the fallback and the limits of an AI
+     * task the host registered in code. `not_applied` means the registration no longer accepts a
+     * value, so the code defaults answer; `defaults` that staff returned the task to them. The
+     * keys under `refusals`, `statuses` and `changes` are enum values.
+     */
+    'models' => [
+        'navigation_label' => 'AI models',
+        'model_label' => 'AI model setting',
+        'plural_model_label' => 'AI model settings',
+
+        'fields' => [
+            'key' => 'task',
+            'model' => 'model',
+            'fallback' => 'fallback',
+            'max_tokens' => 'max tokens',
+            'temperature' => 'temperature',
+            'loaded_version' => 'loaded version',
+        ],
+
+        'labels' => [
+            'key' => 'Task',
+            'label' => 'Name',
+            'status' => 'Status',
+            'model' => 'Model',
+            'fallback' => 'Fallback',
+            'max_tokens' => 'Max tokens',
+            'temperature' => 'Temperature',
+            'updated_at' => 'Updated',
+            'notice' => 'Note',
+            'in_force' => 'Settings in force',
+            'code_defaults' => 'Code defaults',
+            'hash' => 'Settings hash',
+            'version' => 'Version',
+            'change' => 'Change',
+            'changed_by' => 'Changed by',
+            'changed_at' => 'Changed',
+        ],
+
+        'hints' => [
+            'fallback' => 'Tried when the model fails. Leave empty for none.',
+            'max_tokens' => 'From 1 to :max.',
+            'temperature' => 'From 0 to 2 with at most two decimals. Leave empty for the provider\'s own.',
+        ],
+
+        'none' => 'none',
+        'summary' => 'Model: :model, fallback: :fallback, max tokens: :max_tokens, temperature: :temperature',
+
+        'statuses' => [
+            'current' => 'Applied',
+            'defaults' => 'Code defaults',
+            'not_applied' => 'Not applied',
+            'orphaned' => 'Orphaned',
+        ],
+
+        'notices' => [
+            'defaults' => 'This task runs on its code defaults. Saving replaces them.',
+            'not_applied' => 'These settings are not applied; the code defaults answer. :reasons',
+            'orphaned' => 'The application no longer registers this task, so these settings are never applied.',
+        ],
+
+        'refusals' => [
+            'unknown_key' => 'No AI task is registered as [:key].',
+            'model_not_allowed' => 'This task does not allow the chosen model.',
+            'fallback_not_allowed' => 'This task does not allow the chosen fallback.',
+            'fallback_is_model' => 'The fallback cannot be the same as the model.',
+            'max_tokens_out_of_range' => 'The max tokens must be from 1 to :max.',
+            'temperature_out_of_range' => 'The temperature must be from 0 to 2 with at most two decimals.',
+            'changed_since_loaded' => 'These settings changed while you were editing. Reload the page and try again.',
+        ],
+
+        'changes' => [
+            'saved' => 'Saved',
+            'restored' => 'Restored version :version',
+            'reset' => 'Reset to the code defaults',
+        ],
+
+        'actions' => [
+            'create' => 'Change a task\'s settings',
+            'reset' => [
+                'label' => 'Reset to the code defaults',
+                'heading' => 'Reset to the code defaults?',
+                'description' => 'The task answers its code defaults from the next call. The history stays, and '
+                    . 'any version in it can be restored.',
+                'success' => 'The task is back on its code defaults.',
+            ],
+            'restore' => [
+                'label' => 'Restore',
+                'heading' => 'Restore version :version?',
+                'success' => 'Version restored.',
+            ],
+        ],
+
+        'history' => 'History',
     ],
 
 ];
