@@ -23,15 +23,21 @@ final class GuestColumn
 
     /**
      * Whether the user model's table has the column, from a cached look at the schema.
+     *
+     * A cache that cannot be reached is reported and the schema is asked directly, so the panel keeps working.
      */
     public static function exists(): bool
     {
         $user = self::user();
 
-        return (bool) Cache::remember(
-            self::cacheKey($user),
-            self::TTL_SECONDS,
-            static fn (): bool => $user->getConnection()->getSchemaBuilder()->hasColumn($user->getTable(), 'is_guest'),
+        $look = static fn (): bool => $user->getConnection()->getSchemaBuilder()->hasColumn(
+            $user->getTable(),
+            'is_guest',
+        );
+
+        return (bool) rescue(
+            static fn (): bool => (bool) Cache::remember(self::cacheKey($user), self::TTL_SECONDS, $look),
+            $look,
         );
     }
 
@@ -52,8 +58,8 @@ final class GuestColumn
     }
 
     /**
-     * One key per table a query would really read: a connection can be pointed at another database, or at
-     * another PostgreSQL schema, under the same name.
+     * One key per table a query would really read: a connection can be pointed at another database, another
+     * PostgreSQL schema or another table prefix under the same name.
      */
     private static function cacheKey(Model $user): string
     {
@@ -64,7 +70,7 @@ final class GuestColumn
             $connection->getName(),
             $connection->getDatabaseName(),
             implode(',', (array) ($connection->getConfig('search_path') ?? $connection->getConfig('schema'))),
-            $user->getTable(),
+            $connection->getTablePrefix() . $user->getTable(),
         ]);
     }
 }

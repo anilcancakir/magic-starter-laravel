@@ -57,6 +57,29 @@ class GuestColumnTest extends TestCase
         $this->assertFalse(GuestColumn::exists());
     }
 
+    public function test_another_table_prefix_gets_its_own_answer(): void
+    {
+        $this->assertTrue(GuestColumn::exists());
+
+        DB::connection()->setTablePrefix('other_');
+        Schema::create('users', static fn (Blueprint $table) => $table->uuid('id')->primary());
+
+        $this->assertFalse(GuestColumn::exists());
+    }
+
+    public function test_a_cache_that_cannot_be_reached_is_reported_and_the_schema_is_asked_instead(): void
+    {
+        Exceptions::fake();
+        Cache::shouldReceive('remember')->twice()->andThrow(new RuntimeException('connection refused'));
+
+        $this->assertTrue(GuestColumn::exists());
+
+        Schema::table('users', static fn (Blueprint $table) => $table->dropColumn('is_guest'));
+
+        $this->assertFalse(GuestColumn::exists());
+        Exceptions::assertReported(RuntimeException::class);
+    }
+
     public function test_a_finished_migration_drops_the_answer(): void
     {
         $this->assertTrue(GuestColumn::exists());
