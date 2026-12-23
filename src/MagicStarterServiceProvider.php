@@ -40,6 +40,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Notifications\Events\NotificationSending;
+use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
@@ -230,6 +231,12 @@ class MagicStarterServiceProvider extends ServiceProvider
         // binds: a consumer swaps the action before it switches ai-prompts on.
         $this->app->bind(Contracts\SavesAiPromptOverrides::class, Actions\SaveAiPromptOverride::class);
         $this->app->bind(Contracts\DeletesAiPromptOverrides::class, Actions\DeleteAiPromptOverride::class);
+
+        // The remote switches a host registers at boot, and how staff flip one.
+        // Unconditional like the prompt registry: with the feature off every
+        // switch is on and nothing is read.
+        $this->app->singleton(Support\RemoteSwitches\RemoteSwitchRegistry::class);
+        $this->app->bind(Contracts\UpdatesRemoteSwitches::class, Actions\UpdateRemoteSwitch::class);
 
         // Cashier is wired HERE and never in boot(), because boot() is already
         // too late: CashierServiceProvider::boot() registers the stripe/webhook
@@ -519,6 +526,15 @@ class MagicStarterServiceProvider extends ServiceProvider
         //        after this boot and a subclass fires an event under its own name.
         if (Features::hasNewsletterSubscriptionFeatures()) {
             Event::listen('eloquent.updated: *', Listeners\SyncNewsletterEmail::class);
+        }
+
+        // 3.67. The route middleware that refuses a switched-off capability. With the feature, so a
+        //       route that names the alias without it fails instead of running unguarded.
+        if (Features::hasRemoteSwitchFeatures()) {
+            $this->app->make(Router::class)->aliasMiddleware(
+                'remote-switch',
+                Http\Middleware\EnforceRemoteSwitch::class,
+            );
         }
 
         // 3.7. Register package translations, and the framework's own mail strings (password reset,
