@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\RelationManagers;
 
 use AnilcanCakir\MagicStarter\Contracts\SavesAiPromptOverrides;
+use AnilcanCakir\MagicStarter\Enums\AiPromptOverrideChange;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\AiPromptOverrideResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\Schemas\AiPromptOverrideForm;
 use AnilcanCakir\MagicStarter\Filament\Support\ContractAction;
@@ -23,7 +24,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * Every body the override was saved with, newest first, and the way back to one of them.
+ * Every body the override was saved with and every removal, newest first, and the way back to a body.
  *
  * A restore is a save of the version's body through {@see SavesAiPromptOverrides}, with that
  * contract's refusals, so it adds a version and rewrites none. A version written against another code
@@ -67,6 +68,12 @@ class VersionsRelationManager extends RelationManager
                     ->label(__('magic-starter::admin_ai.prompts.versions.created_at'))
                     ->dateTime()
                     ->sinceTooltip(),
+                TextColumn::make('change')
+                    ->label(__('magic-starter::admin_ai.prompts.versions.change'))
+                    ->state(static fn (AiPromptOverrideVersion $record): string => (string) __(
+                        'magic-starter::admin_ai.prompts.versions.changes.'
+                        . ($record->change ?? AiPromptOverrideChange::SAVED)->value,
+                    )),
                 TextColumn::make('savedBy.email')
                     ->label(__('magic-starter::admin_ai.prompts.versions.saved_by'))
                     ->placeholder(__('magic-starter::admin_ai.prompts.versions.unknown_author')),
@@ -88,7 +95,9 @@ class VersionsRelationManager extends RelationManager
             ->modalHeading(__('magic-starter::admin_ai.prompts.versions.restore.heading'))
             ->modalDescription(__('magic-starter::admin_ai.prompts.versions.restore.description'))
             ->modalSubmitActionLabel(__('magic-starter::admin_ai.prompts.versions.restore.label'))
-            ->visible(fn (AiPromptOverrideVersion $record): bool => $record->body !== $this->override()->body)
+            // The save below a removal holds the same body.
+            ->visible(fn (AiPromptOverrideVersion $record): bool => ! $record->isRemoval()
+                && $record->body !== $this->override()->body)
             ->schema([
                 // The default this modal opened on, which the save compares with the live one.
                 Hidden::make('loaded_default_hash')

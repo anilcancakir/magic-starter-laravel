@@ -27,7 +27,7 @@ final class ModelSettingsGuard
         $messages = [];
 
         foreach ($definition->refusals($settings) as $refusal) {
-            $messages[$refusal->field()] = $refusal->message();
+            $messages[$refusal->field()] = $refusal->message($definition);
         }
 
         if ($messages !== []) {

@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Tests\Support\AiPrompts;
 
 use AnilcanCakir\MagicStarter\Actions\SaveAiPromptOverride;
 use AnilcanCakir\MagicStarter\Contracts\PreviewsPrompts;
+use AnilcanCakir\MagicStarter\Contracts\RecordsAiRuns;
 use AnilcanCakir\MagicStarter\Enums\AiCostSource;
 use AnilcanCakir\MagicStarter\Enums\AiPromptSource;
 use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
@@ -12,15 +13,23 @@ use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreview;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreviewer;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreviewFailed;
+use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreviewRefused;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptRegistry;
 use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunAttemptData;
+use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunOutcome;
+use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunStart;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
+use Closure;
+use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\RateLimiter;
+use Illuminate\Cache\Repository;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Cache\Store;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Validation\ValidationException;
+use Mockery;
 use RuntimeException;
 
 /**
@@ -42,6 +51,9 @@ class PromptPreviewerTest extends TestCase
     private array $calls = [];
 
     private ?RuntimeException $failure = null;
+
+    /** What happens while the host's call runs. */
+    private ?Closure $during = null;
 
     protected function setUp(): void
     {
@@ -239,6 +251,169 @@ class PromptPreviewerTest extends TestCase
         $this->assertNull($run->error_message);
     }
 
+    public function test_a_refusal_of_the_host_is_shown_and_neither_reported_counted_nor_recorded(): void
+    {
+        Exceptions::fake();
+        config(['magic-starter.ai_prompts.previews_per_hour' => 1]);
+        $this->failure = new PromptPreviewRefused('The AI budget of this month is spent.');
+
+        foreach (range(1, 3) as $ignored) {
+            $this->assertSame(
+                'The AI budget of this month is spent.',
+                $this->assertRefused('sample_input', staff: $this->staff('a')),
+            );
+        }
+
+        Exceptions::assertNothingReported();
+        $this->assertSame(0, AiRun::query()->count());
+
+        $this->failure = null;
+        $this->preview($this->staff('a'));
+        $this->assertStringContainsString('limit', $this->assertRefused('sample_input', staff: $this->staff('a')));
+        $this->assertCount(4, $this->calls);
+    }
+
+    /**
+     * A recorder of the host's own may answer the key of another store, which can name a run of this one.
+     */
+    public function test_a_refusal_under_a_recorder_that_cannot_discard_closes_the_run_through_it(): void
+    {
+        $unrelated = $this->app->make(RecordsAiRuns::class)->start(new AiRunStart('unrelated'));
+        $recorder = Mockery::mock(RecordsAiRuns::class);
+        $recorder->expects('start')->andReturn($unrelated);
+        $recorder->expects('finish')->withArgs(static fn (int|string|null $run, AiRunOutcome $outcome): bool => $run
+            === $unrelated
+            && $outcome->status === AiRunStatus::FAILED
+            && $outcome->errorClass === PromptPreviewRefused::class);
+        $this->app->instance(RecordsAiRuns::class, $recorder);
+        $this->failure = new PromptPreviewRefused('No key is configured.');
+
+        $this->assertSame('No key is configured.', $this->assertRefused('sample_input'));
+
+        $this->assertSame('unrelated', AiRun::query()->sole()->feature);
+    }
+
+    public function test_a_refusal_gives_back_its_own_place_only(): void
+    {
+        config(['magic-starter.ai_prompts.previews_per_hour' => 2]);
+
+        $this->preview($this->staff('a'));
+        $this->failure = new PromptPreviewRefused('No key is configured.');
+        $this->assertRefused('sample_input', staff: $this->staff('a'));
+        $this->failure = null;
+        $this->preview($this->staff('a'));
+
+        $this->assertRefused('sample_input', staff: $this->staff('a'));
+        $this->assertCount(3, $this->calls);
+    }
+
+    public function test_a_refusal_after_its_hour_takes_nothing_from_the_next_one(): void
+    {
+        config(['magic-starter.ai_prompts.previews_per_hour' => 1]);
+        $refusal = new PromptPreviewRefused('No key is configured.');
+        $this->failure = $refusal;
+        $this->during = function () use ($refusal): void {
+            $this->during = $this->failure = null;
+            $this->travel(61)->minutes();
+            $this->preview($this->staff('a'));
+            $this->failure = $refusal;
+        };
+
+        $this->assertSame('No key is configured.', $this->assertRefused('sample_input', staff: $this->staff('a')));
+
+        $this->failure = null;
+        $this->assertStringContainsString('limit', $this->assertRefused('sample_input', staff: $this->staff('a')));
+    }
+
+    public function test_a_refusal_on_a_store_without_locks_keeps_a_place_taken_meanwhile(): void
+    {
+        $store = $this->storeWithoutLocks();
+        // Not static: the cache manager binds the closure to itself.
+        Cache::extend('lockless', fn (): Repository => new Repository($store));
+        config(['cache.limiter' => 'lockless', 'cache.stores.lockless' => ['driver' => 'lockless']]);
+        $limiter = new class(Cache::store('lockless')) extends RateLimiter
+        {
+            public ?string $key = null;
+
+            /** A rival takes a place right after the first read of the count. */
+            public function attempts($key)
+            {
+                $attempts = parent::attempts($key);
+
+                if ($this->key === null) {
+                    $this->key = $key;
+                    $this->hit($key, 3600);
+                }
+
+                return $attempts;
+            }
+        };
+        $this->app->instance(RateLimiter::class, $limiter);
+        $this->failure = new PromptPreviewRefused('No key is configured.');
+
+        $this->assertRefused('sample_input', staff: $this->staff('a'));
+
+        $this->assertNotNull($limiter->key);
+        $this->assertSame(1, (int) $limiter->attempts($limiter->key));
+    }
+
+    /**
+     * Before Laravel took an amount into account, a decrement that lands on one stored the count anew for the
+     * seconds it was given.
+     */
+    public function test_a_refusal_keeps_the_end_of_the_hour(): void
+    {
+        $limiter = new class($this->app->make('cache')->store()) extends RateLimiter
+        {
+            /** @var list<int> */
+            public array $decays = [];
+
+            public function decrement($key, $decaySeconds = 60, $amount = 1)
+            {
+                $this->decays[] = $decaySeconds;
+
+                return parent::decrement($key, $decaySeconds, $amount);
+            }
+        };
+        $this->app->instance(RateLimiter::class, $limiter);
+        $this->freezeSecond();
+
+        $this->preview($this->staff('a'));
+        $this->travel(50)->minutes();
+        $this->failure = new PromptPreviewRefused('No key is configured.');
+        $this->assertRefused('sample_input', staff: $this->staff('a'));
+
+        $this->assertSame([600], $limiter->decays);
+    }
+
+    /**
+     * Someone turned away at the limit while the last place is held by a preview the host then refuses.
+     */
+    public function test_a_preview_turned_away_at_the_limit_takes_no_place(): void
+    {
+        config(['magic-starter.ai_prompts.previews_per_hour' => 1]);
+        $this->during = fn (): string => $this->assertRefused('sample_input', staff: $this->staff('a'));
+        $this->failure = new PromptPreviewRefused('No key is configured.');
+        $this->assertSame('No key is configured.', $this->assertRefused('sample_input', staff: $this->staff('a')));
+
+        $this->during = $this->failure = null;
+
+        $this->assertSame('The answer.', $this->preview($this->staff('a'))->text);
+    }
+
+    public function test_the_hour_starts_over_after_a_refused_first_preview(): void
+    {
+        config(['magic-starter.ai_prompts.previews_per_hour' => 1]);
+        $this->failure = new PromptPreviewRefused('No key is configured.');
+        $this->assertRefused('sample_input', staff: $this->staff('a'));
+        $this->failure = null;
+
+        $this->travel(50)->minutes();
+        $this->preview($this->staff('a'));
+
+        $this->assertStringContainsString('60 min', $this->assertRefused('sample_input', staff: $this->staff('a')));
+    }
+
     /**
      * @param  array<string, mixed>  $input
      */
@@ -268,6 +443,72 @@ class PromptPreviewerTest extends TestCase
         $this->fail('Expected the preview to be refused with a ValidationException.');
     }
 
+    private function storeWithoutLocks(): Store
+    {
+        return new class(new ArrayStore) implements Store
+        {
+            public function __construct(
+                private readonly ArrayStore $store,
+            ) {}
+
+            public function get($key)
+            {
+                return $this->store->get($key);
+            }
+
+            public function many(array $keys)
+            {
+                return $this->store->many($keys);
+            }
+
+            public function put($key, $value, $seconds)
+            {
+                return $this->store->put($key, $value, $seconds);
+            }
+
+            public function putMany(array $values, $seconds)
+            {
+                return $this->store->putMany($values, $seconds);
+            }
+
+            public function increment($key, $value = 1)
+            {
+                return $this->store->increment($key, $value);
+            }
+
+            public function decrement($key, $value = 1)
+            {
+                return $this->store->decrement($key, $value);
+            }
+
+            public function forever($key, $value)
+            {
+                return $this->store->forever($key, $value);
+            }
+
+            /** Part of the contract from Laravel 13 on. */
+            public function touch($key, $seconds)
+            {
+                return $this->store->put($key, $this->store->get($key), $seconds);
+            }
+
+            public function forget($key)
+            {
+                return $this->store->forget($key);
+            }
+
+            public function flush()
+            {
+                return $this->store->flush();
+            }
+
+            public function getPrefix()
+            {
+                return $this->store->getPrefix();
+            }
+        };
+    }
+
     private function staff(string $id): ConcreteUser
     {
         return (new ConcreteUser)->forceFill(['id' => $id]);
@@ -282,6 +523,10 @@ class PromptPreviewerTest extends TestCase
                 'text' => $text,
                 'sampleInput' => $sampleInput,
             ];
+
+            if ($this->during !== null) {
+                ($this->during)();
+            }
 
             if ($this->failure !== null) {
                 throw $this->failure;
@@ -302,7 +547,7 @@ class PromptPreviewerTest extends TestCase
         return new class($answer) implements PreviewsPrompts
         {
             public function __construct(
-                private readonly \Closure $answer,
+                private readonly Closure $answer,
             ) {}
 
             public function preview(

@@ -1864,7 +1864,8 @@ return [
     | With the ai-prompts feature on and a `PreviewsPrompts` binding of the host,
     | staff try an unsaved prompt body on a sample input from the admin panel.
     | `previews_per_hour` is how many previews one staff member may run in an
-    | hour, failed ones included; 20 when a published block leaves it out.
+    | hour, failed ones included and those the host refused left out; 20 when
+    | a published block leaves it out.
     |
     */
 

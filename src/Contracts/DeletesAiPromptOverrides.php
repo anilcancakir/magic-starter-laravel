@@ -10,7 +10,8 @@ use Illuminate\Contracts\Auth\Authenticatable;
  *
  * The versions of the key stay, so an override created again under it can restore one. An
  * implementation of your own calls `AiPromptOverride::keepUnversionedBody()` on the locked row first:
- * the body of an override saved before versions were kept has no other copy.
+ * the body of an override saved before versions were kept has no other copy. In the same transaction
+ * it calls `recordRemoval()` with the actor, or the history does not say who removed the override.
  */
 interface DeletesAiPromptOverrides
 {

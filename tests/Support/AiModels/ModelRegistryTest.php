@@ -158,6 +158,76 @@ class ModelRegistryTest extends TestCase
         $this->assertCount(2, $registry->all());
     }
 
+    public function test_a_task_keeps_a_highest_temperature_of_two_until_it_names_its_own(): void
+    {
+        $this->assertSame(2.0, $this->define(new ModelSettings('junior', null, 1500))->get('photo.estimate')
+            ->maxTemperature);
+
+        $registry = new ModelRegistry;
+        $registry->define('chat', 'Chat', ['junior'], new ModelSettings('junior', null, 1500, 1.0), maxTemperature: 1);
+        $registry->define('plan', 'Plan', ['junior'], new ModelSettings('junior', null, 1500), maxTemperature: null);
+
+        $this->assertSame(1.0, $registry->get('chat')->maxTemperature);
+        $this->assertNull($registry->get('plan')->maxTemperature);
+    }
+
+    #[DataProvider('defaultsTheHighestTemperatureRefuses')]
+    public function test_a_default_the_tasks_highest_temperature_does_not_allow_throws(
+        float $temperature,
+        ?float $maxTemperature,
+        string $reason,
+    ): void {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage($reason);
+
+        (new ModelRegistry)->define(
+            'photo.estimate',
+            'Photo estimate',
+            ['junior'],
+            new ModelSettings('junior', null, 1500, $temperature),
+            $maxTemperature,
+        );
+    }
+
+    /**
+     * @return array<string, array{float, float|null, string}>
+     */
+    public static function defaultsTheHighestTemperatureRefuses(): array
+    {
+        return [
+            'above it' => [1.01, 1.0, 'temperature_out_of_range'],
+            'any, on a task that takes none' => [0.0, null, 'temperature_not_accepted'],
+        ];
+    }
+
+    #[DataProvider('unusableHighestTemperatures')]
+    public function test_a_highest_temperature_the_column_cannot_hold_throws(float $maxTemperature): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('[photo.estimate]');
+
+        (new ModelRegistry)->define(
+            'photo.estimate',
+            'Photo estimate',
+            ['junior'],
+            new ModelSettings('junior', null, 1500),
+            $maxTemperature,
+        );
+    }
+
+    /**
+     * @return array<string, array{float}>
+     */
+    public static function unusableHighestTemperatures(): array
+    {
+        return [
+            'below 0' => [-0.01],
+            'above what the column holds' => [10.0],
+            'three decimals' => [0.125],
+            'not a number' => [NAN],
+        ];
+    }
+
     public function test_a_published_config_without_the_cap_keeps_the_package_one(): void
     {
         config(['magic-starter.ai_models' => []]);

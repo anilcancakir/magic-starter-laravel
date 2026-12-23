@@ -98,7 +98,7 @@ return [
         'body_too_long' => 'The prompt body cannot be longer than :max characters.',
         'default_changed' => 'The code default of this prompt changed while you were editing. '
             . 'Reload it and review the new default before saving.',
-        'changed_since_loaded' => 'Someone saved this prompt after you opened it. '
+        'changed_since_loaded' => 'Someone saved or removed this prompt override after you opened it. '
             . 'Copy your text, reload the page and try again.',
         'missing_phrases' => 'The body must keep these phrases: :phrases.',
         'blank_sample' => 'The sample input cannot be blank.',
@@ -141,6 +141,7 @@ return [
             'sample_input' => 'Sample input',
             'answer' => 'Answer',
             'run' => 'AI run',
+            'last_removal' => 'Last override removed',
         ],
 
         'validation' => [
@@ -157,9 +158,16 @@ return [
 
         'versions' => [
             'title' => 'Versions',
-            'created_at' => 'Saved',
-            'saved_by' => 'Saved by',
+            'created_at' => 'Changed',
+            'saved_by' => 'Changed by',
             'unknown_author' => 'Unknown',
+            'change' => 'Change',
+            // The keys are the values of `AiPromptOverrideChange`.
+            'changes' => [
+                'saved' => 'Saved',
+                'removed' => 'Removed',
+            ],
+            'removal' => 'By: :user, on: :date',
             'diff_current' => 'What restoring changes in the current body',
             'restore' => [
                 'label' => 'Restore this version',
@@ -233,7 +241,7 @@ return [
         'hints' => [
             'fallback' => 'Tried when the model fails. Leave empty for none.',
             'max_tokens' => 'From 1 to :max.',
-            'temperature' => 'From 0 to 2 with at most two decimals. Leave empty for the provider\'s own.',
+            'temperature' => 'From 0 to :max with at most two decimals. Leave empty for the provider\'s own.',
         ],
 
         'none' => 'none',
@@ -258,7 +266,8 @@ return [
             'fallback_not_allowed' => 'This task does not allow the chosen fallback.',
             'fallback_is_model' => 'The fallback cannot be the same as the model.',
             'max_tokens_out_of_range' => 'The max tokens must be from 1 to :max.',
-            'temperature_out_of_range' => 'The temperature must be from 0 to 2 with at most two decimals.',
+            'temperature_out_of_range' => 'The temperature must be from 0 to :max with at most two decimals.',
+            'temperature_not_accepted' => 'This task takes no temperature.',
             'changed_since_loaded' => 'These settings changed while you were editing. Reload the page and try again.',
         ],
 

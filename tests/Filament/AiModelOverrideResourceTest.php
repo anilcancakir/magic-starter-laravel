@@ -189,6 +189,51 @@ class AiModelOverrideResourceTest extends FilamentTestCase
         $this->assertSame(1, AiModelSettingsVersion::query()->count());
     }
 
+    public function test_the_temperature_field_carries_the_tasks_highest_temperature(): void
+    {
+        $this->registerTask(['junior', 'quick'], maxTemperature: 1.0);
+        $override = $this->save(['temperature' => 1]);
+
+        $this->edit($override)
+            ->assertSee('From 0 to 1 with at most two decimals.')
+            ->fillForm(['temperature' => 1.1])
+            ->call('save')
+            ->assertHasFormErrors(['temperature' => 'max']);
+
+        $this->assertSame(1.0, $override->refresh()->temperature);
+    }
+
+    public function test_a_task_that_takes_no_temperature_shows_no_field_and_stores_none(): void
+    {
+        $override = $this->save(['temperature' => 0.7]);
+        $this->registerTask(['junior', 'quick'], maxTemperature: null);
+        app(ModelRegistry::class)->define(
+            'plan',
+            'Plan',
+            ['quick'],
+            new ModelSettings('quick', null, 800),
+            maxTemperature: null,
+        );
+
+        $this->edit($override)
+            ->assertFormFieldHidden('temperature')
+            ->assertSee('This task takes no temperature.')
+            ->fillForm(['max_tokens' => 700])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertSame(700, $override->refresh()->max_tokens);
+        $this->assertNull($override->temperature);
+
+        Livewire::actingAs($this->staff())->test(CreateAiModelOverride::class)
+            ->assertFormFieldVisible('temperature')
+            ->set('data.key', 'plan')
+            ->assertFormFieldHidden('temperature')
+            ->set('data.temperature', 0.7)
+            ->call('create')
+            ->assertHasNoFormErrors();
+        $this->assertNull(AiModelOverride::query()->where('key', 'plan')->sole()->temperature);
+    }
+
     public function test_an_edit_saves_a_new_version_and_reloads_the_page(): void
     {
         $override = $this->save();
@@ -351,10 +396,16 @@ class AiModelOverrideResourceTest extends FilamentTestCase
     /**
      * @param  list<string>  $allowed
      */
-    private function registerTask(array $allowed): void
+    private function registerTask(array $allowed, ?float $maxTemperature = 2.0): void
     {
         $registry = new ModelRegistry;
-        $registry->define(self::KEY, 'Photo estimate', $allowed, new ModelSettings('junior', 'quick', 1500));
+        $registry->define(
+            self::KEY,
+            'Photo estimate',
+            $allowed,
+            new ModelSettings('junior', 'quick', 1500),
+            $maxTemperature,
+        );
 
         $this->app->instance(ModelRegistry::class, $registry);
     }

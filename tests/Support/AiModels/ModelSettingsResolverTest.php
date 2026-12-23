@@ -11,10 +11,13 @@ use AnilcanCakir\MagicStarter\Support\AiModels\ModelSettings;
 use AnilcanCakir\MagicStarter\Support\AiModels\ModelSettingsResolver;
 use AnilcanCakir\MagicStarter\Support\AiModels\ResolvedModelSettings;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Cache\Repository;
 use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -123,6 +126,74 @@ class ModelSettingsResolverTest extends TestCase
             'fallback equal to the model' => [['model' => 'quick', 'fallback' => 'quick']],
             'max tokens over a lowered cap' => [['max_tokens' => 40000]],
         ];
+    }
+
+    #[DataProvider('loweredTemperatures')]
+    public function test_a_stored_temperature_the_task_no_longer_takes_is_ignored_whole_with_one_log_line(
+        ?float $maxTemperature,
+        string $refusal,
+    ): void {
+        $this->app->instance(ModelRegistry::class, $registry = new ModelRegistry);
+        $registry->define('photo.estimate', 'Photo estimate', ['junior', 'quick'], $this->defaults, $maxTemperature);
+        $this->override(['max_tokens' => 900, 'temperature' => 1.5]);
+        Log::spy();
+
+        $this->assertCodeDefaults($this->resolve());
+        $this->assertCodeDefaults($this->resolve());
+
+        Log::shouldHaveReceived('warning')
+            ->once()
+            ->withArgs(static fn (string $message, array $context): bool => $context === [
+                'reason' => 'ai_model_override_ignored',
+                'key' => 'photo.estimate',
+                'refusals' => [$refusal],
+            ]);
+    }
+
+    /**
+     * @return array<string, array{float|null, string}>
+     */
+    public static function loweredTemperatures(): array
+    {
+        return [
+            'above a lowered highest' => [1.0, 'temperature_out_of_range'],
+            'a task that takes none now' => [null, 'temperature_not_accepted'],
+        ];
+    }
+
+    public function test_ignored_settings_are_silent_while_the_cache_cannot_count_their_warning(): void
+    {
+        $this->override(['model' => 'retired']);
+        Exceptions::fake();
+        Log::spy();
+        Cache::extend('no-markers', fn (): Repository => new Repository(new class extends ArrayStore
+        {
+            public function add(string $key, mixed $value, int $seconds): never
+            {
+                throw new RuntimeException('No room.');
+            }
+        }));
+        config([
+            'cache.default' => 'no-markers',
+            'cache.stores.no-markers' => ['driver' => 'no-markers'],
+        ]);
+
+        $this->assertCodeDefaults($this->resolve());
+
+        Log::shouldNotHaveReceived('warning');
+        Exceptions::assertNothingReported();
+    }
+
+    public function test_an_override_saved_again_and_refused_again_is_a_new_log_line(): void
+    {
+        Log::spy();
+        $override = $this->override(['model' => 'retired']);
+        $this->resolve();
+
+        $override->update(['max_tokens' => 900]);
+        $this->resolve();
+
+        Log::shouldHaveReceived('warning')->twice();
     }
 
     public function test_a_row_that_was_reset_answers_the_code_defaults(): void
