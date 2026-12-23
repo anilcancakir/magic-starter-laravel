@@ -57,6 +57,7 @@ Each flag is a static method on `Features` returning its string; list it in `con
 | `Features::billing()` | `'billing'` | `Features::hasBillingFeatures()` |
 | `Features::audit()` | `'audit'` | `Features::hasAuditFeatures()` |
 | `Features::releases()` | `'releases'` | `Features::hasReleaseFeatures()` |
+| `Features::announcements()` | `'announcements'` | `Features::hasAnnouncementFeatures()` |
 | `Features::remoteSwitches()` | `'remote-switches'` | `Features::hasRemoteSwitchFeatures()` |
 
 ### Contract Bindings (defaults, all overridable)

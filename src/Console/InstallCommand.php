@@ -67,6 +67,7 @@ class InstallCommand extends Command
         'support' => 'Support desk (customer conversations and staff inbox)',
         'releases' => 'App releases (curated release notes and latest builds)',
         'campaigns' => 'Campaigns (time-boxed Stripe promotion code offers)',
+        'announcements' => 'Announcements (time-boxed in-app notices per locale and audience)',
         'ai-runs' => 'AI run log (model calls with usage, cost and attempts)',
         'ai-prompts' => 'AI prompt overrides (staff tune prompts in the admin panel)',
         'remote-switches' => 'Remote switches (staff turn a capability off from the admin panel)',
@@ -94,6 +95,7 @@ class InstallCommand extends Command
         'support' => 'support',
         'releases' => 'releases',
         'campaigns' => 'campaigns',
+        'announcements' => 'announcements',
         'ai-runs' => 'aiRuns',
         'ai-prompts' => 'aiPrompts',
         'remote-switches' => 'remoteSwitches',
@@ -219,6 +221,9 @@ class InstallCommand extends Command
         ],
         'campaigns' => [
             'create_campaigns_table.php',
+        ],
+        'announcements' => [
+            'create_announcements_table.php',
         ],
         // Attempts point at runs, so the runs table is stamped first.
         'ai-runs' => [

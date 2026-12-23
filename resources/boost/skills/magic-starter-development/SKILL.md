@@ -95,6 +95,7 @@ MagicStarter::useTeamModel(\App\Models\Team::class);
 | Billing | `Features::hasBillingFeatures()` | `billing` |
 | Audit trail | `Features::hasAuditFeatures()` | `audit` |
 | Releases | `Features::hasReleaseFeatures()` | `releases` |
+| Announcements | `Features::hasAnnouncementFeatures()` | `announcements` |
 | Remote switches | `Features::hasRemoteSwitchFeatures()` | `remote-switches` |
 
 List a feature as `Features::teams()` (and so on) in the `features` array of `config/magic-starter.php`.
