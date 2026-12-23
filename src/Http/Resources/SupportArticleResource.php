@@ -41,9 +41,10 @@ class SupportArticleResource extends JsonResource
             'section' => $article['section'] === '' ? null : $article['section'],
             'section_label' => $this->when($label !== null, $label),
             'question' => $text->line($article['question'], $article['locale']),
-            // An upload is stored by its disk path, which no client can load.
-            'body' => app(RemoveSupportArticleImages::class)->absoluteImages(
-                $text->markdown($article['body'], $article['locale']),
+            // An upload is stored by its disk path, which no client can load; its url is longer, so the cap comes last.
+            'body' => $text->markdown(
+                app(RemoveSupportArticleImages::class)->absoluteImages($article['body']),
+                $article['locale'],
             ),
             'body_format' => self::BODY_FORMAT,
             'url' => SupportArticle::publicUrl($article['slug'], $article['locale']),

@@ -431,6 +431,27 @@ class SupportArticleBrowseTest extends TestCase
         $this->assertSame(60, $limitFor('/api/v1/support/articles/cancel')->maxAttempts);
         $this->assertSame('articles|' . $user->getAuthIdentifier(), $limitFor('/api/v1/support/articles')->key);
         $this->assertSame('read|' . $user->getAuthIdentifier(), $limitFor('/api/v1/support/conversations')->key);
+
+        // The host's route prefix is not part of what a request does.
+        $this->assertSame(
+            'read|' . $user->getAuthIdentifier(),
+            $limitFor('/support/articles/v1/support/conversations')->key,
+        );
+        $this->assertSame($key, $limitFor('/x/attachments/y/support/articles/cancel')->key);
+    }
+
+    public function test_the_body_limit_holds_after_an_image_url_grew(): void
+    {
+        $image = '![Chart](support-articles/chart.png)';
+        $this->article('long', body: $image . str_repeat('a', SupportArticleText::MARKDOWN_MAX_LENGTH - mb_strlen($image)));
+        config()->set('filesystems.disks.public.url', 'https://cdn.example.com/files');
+        $this->signIn();
+
+        $body = $this->getJson('/support/articles/long')->assertOk()->json('data.body');
+
+        $this->assertStringStartsWith('![Chart](https://cdn.example.com/files/support-articles/chart.png)', $body);
+        $this->assertSame(SupportArticleText::MARKDOWN_MAX_LENGTH, mb_strlen($body));
+        $this->assertStringEndsWith('…', $body);
     }
 
     public function test_the_sixty_first_read_of_a_minute_is_refused_and_the_suggestions_still_answer(): void
