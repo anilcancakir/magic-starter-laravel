@@ -25,11 +25,15 @@ final class OtpDayLimit
 {
     private const DAY = 86400;
 
+    private const REFUNDS_PER_DAY = 5;
+
     private readonly string $dayKey;
 
     private readonly string $senderKey;
 
     private readonly string $spareKey;
+
+    private readonly string $refundKey;
 
     private readonly bool $known;
 
@@ -54,6 +58,7 @@ final class OtpDayLimit
         $this->dayKey = 'magic-starter-otp-day|' . $recipient;
         $this->senderKey = $this->dayKey . '|' . $sender;
         $this->spareKey = 'magic-starter-otp-spare|' . $recipient;
+        $this->refundKey = 'magic-starter-otp-refund|' . $recipient;
     }
 
     /**
@@ -100,10 +105,17 @@ final class OtpDayLimit
     }
 
     /**
-     * Take the count back for a code that was not sent.
+     * Take the count back for a code whose sender failed, for the first few of a recipient's day.
+     *
+     * A sender may deliver the code and fail after it, on a timeout for
+     * example, so later failures stay counted.
      */
     public function refund(): void
     {
+        if (RateLimiter::hit($this->refundKey, self::DAY) > self::REFUNDS_PER_DAY) {
+            return;
+        }
+
         foreach ($this->spent as $key => $seconds) {
             RateLimiter::decrement($key, $seconds);
         }

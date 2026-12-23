@@ -631,7 +631,7 @@ Sends a 6-digit code to the recipient. The answer is the same whether or not an 
 
 An IP a right code for the recipient was entered from keeps its 10 a day for 30 days, whatever the recipient was sent from elsewhere. The cache holds the latest five such IPs of a recipient, hashed. The 30 seconds and the 5 per 15 minutes apply to it as well. These limits do not cover the owner on a new IP while the recipient's day is used up: they have only the one code an hour, shared with every other new IP. Offer a password or a provider sign-in beside the code.
 
-A request with the bearer of an account whose [`identity_code_channel`](#otp-confirm-identity) is `email`, to that email, is counted apart from every other send to it: the numbers per recipient are then the account's, and the half an IP gets is one session's. The 30 per IP still hold. A phone stays under the recipient's limits, because the package records no proof of a number. A code the sender throws on costs none of the day.
+A request with the bearer of an account whose [`identity_code_channel`](#otp-confirm-identity) is `email`, to that email, is counted apart from every other send to it: the numbers per recipient are then the account's, and the half an IP gets is one session's. The 30 per IP still hold. A phone stays under the recipient's limits, because the package records no proof of a number. The first five codes a day the sender throws on cost none of it.
 
 #### Request Body
 

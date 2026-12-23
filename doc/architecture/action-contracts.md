@@ -561,7 +561,7 @@ its last two digits, and while it is bound a phone is never named in `identity_c
 The package builds the bound sender to see that it is not the default, also when it only serialises a
 user without a password (`GET auth/user`). Its constructor must not throw or do any work: read
 credentials and open connections in `send()`. An exception from `send()` reaches the client as an
-error, and the code then costs none of the recipient's day.
+error, and the code then costs none of the recipient's day, for the first five failures of that day.
 
 ---
 

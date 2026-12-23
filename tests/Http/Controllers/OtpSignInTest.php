@@ -1128,6 +1128,30 @@ final class OtpSignInTest extends TestCase
     }
 
     /**
+     * A gateway may deliver a code and time out after it, so only a few failures a day are taken back.
+     */
+    public function test_a_sixth_failed_code_of_a_day_is_counted(): void
+    {
+        config(['magic-starter.otp.max_sends_per_day' => 1]);
+        $this->app->instance(SendsOtpCodes::class, new class implements SendsOtpCodes
+        {
+            public function send(string $phone, string $code): void
+            {
+                throw new RuntimeException('The gateway timed out.');
+            }
+        });
+
+        foreach (range(1, 6) as $ignored) {
+            $this->requestCode(['phone' => self::PHONE], '203.0.113.1')->assertInternalServerError();
+            $this->travel(20)->minutes();
+        }
+
+        $this->requestCode(['phone' => self::PHONE], '203.0.113.1')->assertTooManyRequests();
+        $this->travel(1)->days();
+        $this->requestCode(['phone' => self::PHONE], '203.0.113.1')->assertInternalServerError();
+    }
+
+    /**
      * Whoever entered a right code reads the recipient's messages, so their
      * address keeps a share of its own for thirty days.
      */
