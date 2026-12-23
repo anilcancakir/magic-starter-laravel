@@ -185,6 +185,8 @@ The list badges each task:
 | Not applied | The registration no longer accepts a stored value, so the code defaults answer; the page names the reason |
 | Orphaned | The host no longer registers the task, so nothing applies its settings |
 
+A task's key, including its case, must not change once staff have saved settings for it: the stored settings stay under the old key.
+
 The writes go through three contracts, `SavesAiModelSettings`, `RestoresAiModelSettings` and `ResetsAiModelSettings`, which you can swap like any other [action contract](../architecture/action-contracts.md). The default save and restore refuse a value the task does not accept with a `ValidationException` on its field.
 
 Two people can have the same task open. When one of them saves, restores or resets it, the other's save is refused with a message to reload the page, so an old form never undoes a newer change. The form does this by sending `loaded_version`, the number of the latest version it opened on (0 for a task without one). It is an optional key of the save's input: a caller that leaves it out overwrites whatever is stored.

@@ -61,6 +61,7 @@ return [
         // \AnilcanCakir\MagicStarter\Features::aiRuns(),
         // \AnilcanCakir\MagicStarter\Features::aiPrompts(),
         // \AnilcanCakir\MagicStarter\Features::aiModels(),
+        // \AnilcanCakir\MagicStarter\Features::remoteSwitches(),
         // \AnilcanCakir\MagicStarter\Features::campaigns(),
     ],
 

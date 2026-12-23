@@ -44,6 +44,7 @@ class AppServiceProvider extends ServiceProvider
 - Support AI: `Support\SupportAi\Tools\SupportToolRegistry`, the `SupportTool` contract, `UntrustedText`, `ProposeBillingChangeTool`.
 - AI prompts and runs: `Support\AiPrompts\PromptRegistry`, the `ResolvesPrompts` and `RecordsAiRuns` contracts.
 - AI model settings: `Support\AiModels\ModelRegistry`, `ModelSettings` and the `ResolvesModelSettings` contract.
+- Remote switches: `Support\RemoteSwitches\RemoteSwitchRegistry`, `RemoteSwitches`, `ClientContext`, the `remote-switch:<key>` middleware and the `UpdatesRemoteSwitches` contract.
 - Admin panel: `Filament\MagicStarterPlugin` (`horizon()`, `pulse()`, `telescope()`), `Filament\Concerns\AuthorizesAdminPanel`.
 - Routes: `src/routes/api.php` (the contract with `magic_starter`), `support.php`, `social.php`, `newsletter.php`, `webhooks.php` (Stripe and RevenueCat).
 - Commands: `magic-starter:install`, `magic-starter:purge-deleted-users`, `magic-starter:purge-trashed-teams`, `magic-starter:mail:doctor`, `magic-starter:mail:prune-sends`; with their feature `magic-starter:audit:prune`, `magic-starter:ai-runs:prune`, `billing:manifest`, `billing:doctor`, `billing:reconcile`, `magic-starter:billing:prune`, `magic-starter:billing:expire-grants`, `magic-starter:support:sweep`, `magic-starter:support:doctor`, `magic-starter:support-articles:prune-images`; with Filament `magic-starter:filament:install`, `magic-starter:filament:eject`.
@@ -92,6 +93,7 @@ class AppServiceProvider extends ServiceProvider
 - [AI run log](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-runs.md): recording model calls, cost, masking, pruning.
 - [AI prompt overrides](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-prompts.md): registering prompts and the admin workbench.
 - [AI model settings](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-models.md): registering tasks, choosing their model and limits, versions.
+- [Remote switches](https://anilcancakir.com/magic-starter-laravel/docs/guides/remote-switches.md): turning a capability off per platform and build, enforced on the route.
 - [Mail on OneSignal](https://anilcancakir.com/magic-starter-laravel/docs/guides/mail-onesignal.md): the transports, routing a mail class, the doctor.
 - [Action contracts](https://anilcancakir.com/magic-starter-laravel/docs/architecture/action-contracts.md): overriding business logic.
 - [Models](https://anilcancakir.com/magic-starter-laravel/docs/architecture/models.md): dynamic resolution, UUID support, traits.

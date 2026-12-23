@@ -250,6 +250,14 @@ class Features
     }
 
     /**
+     * Enable the remote switches: staff turn a registered capability off, and the server refuses its routes.
+     */
+    public static function remoteSwitches(): string
+    {
+        return 'remote-switches';
+    }
+
+    /**
      * Enable campaigns: staff-managed, time-boxed Stripe promotion codes on catalogue products.
      */
     public static function campaigns(): string
@@ -527,6 +535,14 @@ class Features
     public static function hasAiModelFeatures(): bool
     {
         return static::enabled(static::aiModels());
+    }
+
+    /**
+     * Determine whether the remote switches feature is enabled.
+     */
+    public static function hasRemoteSwitchFeatures(): bool
+    {
+        return static::enabled(static::remoteSwitches());
     }
 
     /**

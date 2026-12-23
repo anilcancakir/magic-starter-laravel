@@ -378,4 +378,15 @@ class FeaturesTest extends TestCase
 
         $this->assertTrue(Features::hasAiModelFeatures());
     }
+
+    public function test_remote_switches_feature_is_off_by_default_and_follows_the_config(): void
+    {
+        $this->assertSame('remote-switches', Features::remoteSwitches());
+        $this->assertNotContains(Features::remoteSwitches(), config('magic-starter.features'));
+        $this->assertFalse(Features::hasRemoteSwitchFeatures());
+
+        config(['magic-starter.features' => [Features::remoteSwitches()]]);
+
+        $this->assertTrue(Features::hasRemoteSwitchFeatures());
+    }
 }

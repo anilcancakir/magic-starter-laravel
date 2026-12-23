@@ -96,6 +96,7 @@ MagicStarter::useTeamModel(\App\Models\Team::class);
 | Audit trail | `Features::hasAuditFeatures()` | `audit` |
 | Releases | `Features::hasReleaseFeatures()` | `releases` |
 | AI model settings | `Features::hasAiModelFeatures()` | `ai-models` |
+| Remote switches | `Features::hasRemoteSwitchFeatures()` | `remote-switches` |
 
 List a feature as `Features::teams()` (and so on) in the `features` array of `config/magic-starter.php`.
 
@@ -120,6 +121,7 @@ Read the matching file before you implement in that area:
 - `references/admin-panel.md`: the optional Filament admin panel, adding an app resource, eject, ops tools, its rules
 - `references/audit.md`: the audit trail, exclude and redact config, `Auditor`, pruning, what is not captured
 - `references/ai-models.md`: registering an AI task, resolving its model settings, the hash on a run, what staff may change
+- `references/remote-switches.md`: registering a capability staff can turn off, the route middleware, the client headers, `failClosed`
 - `references/billing-setup.md`: applying the billing catalogue to App Store Connect, Google Play, RevenueCat and Stripe with `asc`, `gplay`, `rc` and `stripe` from `billing:manifest`, then `billing:doctor`; vendor writes only on the owner's request
 
 The package's own documentation ships with it under `vendor/anilcancakir/magic-starter-laravel/doc/`.

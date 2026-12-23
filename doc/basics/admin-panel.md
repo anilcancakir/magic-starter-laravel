@@ -158,7 +158,7 @@ Each package resource names its own group and place, from `AdminNavigationGroup`
 | Billing | Subscriptions, Manual plans, Campaigns, Billing events, Webhook deliveries |
 | AI | AI runs, AI prompts, AI models |
 | Communication | Releases, Newsletter subscribers |
-| Operations | Audit trail, then the Horizon, Pulse, Telescope and Sentry links |
+| Operations | Audit trail, Remote switches, then the Horizon, Pulse, Telescope and Sentry links |
 
 Sorts step by 10, so an application resource joins a group between them:
 
@@ -189,6 +189,7 @@ Every resource sits behind the feature that owns its data.
 | Manual plans | Read every [manual grant](billing.md#manual-grants), open or ended; "Grant a plan" to a customer picked by name or email (revoke stays on the customer's Billing tab) | `billing` |
 | Newsletter subscribers | Read the list and each row's consent record; deactivate an active subscriber; export CSV | `newsletter-subscription` |
 | Audits | List and view | `audit` |
+| Remote switches | Turn a registered capability off for everyone or for chosen platforms and builds, turn it back on, and read who changed it ([guide](../guides/remote-switches.md)) | `remote-switches` |
 | Releases | Create, edit and delete [release notes](releases.md); set the [minimum supported build](releases.md#minimum-supported-build) of each platform | `releases` |
 | Campaigns | Create and edit a time-boxed [campaign](billing.md#campaigns): window, products, copy per locale and the Stripe promotion code, which is checked in Stripe on save. Switch one off to stop it; there is no delete. The list shows the stored discount and a "Campaign checkouts" count of completed checkouts that redeemed the code (a $0 trial checkout counts) | `campaigns` and `billing` |
 
@@ -330,5 +331,6 @@ Each tool has one global auth closure, so with more than one panel the last to e
 
 - [Audit Trail](./audit.md): the admin actions the panel records.
 - [Billing](./billing.md): the Billing tab and manual grants.
+- [Remote Switches](../guides/remote-switches.md): registering what staff can turn off.
 - [Account Deletion](./account-deletion.md): why the panel has no bulk delete.
 - [Action Contracts](../architecture/action-contracts.md): the contracts every panel write goes through.
