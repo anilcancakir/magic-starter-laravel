@@ -86,10 +86,21 @@ class AiModelOverrideForm
                     ->label(AiModelOverrideResource::text('labels.temperature'))
                     ->numeric()
                     ->minValue(0)
-                    ->maxValue(2)
+                    ->maxValue(static fn (Get $get, ?Model $record): ?float => static::maxTemperature(
+                        $record,
+                        $get('key'),
+                    ))
                     ->step(0.01)
                     ->rule('decimal:0,2')
-                    ->helperText(AiModelOverrideResource::text('hints.temperature')),
+                    ->helperText(static fn (Get $get, ?Model $record): string => AiModelOverrideResource::text(
+                        'hints.temperature',
+                        ['max' => (string) static::maxTemperature($record, $get('key'))],
+                    ))
+                    // A hidden field is not part of the save, so a task without a temperature stores none.
+                    ->visible(static fn (Get $get, ?Model $record): bool => static::maxTemperature(
+                        $record,
+                        $get('key'),
+                    ) !== null),
                 static::settingsEntry('in_force', static::inForce(...)),
                 TextEntry::make('hash')
                     ->label(AiModelOverrideResource::text('labels.hash'))
@@ -163,6 +174,17 @@ class AiModelOverrideForm
         ));
 
         return array_combine($models, $models);
+    }
+
+    /**
+     * The highest temperature the task takes, null when it takes none. A form without a registered task
+     * shows the package's default.
+     */
+    protected static function maxTemperature(?Model $record, mixed $chosenKey): ?float
+    {
+        $definition = static::definitionFor($record, $chosenKey);
+
+        return $definition === null ? ModelDefinition::DEFAULT_MAX_TEMPERATURE : $definition->maxTemperature;
     }
 
     /**

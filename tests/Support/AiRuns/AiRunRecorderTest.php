@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Support\AiRuns;
 
+use AnilcanCakir\MagicStarter\Contracts\DiscardsAiRuns;
 use AnilcanCakir\MagicStarter\Contracts\RecordsAiRuns;
 use AnilcanCakir\MagicStarter\Enums\AiCostSource;
 use AnilcanCakir\MagicStarter\Enums\AiPromptSource;
@@ -798,6 +799,19 @@ class AiRunRecorderTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         new AiUsage(inputTokens: 10, outputTokens: -1);
+    }
+
+    public function test_a_discarded_run_is_gone_and_the_others_stay(): void
+    {
+        $this->migrateAiRuns();
+        $recorder = $this->recorder();
+        $this->assertInstanceOf(DiscardsAiRuns::class, $recorder);
+        $kept = $recorder->start(new AiRunStart('kept'));
+
+        $recorder->discard($recorder->start(new AiRunStart('refused')));
+        $recorder->discard(null);
+
+        $this->assertSame((string) $kept, (string) AiRun::query()->sole()->getKey());
     }
 
     public function test_finishing_a_run_that_no_longer_exists_writes_nothing(): void

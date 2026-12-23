@@ -26,17 +26,28 @@ final class ModelRegistry
     /** The width of the `model` and `fallback` columns. */
     private const MAX_MODEL_LENGTH = 128;
 
+    /** The highest value the `temperature` columns hold. */
+    private const MAX_STORED_TEMPERATURE = 9.99;
+
     /** @var array<string, ModelDefinition> */
     private array $definitions = [];
 
     /**
      * @param  list<string>  $allowed  The models staff may choose from, by the host's own names.
+     * @param  float|null  $maxTemperature  The highest temperature every allowed model takes, with at most two
+     *                                      decimals; null when one of them takes none, and the task then has none.
      *
      * @throws InvalidArgumentException When the key is too long or taken (letter case aside), an allowed model has
-     *                                  no usable name, or the defaults are not settings staff could save.
+     *                                  no usable name, the highest temperature could not be stored, or the defaults
+     *                                  are not settings staff could save.
      */
-    public function define(string $key, string $label, array $allowed, ModelSettings $defaults): void
-    {
+    public function define(
+        string $key,
+        string $label,
+        array $allowed,
+        ModelSettings $defaults,
+        ?float $maxTemperature = ModelDefinition::DEFAULT_MAX_TEMPERATURE,
+    ): void {
         if (strlen($key) > self::MAX_KEY_LENGTH) {
             throw new InvalidArgumentException(
                 "The AI task key [{$key}] is longer than " . self::MAX_KEY_LENGTH . ' characters.',
@@ -59,7 +70,15 @@ final class ModelRegistry
             }
         }
 
-        $definition = new ModelDefinition($key, $label, $allowed, $defaults);
+        if ($maxTemperature !== null
+            && ! ModelDefinition::isTemperature($maxTemperature, self::MAX_STORED_TEMPERATURE)) {
+            throw new InvalidArgumentException(
+                "The highest temperature of the AI task [{$key}] is not from 0 to " . self::MAX_STORED_TEMPERATURE
+                . ' with at most two decimals.',
+            );
+        }
+
+        $definition = new ModelDefinition($key, $label, $allowed, $defaults, $maxTemperature);
         $refusals = $definition->refusals($defaults);
 
         if ($refusals !== []) {

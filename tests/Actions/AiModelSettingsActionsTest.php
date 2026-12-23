@@ -291,6 +291,29 @@ class AiModelSettingsActionsTest extends TestCase
         $this->assertRefused('max_tokens', fn () => $this->save(['max_tokens' => 2001]));
     }
 
+    public function test_a_save_and_a_restore_respect_the_tasks_highest_temperature(): void
+    {
+        $this->save(['temperature' => 1.5]);
+
+        $this->registerTask(['junior', 'quick'], maxTemperature: 1.0);
+        $this->assertRefused('temperature', fn () => $this->save(['temperature' => 1.01]), 'from 0 to 1 ');
+        $this->assertRefused('temperature', fn () => app(RestoresAiModelSettings::class)->restore(
+            $this->staff,
+            $this->version(1),
+        ), 'from 0 to 1 ');
+        $this->save(['temperature' => 1]);
+
+        $this->registerTask(['junior', 'quick'], maxTemperature: null);
+        $this->assertRefused('temperature', fn () => $this->save(['temperature' => 0]), 'takes no temperature');
+        $this->assertRefused('temperature', fn () => app(RestoresAiModelSettings::class)->restore(
+            $this->staff,
+            $this->version(2),
+        ), 'takes no temperature');
+        $this->assertNull($this->save(['temperature' => ''])->fresh()?->temperature);
+
+        $this->assertSame(3, AiModelSettingsVersion::query()->count());
+    }
+
     public function test_a_restore_brings_the_chosen_version_back_and_records_a_new_one(): void
     {
         $this->save(['model' => 'senior', 'max_tokens' => 700]);
@@ -423,10 +446,16 @@ class AiModelSettingsActionsTest extends TestCase
     /**
      * @param  list<string>  $allowed
      */
-    private function registerTask(array $allowed): void
+    private function registerTask(array $allowed, ?float $maxTemperature = 2.0): void
     {
         $registry = new ModelRegistry;
-        $registry->define('photo.estimate', 'Photo estimate', $allowed, new ModelSettings('junior', 'quick', 1500));
+        $registry->define(
+            'photo.estimate',
+            'Photo estimate',
+            $allowed,
+            new ModelSettings('junior', 'quick', 1500),
+            $maxTemperature,
+        );
 
         $this->app->instance(ModelRegistry::class, $registry);
     }
@@ -501,13 +530,14 @@ class AiModelSettingsActionsTest extends TestCase
         return app(ResolvesModelSettings::class)->resolve('photo.estimate')->model;
     }
 
-    private function assertRefused(string $field, callable $write): void
+    private function assertRefused(string $field, callable $write, string $message = ''): void
     {
         try {
             $write();
         } catch (ValidationException $exception) {
             $this->assertSame([$field], array_keys($exception->errors()));
             $this->assertStringNotContainsString('magic-starter::', $exception->errors()[$field][0]);
+            $this->assertStringContainsString($message, $exception->errors()[$field][0]);
 
             return;
         }

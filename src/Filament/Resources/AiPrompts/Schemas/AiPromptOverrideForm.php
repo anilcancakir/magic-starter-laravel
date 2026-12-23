@@ -56,6 +56,12 @@ class AiPromptOverrideForm
                             : AiPromptOverrideVersion::newestFor($definition->key)?->getKey());
                     })
                     ->visible(static fn (string $operation): bool => $operation === 'create'),
+                // A prompt without an override has no page that lists its versions, so its removal is told here.
+                TextEntry::make('last_removal')
+                    ->label(__('magic-starter::admin_ai.prompts.fields.last_removal'))
+                    ->state(static fn (Get $get): ?string => static::lastRemoval($get('key')))
+                    ->visible(static fn (string $operation, Get $get): bool => $operation === 'create'
+                        && static::lastRemoval($get('key')) !== null),
                 Hidden::make('loaded_default_hash'),
                 Hidden::make('loaded_version'),
                 Textarea::make('body')
@@ -110,6 +116,24 @@ class AiPromptOverrideForm
             ->reject(static fn (PromptDefinition $definition, string $key): bool => in_array($key, $overridden, true))
             ->map(static fn (PromptDefinition $definition): string => $definition->label)
             ->all();
+    }
+
+    /**
+     * Who removed the override the chosen prompt had last and when, or null when nobody did.
+     */
+    protected static function lastRemoval(mixed $key): ?string
+    {
+        $newest = is_string($key) ? AiPromptOverrideVersion::newestFor($key) : null;
+
+        if ($newest === null || ! $newest->isRemoval()) {
+            return null;
+        }
+
+        return (string) __('magic-starter::admin_ai.prompts.versions.removal', [
+            'user' => $newest->savedBy?->getAttribute('email')
+                ?? __('magic-starter::admin_ai.prompts.versions.unknown_author'),
+            'date' => (string) $newest->created_at?->toDateTimeString(),
+        ]);
     }
 
     /**

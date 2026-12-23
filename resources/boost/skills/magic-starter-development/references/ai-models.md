@@ -43,7 +43,8 @@ $run = app(RecordsAiRuns::class)->start(new AiRunStart(
 - `resolve()` needs neither the feature nor the tables: without `Features::aiModels()` it answers the code defaults and reads nothing. An unregistered key throws.
 - Take `allowed` from the list the gateway reads, so an unknown name can never be saved. The fallback comes from the same list, may be null and may not equal the model.
 - `define()` throws at boot for defaults staff could not save, a `maxTokens` above `ai_models.max_tokens_cap` (32768) included, whether the feature is on or off.
-- An override applies whole or not at all. Once its model or fallback leaves `allowed`, or its max tokens exceed a lowered cap, the code defaults answer and the panel badges it "Not applied".
+- `define()` takes an optional `maxTemperature` (default `2.0`): the highest temperature every model in `allowed` takes. Pass `1.0` for a provider that refuses more, `null` for a model that takes none, which hides the field and stores none. A value above it is refused on a save or a restore, never lowered.
+- An override applies whole or not at all. Once its model or fallback leaves `allowed`, its max tokens exceed a lowered cap or its temperature a lowered `maxTemperature`, the code defaults answer, the panel badges it "Not applied" and one warning a day is logged with the reason `ai_model_override_ignored`.
 - Never write `AiModelOverride` directly: a save, a restore and a reset each write a version in the same transaction, and a direct write leaves the history without it. A replacement action calls `ModelSettingsGuard::ensureAccepted()` and `ModelSettingsWriter::write()`.
 - A screen of the host's own that edits settings passes `loaded_version` to the save, the number of the latest version it loaded (0 for none), so a stale form is refused. Without it the save overwrites.
 - Two task keys may not differ only by letter case.

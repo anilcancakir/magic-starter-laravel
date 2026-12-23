@@ -649,7 +649,11 @@ final class InstallCommandTest extends TestCase
         ])->assertExitCode(0);
 
         $this->assertCount(1, glob(database_path('migrations/*_create_ai_prompt_overrides_table.php')) ?: []);
-        $this->assertCount(1, glob(database_path('migrations/*_create_ai_prompt_override_versions_table.php')) ?: []);
+        $versions = glob(database_path('migrations/*_create_ai_prompt_override_versions_table.php')) ?: [];
+        $change = glob(database_path('migrations/*_add_change_to_ai_prompt_override_versions_table.php')) ?: [];
+        $this->assertCount(1, $versions);
+        $this->assertCount(1, $change);
+        $this->assertLessThan(basename($change[0]), basename($versions[0]));
         $this->assertStringContainsString(
             "\n        \\AnilcanCakir\\MagicStarter\\Features::aiPrompts(),",
             (string) file_get_contents(config_path('magic-starter.php')),

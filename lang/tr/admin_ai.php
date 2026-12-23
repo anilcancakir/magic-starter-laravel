@@ -98,7 +98,7 @@ return [
         'body_too_long' => 'Prompt gövdesi :max karakterden uzun olamaz.',
         'default_changed' => 'Bu promptun koddaki varsayılanı siz düzenlerken değişti. '
             . 'Yeniden yükleyip yeni varsayılanı gözden geçirin, sonra kaydedin.',
-        'changed_since_loaded' => 'Bu prompt siz açtıktan sonra başka biri tarafından kaydedildi. '
+        'changed_since_loaded' => 'Bu prompt siz açtıktan sonra başka biri tarafından kaydedildi ya da kaldırıldı. '
             . 'Metninizi kopyalayın, sayfayı yeniden yükleyip tekrar deneyin.',
         'missing_phrases' => 'Gövde şu ifadeleri korumalıdır: :phrases.',
         'blank_sample' => 'Örnek girdi boş olamaz.',
@@ -142,6 +142,7 @@ return [
             'sample_input' => 'Örnek girdi',
             'answer' => 'Yanıt',
             'run' => 'AI çalıştırması',
+            'last_removal' => 'Son geçersiz kılma kaldırıldı',
         ],
 
         'validation' => [
@@ -158,9 +159,16 @@ return [
 
         'versions' => [
             'title' => 'Sürümler',
-            'created_at' => 'Kaydedildi',
-            'saved_by' => 'Kaydeden',
+            'created_at' => 'Değiştirildi',
+            'saved_by' => 'Değiştiren',
             'unknown_author' => 'Bilinmiyor',
+            'change' => 'Değişiklik',
+            // Anahtarlar `AiPromptOverrideChange` değerleridir.
+            'changes' => [
+                'saved' => 'Kaydedildi',
+                'removed' => 'Kaldırıldı',
+            ],
+            'removal' => 'Kaldıran: :user, tarih: :date',
             'diff_current' => 'Geri yüklemenin şu anki gövdede değiştireceği yerler',
             'restore' => [
                 'label' => 'Bu sürümü geri yükle',
@@ -234,7 +242,7 @@ return [
         'hints' => [
             'fallback' => 'Model yanıt veremediğinde denenir. Yedek istemiyorsanız boş bırakın.',
             'max_tokens' => '1 ile :max arasında.',
-            'temperature' => '0 ile 2 arasında, en çok iki ondalık. Sağlayıcının kendi değeri için boş bırakın.',
+            'temperature' => '0 ile :max arasında, en çok iki ondalık. Sağlayıcının kendi değeri için boş bırakın.',
         ],
 
         'none' => 'yok',
@@ -259,7 +267,8 @@ return [
             'fallback_not_allowed' => 'Bu görev seçilen yedek modele izin vermiyor.',
             'fallback_is_model' => 'Yedek model, modelin kendisi olamaz.',
             'max_tokens_out_of_range' => 'Azami token 1 ile :max arasında olmalıdır.',
-            'temperature_out_of_range' => 'Sıcaklık 0 ile 2 arasında ve en çok iki ondalıklı olmalıdır.',
+            'temperature_out_of_range' => 'Sıcaklık 0 ile :max arasında ve en çok iki ondalıklı olmalıdır.',
+            'temperature_not_accepted' => 'Bu görev sıcaklık almıyor.',
             'changed_since_loaded' => 'Bu ayarlar siz düzenlerken değişti. Sayfayı yeniden yükleyip tekrar deneyin.',
         ],
 

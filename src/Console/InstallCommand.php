@@ -237,6 +237,7 @@ class InstallCommand extends Command
         'ai-prompts' => [
             'create_ai_prompt_overrides_table.php',
             'create_ai_prompt_override_versions_table.php',
+            'add_change_to_ai_prompt_override_versions_table.php',
         ],
         'ai-models' => [
             'create_ai_model_overrides_table.php',

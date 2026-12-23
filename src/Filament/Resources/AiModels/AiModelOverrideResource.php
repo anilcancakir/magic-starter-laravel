@@ -229,7 +229,7 @@ class AiModelOverrideResource extends MagicStarterResource
         }
 
         return implode(' ', array_map(
-            static fn (AiModelSettingsRefusal $refusal): string => $refusal->message(),
+            static fn (AiModelSettingsRefusal $refusal): string => $refusal->message($definition),
             $definition->refusals($settings),
         ));
     }

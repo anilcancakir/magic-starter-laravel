@@ -21,11 +21,19 @@ final class PromptOverrideWriteFailed extends PDOException
     {
         $root = self::root($cause);
 
-        // PostgreSQL quotes the refused row on the lines after the first.
-        parent::__construct('The prompt override could not be written: ' . Str::before($root->getMessage(), "\n"));
+        parent::__construct('The prompt override could not be written: ' . self::reason($cause));
 
         $this->code = $root->getCode();
         $this->errorInfo = $root instanceof PDOException ? $root->errorInfo : null;
+    }
+
+    /**
+     * What the driver said, without the SQL and its bound values.
+     */
+    public static function reason(PDOException $cause): string
+    {
+        // PostgreSQL quotes the refused row on the lines after the first.
+        return Str::before(self::root($cause)->getMessage(), "\n");
     }
 
     private static function root(Throwable $exception): Throwable

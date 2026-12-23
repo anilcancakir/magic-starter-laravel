@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Models;
 
+use AnilcanCakir\MagicStarter\Enums\AiPromptOverrideChange;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Support\ConditionallyUsesUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -11,17 +12,21 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * One body an {@see AiPromptOverride} was saved with, kept when a later save
- * replaces it and when the override is deleted. Nothing prunes these rows.
+ * replaces it and when the override is deleted, or one removal of an override
+ * with the body it had. Nothing prunes these rows.
  *
  * The save and the delete are the only writers and never update a row: restoring
- * a version is a save, which adds another one. `saved_by` is null once the author
- * was deleted, and for a body that was saved before versions were kept.
+ * a version is a save, which adds another one. `saved_by` is who made the change;
+ * it is null once that user was deleted, and for a body that was saved before
+ * versions were kept. `change` is null on an instance that was not read again and
+ * before its migration has run; ask {@see self::isRemoval()}.
  *
  * @property string|int $id
  * @property string $key
  * @property string $body
  * @property string $default_hash
  * @property string|int|null $saved_by
+ * @property AiPromptOverrideChange|null $change
  * @property Carbon|null $created_at
  * @property-read Model|null $savedBy
  */
@@ -39,8 +44,21 @@ class AiPromptOverrideVersion extends Model
         'body',
         'default_hash',
         'saved_by',
+        'change',
         'created_at',
     ];
+
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'change' => AiPromptOverrideChange::class,
+        ];
+    }
 
     /**
      * Whether the versions migration has run. An application that upgraded without it saves
@@ -49,6 +67,22 @@ class AiPromptOverrideVersion extends Model
     public static function tableExists(): bool
     {
         return Schema::hasTable((new self)->getTable());
+    }
+
+    /**
+     * Whether the migration that tells a removal from a save has run. Until then a delete leaves none.
+     */
+    public static function recordsRemovals(): bool
+    {
+        return Schema::hasColumn((new self)->getTable(), 'change');
+    }
+
+    /**
+     * Whether this row says that the override was removed, rather than saved.
+     */
+    public function isRemoval(): bool
+    {
+        return $this->change === AiPromptOverrideChange::REMOVED;
     }
 
     /**
@@ -65,7 +99,7 @@ class AiPromptOverrideVersion extends Model
     }
 
     /**
-     * The staff user who saved this body, or null when nobody knows.
+     * The staff user who saved this body or removed the override, or null when nobody knows.
      *
      * @return BelongsTo<Model, $this>
      */
