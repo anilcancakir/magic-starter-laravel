@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-23
+
+### Upgrading
+
+- **Move your own help routes before you update, if `support.articles.enabled` is on.** The package now answers `GET support/article-sections` and `GET support/articles/{slug}` under its prefix, so a route of yours on the same path can stop being reached. With the switch off, its default, neither route is registered.
+- **Read `GET notifications` page by page.** A `per_page` above 50 now answers 50 rows, so a client that loaded the whole list in one request has to follow `meta.last_page`.
+
 ### Added
 
 - **An app can draw its help page from the knowledge base.** While `support.articles.enabled` is on, two routes serve the public, published and approved articles to a signed-in user, each with an optional `locale`. `GET support/article-sections` lists them by section as `section`, `articles_count` and `articles` (`id`, `slug`, `question`, never a body), at most 50 sections with 50 articles each. `GET support/articles/{slug}` answers one article with its `body`, its public `url` and up to three `related` articles of the same section. `body` is the Markdown staff wrote (`body_format` is `markdown`), with the host's placeholder values filled in and uploaded images as absolute urls; draw it with raw HTML turned off. Text not approved in the requested locale is read in the default one. An article that is hidden, unpublished, dated in the future or approved in neither locale answers the same 404 as an unknown slug. Both routes share a limit of 60 requests a minute per user, apart from the suggestions. The new `support.articles.section_labels` names a section, sent as `section_label`; an app that published `config/magic-starter.php` earlier adds the key to its own `support.articles` block to use it. While the switch is on, an application with its own `support/articles/{x}` or `support/article-sections` route under the package's prefix can now get the package's answer there, so move your route before you update. (`src/Http/Controllers/SupportArticleController.php`, `src/Support/SupportArticleBrowser.php`, `src/routes/support.php`, `config/magic-starter.php`, `doc/basics/support.md`)
