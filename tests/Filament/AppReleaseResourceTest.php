@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Filament;
 
+use AnilcanCakir\MagicStarter\Contracts\UpdatesMinimumBuilds;
 use AnilcanCakir\MagicStarter\Enums\ReleaseStatus;
 use AnilcanCakir\MagicStarter\Events\AdminActionPerformed;
 use AnilcanCakir\MagicStarter\Features;
@@ -12,6 +13,7 @@ use AnilcanCakir\MagicStarter\Filament\Resources\AppReleases\Pages\EditAppReleas
 use AnilcanCakir\MagicStarter\Filament\Resources\AppReleases\Pages\ListAppReleases;
 use AnilcanCakir\MagicStarter\Models\AppRelease;
 use AnilcanCakir\MagicStarter\Models\ReleaseMinimumBuildChange;
+use AnilcanCakir\MagicStarter\Support\ReleaseFeed;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Panel;
@@ -230,6 +232,26 @@ class AppReleaseResourceTest extends FilamentTestCase
             AdminActionPerformed::class,
             static fn (AdminActionPerformed $event): bool => $event->action === 'release.minimum_builds_updated',
         );
+    }
+
+    public function test_a_stale_minimum_build_form_does_not_revert_the_platform_it_did_not_change(): void
+    {
+        $this->release('1.0.0', now()->subDay(), builds: [100, 100]);
+        $staff = $this->staff();
+        app(UpdatesMinimumBuilds::class)->update($staff, ['ios' => 80]);
+
+        $form = Livewire::actingAs($staff)->test(ListAppReleases::class)
+            ->mountAction('minimumBuilds');
+
+        // Another operator raises iOS while this form is open.
+        app(UpdatesMinimumBuilds::class)->update($staff, ['ios' => 100]);
+
+        $form->setActionData(['android' => 55])
+            ->callMountedAction()
+            ->assertHasNoActionErrors();
+
+        $this->assertSame(['ios' => 100, 'android' => 55], ReleaseFeed::minimumBuilds());
+        $this->assertSame(3, ReleaseMinimumBuildChange::query()->count());
     }
 
     public function test_the_minimum_build_form_refuses_a_build_above_the_latest_published_one(): void
