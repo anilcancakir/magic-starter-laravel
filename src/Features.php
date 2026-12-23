@@ -242,6 +242,14 @@ class Features
     }
 
     /**
+     * Enable the AI model settings: staff choose a registered task's model, fallback and limits.
+     */
+    public static function aiModels(): string
+    {
+        return 'ai-models';
+    }
+
+    /**
      * Enable campaigns: staff-managed, time-boxed Stripe promotion codes on catalogue products.
      */
     public static function campaigns(): string
@@ -511,6 +519,14 @@ class Features
     public static function hasAiPromptFeatures(): bool
     {
         return static::enabled(static::aiPrompts());
+    }
+
+    /**
+     * Determine whether the AI model settings feature is enabled.
+     */
+    public static function hasAiModelFeatures(): bool
+    {
+        return static::enabled(static::aiModels());
     }
 
     /**

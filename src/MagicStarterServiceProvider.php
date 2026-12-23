@@ -231,6 +231,15 @@ class MagicStarterServiceProvider extends ServiceProvider
         $this->app->bind(Contracts\SavesAiPromptOverrides::class, Actions\SaveAiPromptOverride::class);
         $this->app->bind(Contracts\DeletesAiPromptOverrides::class, Actions\DeleteAiPromptOverride::class);
 
+        // The model settings of a registered AI task, on the terms of the
+        // prompts: the registry IS the registration, and with the ai-models
+        // feature off the resolver answers the code defaults.
+        $this->app->singleton(Support\AiModels\ModelRegistry::class);
+        $this->app->bind(Contracts\ResolvesModelSettings::class, Support\AiModels\ModelSettingsResolver::class);
+        $this->app->bind(Contracts\SavesAiModelSettings::class, Actions\SaveAiModelSettings::class);
+        $this->app->bind(Contracts\RestoresAiModelSettings::class, Actions\RestoreAiModelSettings::class);
+        $this->app->bind(Contracts\ResetsAiModelSettings::class, Actions\ResetAiModelSettings::class);
+
         // Cashier is wired HERE and never in boot(), because boot() is already
         // too late: CashierServiceProvider::boot() registers the stripe/webhook
         // route under config('cashier.path') the moment it runs, and every

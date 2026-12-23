@@ -31,6 +31,7 @@ return [
         'duration_ms' => 'Süre (ms)',
         'error_class' => 'Hata sınıfı',
         'prompt_hash' => 'Prompt özeti',
+        'settings_hash' => 'Ayar özeti',
         'source_run_id' => 'Yeniden kullanılan çalıştırma',
     ],
 
@@ -148,6 +149,100 @@ return [
                 'success' => 'Geçersiz kılma silindi.',
             ],
         ],
+    ],
+
+    /*
+     * Model ayarları tezgahı: personel, uygulamanın kodda kaydettiği bir AI görevinin modelini, yedek
+     * modelini ve sınırlarını seçer. `not_applied` kaydın bir değeri artık kabul etmediğini, bu yüzden
+     * koddaki varsayılanların yanıt verdiğini; `defaults` personelin göreve onları geri verdiğini
+     * gösterir. `refusals`, `statuses` ve `changes` altındaki anahtarlar enum değerleridir.
+     */
+    'models' => [
+        'navigation_label' => 'AI modelleri',
+        'model_label' => 'AI model ayarı',
+        'plural_model_label' => 'AI model ayarları',
+
+        'fields' => [
+            'key' => 'görev',
+            'model' => 'model',
+            'fallback' => 'yedek model',
+            'max_tokens' => 'azami token',
+            'temperature' => 'sıcaklık',
+        ],
+
+        'labels' => [
+            'key' => 'Görev',
+            'label' => 'Ad',
+            'status' => 'Durum',
+            'model' => 'Model',
+            'fallback' => 'Yedek model',
+            'max_tokens' => 'Azami token',
+            'temperature' => 'Sıcaklık',
+            'updated_at' => 'Güncellendi',
+            'notice' => 'Not',
+            'in_force' => 'Geçerli ayarlar',
+            'code_defaults' => 'Koddaki varsayılanlar',
+            'hash' => 'Ayar özeti',
+            'version' => 'Sürüm',
+            'change' => 'Değişiklik',
+            'changed_by' => 'Değiştiren',
+            'changed_at' => 'Değiştirildi',
+        ],
+
+        'hints' => [
+            'fallback' => 'Model yanıt veremediğinde denenir. Yedek istemiyorsanız boş bırakın.',
+            'max_tokens' => '1 ile :max arasında.',
+            'temperature' => '0 ile 2 arasında, en çok iki ondalık. Sağlayıcının kendi değeri için boş bırakın.',
+        ],
+
+        'none' => 'yok',
+        'summary' => 'Model: :model, yedek model: :fallback, azami token: :max_tokens, sıcaklık: :temperature',
+
+        'statuses' => [
+            'current' => 'Uygulanıyor',
+            'defaults' => 'Koddaki varsayılanlar',
+            'not_applied' => 'Uygulanmıyor',
+            'orphaned' => 'Sahipsiz',
+        ],
+
+        'notices' => [
+            'defaults' => 'Bu görev koddaki varsayılanlarla çalışıyor. Kaydederseniz onların yerine geçer.',
+            'not_applied' => 'Bu ayarlar uygulanmıyor, koddaki varsayılanlar yanıt veriyor. :reasons',
+            'orphaned' => 'Uygulama bu görevi artık kaydetmiyor, bu yüzden ayarlar hiç uygulanmaz.',
+        ],
+
+        'refusals' => [
+            'unknown_key' => '[:key] adıyla kayıtlı bir AI görevi yok.',
+            'model_not_allowed' => 'Bu görev seçilen modele izin vermiyor.',
+            'fallback_not_allowed' => 'Bu görev seçilen yedek modele izin vermiyor.',
+            'fallback_is_model' => 'Yedek model, modelin kendisi olamaz.',
+            'max_tokens_out_of_range' => 'Azami token 1 ile :max arasında olmalıdır.',
+            'temperature_out_of_range' => 'Sıcaklık 0 ile 2 arasında ve en çok iki ondalıklı olmalıdır.',
+        ],
+
+        'changes' => [
+            'saved' => 'Kaydedildi',
+            'restored' => ':version. sürüm geri yüklendi',
+            'reset' => 'Koddaki varsayılanlara dönüldü',
+        ],
+
+        'actions' => [
+            'create' => 'Bir görevin ayarlarını değiştir',
+            'reset' => [
+                'label' => 'Koddaki varsayılanlara dön',
+                'heading' => 'Koddaki varsayılanlara dönülsün mü?',
+                'description' => 'Görev bir sonraki çağrıdan itibaren koddaki varsayılanlarıyla yanıt verir. '
+                    . 'Geçmiş silinmez, içindeki her sürüm geri yüklenebilir.',
+                'success' => 'Görev koddaki varsayılanlarına döndü.',
+            ],
+            'restore' => [
+                'label' => 'Geri yükle',
+                'heading' => ':version. sürüm geri yüklensin mi?',
+                'success' => 'Sürüm geri yüklendi.',
+            ],
+        ],
+
+        'history' => 'Geçmiş',
     ],
 
 ];

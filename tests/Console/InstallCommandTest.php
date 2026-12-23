@@ -599,6 +599,7 @@ final class InstallCommandTest extends TestCase
 
         $this->assertCount(1, $runs);
         $this->assertCount(1, $attempts);
+        $this->assertCount(1, glob(database_path('migrations/*_add_settings_hash_to_ai_runs_table.php')) ?: []);
         $this->assertTrue(
             basename($runs[0]) < basename($attempts[0]),
             'The attempts table points at ai_runs, so the runs migration must be stamped first.',
@@ -620,6 +621,29 @@ final class InstallCommandTest extends TestCase
             "\n        \\AnilcanCakir\\MagicStarter\\Features::aiPrompts(),",
             (string) file_get_contents(config_path('magic-starter.php')),
         );
+    }
+
+    public function test_ai_models_feature_publishes_its_migrations_and_enables_the_flag(): void
+    {
+        $this->artisan('magic-starter:install', [
+            '--features' => ['ai-models'],
+        ])->assertExitCode(0);
+
+        $this->assertCount(1, glob(database_path('migrations/*_create_ai_model_overrides_table.php')) ?: []);
+        $this->assertCount(1, glob(database_path('migrations/*_create_ai_model_settings_versions_table.php')) ?: []);
+        $this->assertStringContainsString(
+            "\n        \\AnilcanCakir\\MagicStarter\\Features::aiModels(),",
+            (string) file_get_contents(config_path('magic-starter.php')),
+        );
+    }
+
+    public function test_without_ai_models_its_migrations_are_skipped(): void
+    {
+        $this->artisan('magic-starter:install', [
+            '--features' => ['ai-prompts'],
+        ])->assertExitCode(0);
+
+        $this->assertSame([], glob(database_path('migrations/*_create_ai_model_*_table.php')) ?: []);
     }
 
     public function test_without_ai_prompts_the_overrides_migration_is_skipped(): void
