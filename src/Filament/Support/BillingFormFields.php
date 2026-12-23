@@ -35,9 +35,7 @@ class BillingFormFields
         return Select::make('plan')
             ->label($label)
             ->options(array_map(
-                static fn (array $tier): string => is_string($tier['name'] ?? null)
-                    ? $tier['name']
-                    : (string) $tier['id'],
+                static fn (array $tier): string => BillingCatalogue::tierName((string) $tier['id']),
                 $tiers,
             ))
             ->required();

@@ -29,6 +29,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Panel;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Lang;
 use Laravel\Cashier\Cashier;
 use Laravel\Cashier\Subscription as CashierSubscription;
 use Laravel\Cashier\SubscriptionItem as CashierSubscriptionItem;
@@ -129,6 +130,56 @@ class BillingGrantResourceTest extends FilamentTestCase
             ->assertSee('Open')
             ->assertSee('Revoked')
             ->assertActionDoesNotExist('create');
+    }
+
+    public function test_the_list_and_the_plan_picker_name_the_tier_in_the_panel_locale(): void
+    {
+        Lang::addJsonPath(__DIR__ . '/../Fixtures/lang');
+        app()->setLocale('tr');
+        $pro = $this->grantRow($this->team('Acme'), 'pro', 'Comp');
+        $retired = $this->grantRow($this->team('Globex'), 'retired', 'Old contract');
+
+        Livewire::actingAs($this->admin())
+            ->test(ListBillingGrants::class)
+            ->loadTable()
+            ->assertTableColumnFormattedStateSet('plan', 'Profesyonel', $pro)
+            ->assertTableColumnFormattedStateSet('plan', 'retired', $retired);
+
+        $picker = BillingFormFields::plan();
+
+        $this->assertInstanceOf(Select::class, $picker);
+        $this->assertSame(
+            ['free' => 'free', 'pro' => 'Profesyonel', 'enterprise' => 'Enterprise'],
+            $picker->getOptions(),
+        );
+    }
+
+    public function test_the_plan_search_finds_a_tier_by_its_translated_name_and_by_its_id(): void
+    {
+        Lang::addJsonPath(__DIR__ . '/../Fixtures/lang');
+        app()->setLocale('tr');
+        $pro = $this->grantRow($this->team('Acme'), 'pro', 'Comp');
+        $enterprise = $this->grantRow($this->team('Globex'), 'enterprise', 'Contract');
+        $retired = $this->grantRow($this->team('Initech'), 'retired', 'Old deal');
+
+        $list = Livewire::actingAs($this->admin())->test(ListBillingGrants::class)->loadTable();
+
+        $list->searchTable('profesyo')
+            ->assertCanSeeTableRecords([$pro])
+            ->assertCanNotSeeTableRecords([$enterprise, $retired]);
+
+        $list->searchTable('enterpr')
+            ->assertCanSeeTableRecords([$enterprise])
+            ->assertCanNotSeeTableRecords([$pro, $retired]);
+
+        $list->searchTable('retired')
+            ->assertCanSeeTableRecords([$retired])
+            ->assertCanNotSeeTableRecords([$pro, $enterprise]);
+
+        // The other searchable column still matches on its own.
+        $list->searchTable('Contract')
+            ->assertCanSeeTableRecords([$enterprise])
+            ->assertCanNotSeeTableRecords([$pro, $retired]);
     }
 
     /**

@@ -465,34 +465,22 @@ class BillingController
             }
 
             if (is_string($value)) {
-                $entry[$key] = $this->translatedLine($value);
+                $entry[$key] = BillingCatalogue::translatedCopy($value);
 
                 continue;
             }
 
             if (is_array($value) && array_is_list($value)) {
                 $entry[$key] = array_map(
-                    fn (mixed $line): mixed => is_string($line) ? $this->translatedLine($line) : $line,
+                    static fn (mixed $line): mixed => is_string($line)
+                        ? BillingCatalogue::translatedCopy($line)
+                        : $line,
                     $value,
                 );
             }
         }
 
         return $entry;
-    }
-
-    /**
-     * One line of copy through `__()`, never anything but a string.
-     *
-     * `__()` falls back to the PHP translation GROUP of the same name when the
-     * JSON lookup misses, so copy that happens to read `validation` would come
-     * back as the whole validation file. Such a line is served as written.
-     */
-    private function translatedLine(string $line): string
-    {
-        $translated = __($line);
-
-        return is_string($translated) ? $translated : $line;
     }
 
     /**
