@@ -352,6 +352,34 @@ class AiPromptWorkbenchTest extends FilamentTestCase
         $this->assertSame('Rival incident wording.', $override->refresh()->body);
     }
 
+    public function test_a_rival_save_of_the_same_body_is_not_taken_for_the_pages_own(): void
+    {
+        $override = $this->save('First incident wording.');
+        $page = $this->edit($override)->fillForm(['body' => 'Second incident wording.']);
+
+        $this->rivalAfter(
+            '/^insert into .ai_prompt_override_versions. /',
+            fn () => $this->save('Second incident wording.'),
+        );
+        $page->call('save')->assertHasNoFormErrors();
+        $page->fillForm(['body' => 'Third incident wording.'])->call('save');
+
+        $this->assertChangedSinceLoaded();
+        $this->assertSame('Second incident wording.', $override->refresh()->body);
+    }
+
+    public function test_the_preview_modal_says_that_the_run_log_keeps_the_text(): void
+    {
+        $this->bindHost('Fine.');
+        $page = $this->edit($this->save('First incident wording.'));
+
+        $page->mountAction('preview')->assertMountedActionModalSee('the AI run log keeps the prompt');
+        $this->assertStringContainsString(
+            'AI çalıştırma günlüğü',
+            (string) __('magic-starter::admin_ai.prompts.actions.preview.description', locale: 'tr'),
+        );
+    }
+
     public function test_the_restore_modal_draws_its_diff_from_the_version_it_loaded(): void
     {
         $this->save('First incident wording.');

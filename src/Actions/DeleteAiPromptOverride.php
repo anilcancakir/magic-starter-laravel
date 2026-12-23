@@ -9,6 +9,7 @@ use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptOverrideWriteFailed;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\DB;
 use PDOException;
+use RuntimeException;
 
 /**
  * Default prompt override deletion action.
@@ -25,6 +26,7 @@ class DeleteAiPromptOverride implements DeletesAiPromptOverrides
      * @param  AiPromptOverride  $override  The override to delete.
      *
      * @throws PromptOverrideWriteFailed When the database refused, without the body its own message holds.
+     * @throws RuntimeException When a model listener cancelled the delete or the version it needs first.
      */
     public function delete(Authenticatable $actor, AiPromptOverride $override): void
     {
@@ -37,7 +39,9 @@ class DeleteAiPromptOverride implements DeletesAiPromptOverrides
                     AiPromptOverride::query()->lockForUpdate()->find($override->getKey())?->keepUnversionedBody();
                 }
 
-                $override->delete();
+                if ($override->delete() === false) {
+                    throw new RuntimeException("A listener cancelled the delete of the prompt [{$override->key}].");
+                }
             });
         } catch (PDOException $exception) {
             throw new PromptOverrideWriteFailed($exception);

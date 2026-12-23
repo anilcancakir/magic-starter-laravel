@@ -209,7 +209,7 @@ Versions are kept until somebody deletes them. The package prunes none and the p
 
 An override saved before the table existed has no version, and the migration invents none. The first save, restore or delete that takes such a body away records it first, dated when it was saved, with an unknown author. The author also reads as unknown once that user is deleted.
 
-A custom `SavesAiPromptOverrides` has to write the `AiPromptOverrideVersion` itself, in the transaction of its save. It and a custom `DeletesAiPromptOverrides` call `keepUnversionedBody()` on the locked override before the body goes.
+A custom `SavesAiPromptOverrides` has to write the version itself, in the transaction of its save, with `recordVersion()` on the override it returns: the edit page reads there which version is its own. It and a custom `DeletesAiPromptOverrides` call `keepUnversionedBody()` on the locked override before the body goes.
 
 With the [audit trail](../basics/audit.md) on, a save still leaves its row there with the key and who saved it, but the body reads `[redacted]`: the versions hold it. The versions themselves are not audited.
 
@@ -234,7 +234,7 @@ Leave `loaded_version` out and the later save wins, with the replaced body kept 
 
 Until the versions migration has run there is nothing to compare, so `loaded_version` is ignored, in the panel too: the later save wins without a message, and the body it replaces is gone.
 
-A save or a delete the database refuses throws `PromptOverrideWriteFailed`, a `PDOException` with the driver's reason and code but without the SQL and its bindings, which hold the prompt text.
+A save or a delete the database refuses throws `PromptOverrideWriteFailed`, a `PDOException` with the driver's reason and code but without the SQL and its bindings, which hold the prompt text. When a model listener of yours cancels one of the writes, the whole save or delete rolls back and throws a `RuntimeException`.
 
 ---
 

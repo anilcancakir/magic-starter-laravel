@@ -243,6 +243,79 @@ class AiPromptOverrideVersionsTest extends TestCase
         $this->assertSame('Second wording.', AiPromptOverride::query()->sole()->body);
     }
 
+    public function test_a_save_a_listener_cancels_stores_nothing_and_says_so(): void
+    {
+        $this->migrate();
+        $staff = $this->staff();
+        $this->save($staff, 'First wording.');
+        AiPromptOverride::updating(static fn (): bool => false);
+
+        $this->assertCancelled(fn () => $this->save($staff, 'Second wording.'));
+
+        $this->assertSame('First wording.', AiPromptOverride::query()->sole()->body);
+        $this->assertSame(1, AiPromptOverrideVersion::query()->count());
+    }
+
+    public function test_a_first_save_a_listener_cancels_leaves_no_version(): void
+    {
+        $this->migrate();
+        AiPromptOverride::creating(static fn (): bool => false);
+
+        $this->assertCancelled(fn () => $this->save($this->staff(), 'First wording.'));
+
+        $this->assertSame(0, AiPromptOverride::query()->count());
+        $this->assertSame(0, AiPromptOverrideVersion::query()->count());
+    }
+
+    public function test_a_cancelled_version_takes_the_save_and_the_delete_with_it(): void
+    {
+        $this->migrate();
+        $staff = $this->staff();
+        $override = $this->unversioned('Wording from before the upgrade.');
+        AiPromptOverrideVersion::creating(static fn (): bool => false);
+
+        $this->assertCancelled(fn () => $this->save($staff, 'New wording.'));
+        $this->assertCancelled(static fn () => app(DeletesAiPromptOverrides::class)->delete($staff, $override));
+
+        $this->assertSame('Wording from before the upgrade.', AiPromptOverride::query()->sole()->body);
+    }
+
+    public function test_a_cancelled_delete_is_not_passed_off_as_done(): void
+    {
+        $this->migrate();
+        $staff = $this->staff();
+        $override = $this->save($staff, 'First wording.');
+        AiPromptOverride::deleting(static fn (): bool => false);
+
+        $this->assertCancelled(static fn () => app(DeletesAiPromptOverrides::class)->delete($staff, $override));
+    }
+
+    public function test_the_newest_version_is_read_under_a_lock(): void
+    {
+        if (DB::getDriverName() === 'sqlite') {
+            $this->markTestSkipped('SQLite compiles no row lock.');
+        }
+
+        $this->migrate();
+        $staff = $this->staff();
+        $override = $this->save($staff, 'First wording.');
+        $loaded = AiPromptOverrideVersion::newestFor(self::KEY)?->getKey();
+
+        DB::enableQueryLog();
+        $this->save($staff, 'Second wording.', ['loaded_version' => $loaded]);
+        app(DeletesAiPromptOverrides::class)->delete($staff, $override);
+
+        $reads = array_filter(
+            array_column(DB::getQueryLog(), 'query'),
+            static fn (string $sql): bool => (bool) preg_match('/^select \* from .ai_prompt_override_versions./', $sql),
+        );
+        $this->assertCount(3, $reads);
+
+        foreach ($reads as $sql) {
+            $this->assertStringEndsWith('for update', $sql);
+        }
+    }
+
     public function test_a_failed_save_says_why_without_the_body(): void
     {
         $this->migrate();
@@ -338,6 +411,22 @@ class AiPromptOverrideVersionsTest extends TestCase
             'loaded_default_hash' => hash('sha256', $this->default),
             ...$input,
         ]);
+    }
+
+    /**
+     * @param  Closure(): mixed  $write
+     */
+    private function assertCancelled(Closure $write): void
+    {
+        try {
+            $write();
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('cancelled', $exception->getMessage());
+
+            return;
+        }
+
+        $this->fail('The cancelled write should have been refused.');
     }
 
     /**

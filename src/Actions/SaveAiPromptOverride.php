@@ -12,6 +12,7 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use PDOException;
+use RuntimeException;
 use SensitiveParameter;
 
 /**
@@ -59,6 +60,7 @@ class SaveAiPromptOverride implements SavesAiPromptOverrides
      *
      * @throws ValidationException
      * @throws PromptOverrideWriteFailed When the database refused, without the body its own message holds.
+     * @throws RuntimeException When a model listener cancelled the write; nothing of it is kept.
      */
     public function save(Authenticatable $actor, #[SensitiveParameter] array $input): AiPromptOverride
     {
@@ -79,6 +81,10 @@ class SaveAiPromptOverride implements SavesAiPromptOverrides
                 ->lockForUpdate()
                 ->firstOrCreate(['key' => $definition->key], $content);
 
+            if (! $override->exists) {
+                throw self::cancelled($definition->key);
+            }
+
             if ($keepsVersions) {
                 $this->refuseStale($override, $input);
             }
@@ -89,12 +95,14 @@ class SaveAiPromptOverride implements SavesAiPromptOverrides
                     $override->keepUnversionedBody();
                 }
 
-                $override->fill($content)->save();
+                if (! $override->fill($content)->save()) {
+                    throw self::cancelled($definition->key);
+                }
             }
 
             // 4. The version of this save, under its author.
             if ($keepsVersions) {
-                $override->versions()->create([
+                $override->recordVersion([
                     ...$content,
                     'saved_by' => $actor->getAuthIdentifier(),
                 ]);
@@ -108,6 +116,11 @@ class SaveAiPromptOverride implements SavesAiPromptOverrides
         } catch (PDOException $exception) {
             throw new PromptOverrideWriteFailed($exception);
         }
+    }
+
+    private static function cancelled(string $key): RuntimeException
+    {
+        return new RuntimeException("A listener cancelled the save of the prompt override [{$key}].");
     }
 
     /**
@@ -124,7 +137,7 @@ class SaveAiPromptOverride implements SavesAiPromptOverrides
         }
 
         $loaded = $input['loaded_version'];
-        $newest = $override->versions()->first()?->getKey();
+        $newest = $override->newestVersionLocked()?->getKey();
 
         // Compared as text: a form field hands an integer id back as a string.
         if ($loaded === $newest || (is_scalar($loaded) && (string) $loaded === (string) $newest)) {

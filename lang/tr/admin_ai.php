@@ -178,7 +178,8 @@ return [
                 'label' => 'Bu gövdeyi dene',
                 'heading' => 'Kaydedilmemiş gövdeyi dene',
                 'description' => 'Düzenleyicideki gövdeyi sınır bloğuyla birlikte örnek girdinizle çalıştırır. '
-                    . 'Hiçbir şey kaydedilmez ve yanıtı hiçbir kullanıcı görmez.',
+                    . 'Gövde geçersiz kılma olarak kaydedilmez ve yanıtı hiçbir kullanıcı görmez. Açıksa '
+                    . 'AI çalıştırma günlüğü promptu, örnek girdiyi ve yanıtı saklar.',
                 'submit' => 'Çalıştır',
             ],
             'promoted' => [

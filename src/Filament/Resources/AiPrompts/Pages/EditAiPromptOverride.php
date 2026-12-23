@@ -50,8 +50,8 @@ class EditAiPromptOverride extends EditRecord
     }
 
     /**
-     * After its own save the editor stands on the version it left. A newest version with another body
-     * is somebody else's, which this editor has not seen.
+     * After its own save the editor stands on the version that save recorded, never on a newer one,
+     * which this editor has not seen.
      *
      * @param  array<string, mixed>  $data
      */
@@ -59,10 +59,9 @@ class EditAiPromptOverride extends EditRecord
     {
         /** @var AiPromptOverride $saved */
         $saved = $this->writeThroughContract($record, $data);
-        $newest = AiPromptOverrideVersion::newestFor($saved->key);
 
-        if ($newest?->body === $saved->body) {
-            $this->data['loaded_version'] = $newest->getKey();
+        if ($saved->recordedVersion !== null) {
+            $this->data['loaded_version'] = $saved->recordedVersion->getKey();
         }
 
         return $saved;

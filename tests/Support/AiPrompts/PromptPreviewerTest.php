@@ -16,7 +16,9 @@ use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptRegistry;
 use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunAttemptData;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
+use Illuminate\Cache\RateLimiter;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
@@ -181,6 +183,28 @@ class PromptPreviewerTest extends TestCase
         }
 
         $this->assertRefused('sample_input', staff: $this->staff('a'));
+    }
+
+    public function test_the_count_is_taken_under_a_lock_of_the_limiters_store(): void
+    {
+        // The file store reads and writes its counter in two steps, so two previews could take one place.
+        config(['cache.limiter' => 'limits', 'cache.stores.limits' => ['driver' => 'array']]);
+        $limiter = new class(Cache::store('limits')) extends RateLimiter
+        {
+            public ?bool $locked = null;
+
+            public function hit($key, $decaySeconds = 60)
+            {
+                $this->locked = ! Cache::store('limits')->lock($key . ':lock', 1)->get();
+
+                return parent::hit($key, $decaySeconds);
+            }
+        };
+        $this->app->instance(RateLimiter::class, $limiter);
+
+        $this->preview($this->staff('a'));
+
+        $this->assertTrue($limiter->locked);
     }
 
     public function test_a_preview_that_throws_is_reported_and_refused_without_its_message(): void

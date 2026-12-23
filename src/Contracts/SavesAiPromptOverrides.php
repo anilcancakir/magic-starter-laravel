@@ -11,7 +11,9 @@ use Illuminate\Validation\ValidationException;
  *
  * Restoring an earlier version is a save of that version's body, so every way a body changes comes
  * through here. An implementation of your own leaves one `AiPromptOverrideVersion` per save, in the
- * save's transaction; without it the workbench has nothing to list or restore.
+ * save's transaction; without it the workbench has nothing to list or restore. Write it with
+ * `AiPromptOverride::recordVersion()` on the instance you return: the edit page reads from it which
+ * version is its own.
  */
 interface SavesAiPromptOverrides
 {

@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
 
 /**
  * The body staff chose for one registered prompt, replacing its code default.
@@ -57,6 +58,12 @@ class AiPromptOverride extends Model
         'body',
     ];
 
+    /**
+     * The version this instance recorded last, which is how the edit page tells its own save from
+     * another one. Never stored.
+     */
+    public ?AiPromptOverrideVersion $recordedVersion = null;
+
     protected static function booted(): void
     {
         static::saved(static function (): void {
@@ -88,19 +95,48 @@ class AiPromptOverride extends Model
      *
      * Call it before the body is replaced or deleted, on a row locked in the same transaction, so two
      * writers cannot both record it.
+     *
+     * @throws RuntimeException When a listener cancelled the version, so the body is not lost with it.
      */
     public function keepUnversionedBody(): void
     {
-        $newest = $this->versions()->first();
+        $newest = $this->newestVersionLocked();
 
         if ($newest?->body === $this->body && $newest->default_hash === $this->default_hash) {
             return;
         }
 
-        $this->versions()->create([
+        $this->recordVersion([
             'body' => $this->body,
             'default_hash' => $this->default_hash,
             'created_at' => $this->updated_at,
         ]);
+    }
+
+    /**
+     * Add a version of this key and remember it in {@see self::$recordedVersion}.
+     *
+     * @param  array<string, mixed>  $attributes  The `body`, its `default_hash`, and `saved_by` or `created_at`.
+     *
+     * @throws RuntimeException When a listener cancelled the insert, so the surrounding transaction rolls back.
+     */
+    public function recordVersion(array $attributes): void
+    {
+        $version = $this->versions()->create($attributes);
+
+        if (! $version->exists) {
+            throw new RuntimeException("A listener cancelled the version of the prompt override [{$this->key}].");
+        }
+
+        $this->recordedVersion = $version;
+    }
+
+    /**
+     * The newest version as it is committed now: under MySQL's repeatable read a plain read could
+     * answer from a snapshot older than the lock on the override.
+     */
+    public function newestVersionLocked(): ?AiPromptOverrideVersion
+    {
+        return $this->versions()->lockForUpdate()->first();
     }
 }

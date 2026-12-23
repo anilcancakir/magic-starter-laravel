@@ -10,6 +10,8 @@ use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunOutcome;
 use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunStart;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Cache\LockProvider;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
 use Throwable;
@@ -33,6 +35,8 @@ final class PromptPreviewer
     public const DEFAULT_PREVIEWS_PER_HOUR = 20;
 
     private const WINDOW_SECONDS = 3600;
+
+    private const LOCK_SECONDS = 10;
 
     public function __construct(
         private readonly PromptRegistry $registry,
@@ -91,6 +95,7 @@ final class PromptPreviewer
 
     /**
      * Decides on the count after its own increment, so two requests racing the last one cannot both win.
+     * The file store increments in two steps, so the count is taken under a lock of the limiter's store.
      *
      * @throws ValidationException
      */
@@ -99,7 +104,15 @@ final class PromptPreviewer
         $limit = (int) config('magic-starter.ai_prompts.previews_per_hour', self::DEFAULT_PREVIEWS_PER_HOUR);
         $key = 'magic-starter:ai-prompt-previews:' . $staff->getAuthIdentifier();
 
-        if ($this->limiter->hit($key, self::WINDOW_SECONDS) <= $limit) {
+        $hit = fn (): int => $this->limiter->hit($key, self::WINDOW_SECONDS);
+        $store = Cache::store(config('cache.limiter'))->getStore();
+
+        // Every store Laravel ships has locks; one of the host's own may not.
+        $hits = $store instanceof LockProvider
+            ? $store->lock($key . ':lock', self::LOCK_SECONDS)->block(self::LOCK_SECONDS, $hit)
+            : $hit();
+
+        if ($hits <= $limit) {
             return;
         }
 
