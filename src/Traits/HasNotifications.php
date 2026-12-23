@@ -233,12 +233,14 @@ trait HasNotifications
     }
 
     /**
-     * Route notifications for the OneSignal channel (SDK v5 alias targeting).
+     * The OneSignal alias of the account, which its devices are subscribed under.
      *
-     * Returns an alias map that `OneSignalChannel` passes to
+     * A push does not go to the alias: `OneSignalChannel` sends it to the
+     * user's `push_devices` rows that carry this `external_id`. On another
+     * channel, SMS for one, the map is passed to
      * `\onesignal\client\model\Notification::setIncludeAliases()`.
      * The outer key is the alias label ('external_id') and the value is an
-     * array of alias values to target.
+     * array of alias values.
      *
      * The prefix is required for two reasons:
      *   - OneSignal rejects bare numeric values such as '0', '1', '-1' as
@@ -247,8 +249,8 @@ trait HasNotifications
      *     must agree on the format.
      *
      * It comes from `magic-starter.onesignal.external_id_prefix` rather than
-     * being written here, because {@see \AnilcanCakir\MagicStarter\Notifications\Channels\OneSignalChannel}
-     * composes the same string for a notifiable that does not use this trait,
+     * being written here, because {@see \AnilcanCakir\MagicStarter\Models\PushDevice::externalIdFor()}
+     * composes the same string for a user model that does not use this trait,
      * and two hardcoded copies of a value whose mismatch is SILENT is the
      * shape this stack has already been bitten by. The client's own default
      * matches.

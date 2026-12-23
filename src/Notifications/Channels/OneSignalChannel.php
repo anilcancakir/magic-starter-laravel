@@ -3,7 +3,10 @@
 namespace AnilcanCakir\MagicStarter\Notifications\Channels;
 
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Models\PushDevice;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
 use onesignal\client\api\DefaultApi;
 use onesignal\client\model\CreateNotificationSuccessResponse;
@@ -14,10 +17,14 @@ use Throwable;
 /**
  * OneSignal push notification channel using the official v5 PHP SDK.
  *
- * This channel sends push notifications via alias-based targeting. The OneSignal v5 API
- * uses "aliases" (e.g. external_id, onesignal_id) to identify recipients instead of
- * legacy player IDs. When no explicit aliases or segments are set on the notification
- * payload, this channel automatically resolves aliases from the notifiable entity.
+ * A push to a user goes to the subscriptions of the devices the user has
+ * registered (`push_devices`), never to the account's alias: OneSignal keeps a
+ * subscription under that alias after the device signed out here. A user without
+ * a registered device is sent nothing. A payload that names a target of its own
+ * is sent as it is.
+ *
+ * The alias of `routeNotificationForOneSignal()` addresses what has no device
+ * row: another channel than push, and a notifiable that is not the user model.
  *
  * Notification classes that wish to use this channel must implement a builder
  * method (default `toOneSignal()`) returning an `\onesignal\client\model\Notification`:
@@ -55,9 +62,10 @@ class OneSignalChannel
     /**
      * Send the given notification via OneSignal.
      *
-     * @return CreateNotificationSuccessResponse<int|null, mixed>|null
+     * @return CreateNotificationSuccessResponse<int|null, mixed>|null null too when the user has no registered device
      *
-     * @throws InvalidArgumentException When the configured builder method returns an unexpected type.
+     * @throws InvalidArgumentException When the configured builder method returns an unexpected type, or the
+     *                                  notifiable has no address.
      * @throws Throwable Re-thrown after reporting when the API call fails.
      */
     public function send(mixed $notifiable, Notification $notification): ?CreateNotificationSuccessResponse
@@ -67,35 +75,7 @@ class OneSignalChannel
             return null;
         }
 
-        // 2. Resolve aliases from the notifiable
-        if (method_exists($notifiable, 'routeNotificationForOneSignal')) {
-            /** @var array<string, array<int, string>> $aliases */
-            $aliases = $notifiable->routeNotificationForOneSignal();
-        } elseif (method_exists($notifiable, 'getKey')) {
-            // Prefixed, exactly as HasNotifications prefixes it. This used to
-            // send the key BARE, which is the one shape that can never reach
-            // anybody: the Flutter client registers the device as
-            // `<prefix><id>`, so a bare id addresses a device nothing
-            // registered, and OneSignal rejects a bare numeric external id
-            // outright. Neither failure is visible from here, since a send to
-            // an unknown alias is accepted and delivered to nobody.
-            //
-            // Reached by an ordinary mistake rather than an exotic one: a
-            // published `App\Models\User` that forgot the trait, which
-            // `MagicStarter::userModel()` detects and uses automatically.
-            $aliases = [
-                'external_id' => [
-                    MagicStarter::onesignalExternalIdPrefix() . $notifiable->getKey(),
-                ],
-            ];
-        } else {
-            throw new InvalidArgumentException(sprintf(
-                '%s must implement routeNotificationForOneSignal() or getKey() to receive OneSignal notifications.',
-                get_debug_type($notifiable),
-            ));
-        }
-
-        // 3. Build the OneSignal notification payload (the builder is user-defined per Notification class)
+        // 2. Build the OneSignal notification payload (the builder is user-defined per Notification class)
         $payload = \call_user_func([$notification, $this->builderMethod], $notifiable);
 
         if (! $payload instanceof OneSignalNotification) {
@@ -108,13 +88,12 @@ class OneSignalChannel
             ));
         }
 
-        // 4. Apply default aliases and target channel when none are explicitly set
-        if ($payload->getIncludeAliases() === null && $payload->getIncludedSegments() === null) {
-            $payload->setIncludeAliases($aliases);
-            $payload->setTargetChannel((string) config('magic-starter.onesignal.target_channel', 'push'));
+        // 3. Address the notifiable unless the payload names a target itself
+        if (! $this->namesTarget($payload) && ! $this->address($payload, $notifiable)) {
+            return null;
         }
 
-        // 5. Always force app_id from package config (validated non-empty)
+        // 4. Always force app_id from package config (validated non-empty)
         $appId = MagicStarter::onesignalAppId();
 
         if ($appId === null) {
@@ -125,8 +104,8 @@ class OneSignalChannel
 
         $payload->setAppId($appId);
 
-        // 5b. Carry the deep link into `web_url`, which is the only thing a
-        //     browser reads.
+        // 5. Carry the deep link into `web_url`, which is the only thing a
+        //    browser reads.
         $this->applyWebUrl($payload);
 
         // 6. Send via the OneSignal API. A transport exception is reported and
@@ -149,6 +128,107 @@ class OneSignalChannel
         }
 
         return $response;
+    }
+
+    /**
+     * Whether the builder decided whom the message goes to.
+     *
+     * OneSignal takes one targeting method per message, so such a payload gets
+     * no other. An empty list counts: it asked for nobody, and OneSignal
+     * refuses it.
+     *
+     * @param  OneSignalNotification<int|null, mixed>  $payload
+     */
+    private function namesTarget(OneSignalNotification $payload): bool
+    {
+        $targets = [
+            $payload->getIncludeAliases(),
+            $payload->getIncludeSubscriptionIds(),
+            $payload->getIncludedSegments(),
+            $payload->getFilters(),
+            $payload->getIncludeEmailTokens(),
+            $payload->getIncludePhoneNumbers(),
+            $payload->getIncludeIosTokens(),
+            $payload->getIncludeWpWnsUris(),
+            $payload->getIncludeAmazonRegIds(),
+            $payload->getIncludeChromeRegIds(),
+            $payload->getIncludeChromeWebRegIds(),
+            $payload->getIncludeAndroidRegIds(),
+        ];
+
+        return array_filter($targets, static fn (mixed $target): bool => $target !== null) !== [];
+    }
+
+    /**
+     * Point the payload at the notifiable.
+     *
+     * @param  OneSignalNotification<int|null, mixed>  $payload
+     * @return bool Whether there is anything to send to.
+     *
+     * @throws InvalidArgumentException When the notifiable has no address.
+     */
+    private function address(OneSignalNotification $payload, mixed $notifiable): bool
+    {
+        $channel = $payload->getTargetChannel()
+            ?? (string) config('magic-starter.onesignal.target_channel', 'push');
+        $isUser = $notifiable instanceof Model && is_a($notifiable, MagicStarter::userModel());
+
+        if ($isUser && $channel === OneSignalNotification::TARGET_CHANNEL_PUSH) {
+            $subscriptionIds = $this->registeredSubscriptionIds($notifiable);
+
+            if ($subscriptionIds === []) {
+                return false;
+            }
+
+            $payload->setIncludeSubscriptionIds($subscriptionIds);
+
+            return true;
+        }
+
+        if (method_exists($notifiable, 'routeNotificationForOneSignal')) {
+            /** @var array<string, array<int, string>> $aliases */
+            $aliases = $notifiable->routeNotificationForOneSignal();
+        } elseif ($isUser) {
+            $aliases = [
+                'external_id' => [
+                    (string) PushDevice::externalIdFor($notifiable),
+                ],
+            ];
+        } else {
+            // Its key is no user's: under integer keys `<prefix><key>` is the
+            // alias of an unrelated account.
+            throw new InvalidArgumentException(sprintf(
+                '%s must implement routeNotificationForOneSignal() to receive OneSignal notifications.',
+                get_debug_type($notifiable),
+            ));
+        }
+
+        $payload->setIncludeAliases($aliases);
+        $payload->setTargetChannel($channel);
+
+        return true;
+    }
+
+    /**
+     * The registered devices of the user, or none, reported, while the application lacks their table.
+     *
+     * Reported rather than thrown: a retry finds the same database, and the
+     * notification's other channels still have to go out.
+     *
+     * @return list<string>
+     */
+    private function registeredSubscriptionIds(Model $user): array
+    {
+        if (! Schema::hasTable('push_devices')) {
+            report(new RuntimeException(
+                'No push was sent: the push_devices table is missing, and a push goes only to registered devices. '
+                . 'Publish and run create_push_devices_table.php, and let the client report to devices/push-state.',
+            ));
+
+            return [];
+        }
+
+        return PushDevice::subscriptionIdsFor($user);
     }
 
     /**

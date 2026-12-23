@@ -357,12 +357,12 @@ When the user model implements `MustVerifyEmail`, the account's address is still
 - removes the password and rotates the remember token, which also ends every sign-in still under way: a [sign-in handoff](sign-in-handoff.md) code, a one-time code of this flow or a two-factor challenge issued before the claim answers as an expired one, and a request that was already running can no longer change a credential or get a token;
 - revokes every token issued so far, deletes the account's approved device codes when `Features::deviceCode()` is on, and removes the phone when `Features::phoneOtp()` is on, since an OTP sign-in finds the account by it;
 - deletes the provisional links, so a provider account the pre-registrant linked cannot hold that provider's one slot;
-- deletes the account's `push_devices` rows, so the pre-registrant's devices no longer count as reachable;
+- deletes the account's `push_devices` rows, so the pre-registrant's devices get no more [pushes](notifications.md#where-a-push-goes);
 - links the identity as confirmed and marks the address verified. The package's `MustVerifyEmail` trait fires `Verified`; Laravel's own trait does not.
 
 Apple grants of the deleted links are revoked after the commit. The owner keeps the account's teams and data, and can set a password from the profile.
 
-The claim does not touch OneSignal, because a subscription deleted there may not come back on the owner's own phone. What ends the pushes is the client: its next request answers 401, it signs out, and signing out takes the account off the device's push subscription. The Magic Starter Flutter app does this; a client of your own has to. Until that device next contacts the server, a push addressed to the account can still reach it, so keep private content out of push texts.
+The claim does not touch OneSignal, because a subscription deleted there may not come back on the owner's own phone. The device keeps its subscription under the account's alias until its next request answers 401 and it signs out; the Magic Starter Flutter app does this, and a client of your own has to. A push the package addresses does not reach it in the meantime, but one your notification sends to an alias or a segment itself still can.
 
 A session of your own web guard is not the package's to end. When your application signs people in with one, end the account's sessions in a listener for [`UnverifiedAccountClaimed`](#claimed-account-data), with the `database` session driver by deleting its rows in `sessions`.
 

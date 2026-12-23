@@ -122,7 +122,7 @@ Create, update and delete teams, invite by email, accept and cancel invitations,
 
 ## Notifications and push
 
-Database notifications with listing, unread count, mark one or all as read and delete, plus a per-type, per-channel preference matrix (`NotificationPreferenceRegistry`) that gates the channels a notification is sent through. With `onesignal` on, push goes through OneSignal to the external id `MAGIC_STARTER_EXTERNAL_ID_PREFIX` (`user_` by default) plus the user's key; the client composes the same string, and a mismatch is accepted by OneSignal and delivered to nobody. See [Notifications](https://anilcancakir.com/magic-starter-laravel/docs/basics/notifications).
+Database notifications with listing, unread count, mark one or all as read and delete, plus a per-type, per-channel preference matrix (`NotificationPreferenceRegistry`) that gates the channels a notification is sent through. With `onesignal` on, push goes through OneSignal to the devices the user has registered through `devices/push-state`, and to nobody when there is none; a device's registration ends with its session. The devices are subscribed as `MAGIC_STARTER_EXTERNAL_ID_PREFIX` (`user_` by default) plus the user's key; the client composes the same string, and a device with another one is not registered. See [Notifications](https://anilcancakir.com/magic-starter-laravel/docs/basics/notifications).
 
 ## Billing
 
@@ -195,7 +195,8 @@ Models resolve at runtime: `MagicStarter::userModel()` and `teamModel()` pick up
 | Name the host's middleware in `magic-starter.route_middleware` | The package routes join no middleware group, so the host's `api` group does not run on them. |
 | Bind `SendsOtpCodes` before `phone-otp` reaches a real user | The default `LogOtpProvider` only writes the code to the log. |
 | Schedule `magic-starter:purge-deleted-users`, and `magic-starter:purge-trashed-teams` with `restorable-teams` | The package registers both and schedules neither. |
-| Keep `MAGIC_STARTER_EXTERNAL_ID_PREFIX` and the social callback URLs equal to the client's values | OneSignal accepts a mismatched external id and delivers to nobody; a mismatched callback sends the browser flow where the app is not listening. |
+| Keep `MAGIC_STARTER_EXTERNAL_ID_PREFIX` and the social callback URLs equal to the client's values | A device with a mismatched external id is not registered and gets no push; a mismatched callback sends the browser flow where the app is not listening. |
+| Configure `notifications.push_state` in the client and call `Notify.pushState.watch()` | A push goes only to devices the client has reported. |
 | Never publish `cashier-migrations` | They target `users` with integer keys whatever `billing.billable` and `use_uuids` say. |
 
 ## Moving from fluttersdk/magic-starter-laravel

@@ -1433,23 +1433,21 @@ return [
         |--------------------------------------------------------------------------
         |
         | What a device's OneSignal external id carries before the user's own
-        | key. Both sides have to compose the same string or the server
-        | addresses an id no device registered, and nothing anywhere says so:
-        | OneSignal accepts the notification and delivers it to nobody, leaving
-        | a zero-recipient response as the only trace.
+        | key. Both sides have to compose the same string: `devices/push-state`
+        | answers 422 to a device subscribed under another id, so it is never
+        | registered and gets no push, and an SMS to an id OneSignal does not
+        | know is accepted and delivered to nobody.
         |
         | The Flutter client reads the same value from
         | `magic_starter.notifications.external_id_prefix`, which defaults to
         | the same `user_`. Change one and change the other.
         |
         | It is read in two places here: {@see HasNotifications::routeNotificationForOneSignal},
-        | and {@see OneSignalChannel::send}'s fallback for a notifiable that
-        | does not use the trait. That fallback used to send the key BARE,
-        | which is the one shape that can never work: it matches no device this
-        | stack registers, and OneSignal rejects a bare numeric external id
-        | outright. A published `App\Models\User` without the trait is the
-        | ordinary way to reach it, since `MagicStarter::userModel()` detects
-        | one automatically.
+        | and {@see PushDevice::externalIdFor}'s fallback for a user model that
+        | does not use the trait. A published `App\Models\User` without the trait
+        | is the ordinary way to reach it, since `MagicStarter::userModel()`
+        | detects one automatically. Never send the key bare: it matches no
+        | device, and OneSignal rejects a bare numeric external id outright.
         |
         */
 

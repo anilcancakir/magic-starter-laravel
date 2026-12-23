@@ -17,6 +17,7 @@ The notification endpoints a signed-in user reads and clears their database noti
   - [`prefers(string $type, string $channel): bool`](#prefers)
   - [`routeNotificationForOneSignal(): array`](#routenotificationforonesignal)
 - [OneSignal Push Channel (v5 SDK)](#onesignal-push-channel)
+  - [Where a push goes](#where-a-push-goes)
 - [NotificationSetting Model](#notificationsetting-model)
 - [Channel Gating via GateNotificationChannels](#channel-gating-via-gatenotificationchannels)
 - [NotificationPreferenceRegistry](#notificationpreferenceregistry)
@@ -246,9 +247,10 @@ caller cannot make a push aimed at their own device claim to be somebody else's.
 ```
 
 `accepted`, not `delivered`: a zero-recipient send is an HTTP 200 from OneSignal
-with an empty notification id, which the channel reports without throwing. A
-caller with no registered device is exactly who this endpoint is for, and
-telling them it was delivered would send them looking in the wrong place.
+with an empty notification id, which the channel reports without throwing, and
+for a caller with no [registered device](#where-a-push-goes) nothing is sent at
+all. That caller is exactly who this endpoint is for, and telling them it was
+delivered would send them looking in the wrong place.
 
 | Status | Meaning |
 |---|---|
@@ -416,7 +418,7 @@ public function routeNotificationForOneSignal(): array
 }
 ```
 
-Returns the routing payload for the OneSignal v5 notification channel using alias-based targeting. The `external_id` key maps to an array of alias identifiers that will be passed to the OneSignal SDK's `setIncludeAliases()` method by the package's `AnilcanCakir\MagicStarter\Notifications\Channels\OneSignalChannel` driver.
+Returns the OneSignal alias the account's devices are subscribed under. A push goes to the registered devices that carry it, not to the alias (see [Where a push goes](#where-a-push-goes)); on another channel, such as SMS, the map is passed to the OneSignal SDK's `setIncludeAliases()`.
 
 A prefix is **required** because OneSignal rejects bare numeric strings like `'0'`, `'1'`, or `'-1'` as external IDs, and because the id has to match the one the Flutter client registered. The client composes its own from `magic_starter.notifications.external_id_prefix`, which defaults to the same `user_`, so the two agree out of the box.
 
@@ -435,7 +437,7 @@ Change it in one place, on both sides:
 ```
 
 > [!WARNING]
-> A mismatch between the two is silent. OneSignal accepts a send to an alias no device carries, reports success, and delivers it to nobody; the only trace is a zero-recipient response on the server. The same config value also backs the channel's fallback for a notifiable that does NOT use this trait, which is worth knowing because `MagicStarter::userModel()` auto-detects a published `App\Models\User` and one that forgot the trait still gets a correctly prefixed id.
+> With a mismatch between the two nobody gets a push: `POST devices/push-state` answers 422 to a device subscribed under another id, so it is never registered. An SMS to such an alias is accepted by OneSignal and delivered to nobody. The same config value also backs the fallback for a user model that does NOT use this trait, which is worth knowing because `MagicStarter::userModel()` auto-detects a published `App\Models\User` and one that forgot the trait still gets a correctly prefixed id.
 
 To use a different shape entirely, rather than a different prefix, override the method:
 
@@ -515,9 +517,40 @@ public function toOneSignal(mixed $notifiable): Notification
 The driver handles the remaining setup:
 
 - **`app_id`** is always overridden from `config('magic-starter.onesignal.app_id')`.
-- **Aliases** and **`target_channel`** from the notifiable's `routeNotificationForOneSignal()` are applied only when the notification payload has none set. This allows per-notification customization while preserving sensible defaults.
+- **The recipient** is filled in only when the payload names none, as the next section says.
 
 The channel passes the `Notification` instance directly to the OneSignal SDK for delivery.
+
+<a name="where-a-push-goes"></a>
+### Where a push goes
+
+A push to a user goes to the devices the user has registered, as `include_subscription_ids`. A user with no registered device is sent nothing: OneSignal is not called and nothing is reported.
+
+A device registers through `POST devices/push-state`, which needs `Features::notifications()` and `Features::onesignal()`. A Flutter app on `magic_notifications` reports once both paths are configured and a provider calls `Notify.pushState.watch()` in its `boot()`:
+
+```dart
+// lib/config/notifications.dart
+'push_state': {
+  'report_path': '/devices/push-state',
+  'release_path': '/devices/push-state/release',
+},
+```
+
+A row of `push_devices` counts when its `reachability` is `on`, it carries a subscription id in UUID form, and its `external_id` is the user's own. How long ago it was reported does not matter here; `PushDevice::canReachByPush()` asks for a report from the last 24 hours as well.
+
+The row belongs to the access token the report came with (`personal_access_token_id`) and is deleted together with it, whatever deletes the token: a sign-out, [an ended session](./profile.md), a revoked token or a prune. A token that has only expired keeps its device until it is pruned. A row without a token, from before the column existed or from a cookie session, stays until its device reports again or every token of the account is revoked.
+
+| The payload or the notifiable | Goes to |
+|:------------------------------|:--------|
+| The user model, on push | The registered devices |
+| A payload that sets `include_aliases`, `include_subscription_ids`, `included_segments`, `filters`, or a list of emails, phone numbers or platform tokens | That target, unchanged |
+| A payload or a config with a `target_channel` other than `push` | The aliases of `routeNotificationForOneSignal()` |
+| Any other notifiable with `routeNotificationForOneSignal()` | Its aliases |
+| Any other notifiable | Refused with an `InvalidArgumentException` |
+
+OneSignal takes one targeting method per message and at most 20,000 subscriptions, so the two are never combined and a user's newest 20,000 rows are the limit. It leaves out an unsubscribed or unknown subscription and sends to the rest; when none is left the answer has an empty id, which the channel reports.
+
+A target of your own is not checked against the registered devices. An `include_aliases` you set reaches every subscription OneSignal still holds for the account, also one whose session has ended.
 
 ### SMS subscriptions
 
@@ -547,7 +580,7 @@ Two queued jobs keep OneSignal in step with the account. Both need a queue worke
 - `PruneSmsSubscriptions` runs after a phone change commits and deletes every enabled SMS subscription whose token is not the current phone. Clearing the phone removes them all. The job reads the current phone when it runs, carries the model rather than the number, and is dropped when the user is gone. It has 3 tries with a 2, 5, 10 second backoff.
 - `DeleteOneSignalUser` runs after `DeleteUser` commits the purge and deletes the OneSignal user by external id, which erases its push and SMS subscriptions with it.
 
-When a mailbox owner [claims an unverified account](social-login.md#claiming-an-unverified-account), or every token of an account is revoked (a password reset, the panel's action, a guest's logout), the package deletes the account's `push_devices` rows and leaves OneSignal alone. A device signed in before leaves the account at its next request, which answers 401; until then a push addressed to the account can still reach it, so keep private content out of push texts.
+When a mailbox owner [claims an unverified account](social-login.md#claiming-an-unverified-account), or every token of an account is revoked (a password reset, the panel's action, a guest's logout), the package deletes the account's `push_devices` rows and leaves OneSignal alone. From then on a push goes to none of those devices. OneSignal keeps their subscriptions under the account's alias until each device's next request answers 401 and it signs out.
 
 A subscription that is disabled is a carrier opt-out (STOP). Neither the reconcile nor the prune re-enables, re-creates or deletes it: deleting it would wipe OneSignal's record, and a user returning to that number would be registered as enabled again, which breaches carrier rules. It delivers nothing, so keeping it costs nothing.
 
@@ -865,7 +898,8 @@ The paths are added once, so `php artisan config:cache` is safe.
 | Using a user model without Laravel's `Notifiable` trait | The list endpoints call `$user->notifications()`; add `Notifiable`. |
 | Expecting a stored opt-out to silence an unregistered notification | `prefers()` answers `true` for any type missing from the registry, so register the type. |
 | Sending a class name or a slug that the registry does not know | The `type` in a preference update must be the notification class FQCN or its slug; the database stores slugs. |
-| Setting the OneSignal external id prefix on one side only | Set `onesignal.external_id_prefix` here and `magic_starter.notifications.external_id_prefix` in the Flutter app to the same value. A mismatch delivers to nobody and reports success. |
+| Setting the OneSignal external id prefix on one side only | Set `onesignal.external_id_prefix` here and `magic_starter.notifications.external_id_prefix` in the Flutter app to the same value. With a mismatch no device registers, so nobody gets a push. |
+| Expecting a push on a device that never reported to `devices/push-state` | Configure `push_state` in the app and call `Notify.pushState.watch()`. A push goes only to [registered devices](#where-a-push-goes), and a user without one is skipped. |
 | Applying the package mail theme and expecting your own to survive | The package replaces the `mail.markdown.theme` you configured while branding is on. |
 
 <a name="related-documentation"></a>

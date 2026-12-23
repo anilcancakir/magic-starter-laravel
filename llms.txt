@@ -62,7 +62,8 @@ class AppServiceProvider extends ServiceProvider
 - Build columns that reference package tables with `MigrationHelper`, never `$table->id()` or `foreignId()`.
 - The package routes join no middleware group; list the host's middleware in `magic-starter.route_middleware` (empty by default).
 - Change `src/routes/api.php` and the `magic_starter` client together; the request and response shapes are a shared contract.
-- Keep `MAGIC_STARTER_EXTERNAL_ID_PREFIX` (default `user_`) equal to the client's `magic_starter.notifications.external_id_prefix`: OneSignal accepts a mismatch and delivers to nobody.
+- A push goes only to the devices the client reported to `POST devices/push-state` (`push_devices`), never to the account's OneSignal alias: a client that does not report gets no push. A device's row is deleted with its access token.
+- Keep `MAGIC_STARTER_EXTERNAL_ID_PREFIX` (default `user_`) equal to the client's `magic_starter.notifications.external_id_prefix`: a device with another prefix is refused with a 422 and gets no push.
 - Bind `SendsOtpCodes` before `phone-otp` serves real users: the default `LogOtpProvider` only logs the code.
 - With `device-code`, set `MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI` and schedule `model:prune --model="AnilcanCakir\MagicStarter\Models\DeviceCode"`: the package does neither.
 - Schedule `magic-starter:purge-deleted-users`, and `magic-starter:purge-trashed-teams` with `restorable-teams`: the package registers them and schedules neither.
