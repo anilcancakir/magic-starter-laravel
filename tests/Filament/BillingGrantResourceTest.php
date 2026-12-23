@@ -154,6 +154,34 @@ class BillingGrantResourceTest extends FilamentTestCase
         );
     }
 
+    public function test_the_plan_search_finds_a_tier_by_its_translated_name_and_by_its_id(): void
+    {
+        Lang::addJsonPath(__DIR__ . '/../Fixtures/lang');
+        app()->setLocale('tr');
+        $pro = $this->grantRow($this->team('Acme'), 'pro', 'Comp');
+        $enterprise = $this->grantRow($this->team('Globex'), 'enterprise', 'Contract');
+        $retired = $this->grantRow($this->team('Initech'), 'retired', 'Old deal');
+
+        $list = Livewire::actingAs($this->admin())->test(ListBillingGrants::class)->loadTable();
+
+        $list->searchTable('profesyo')
+            ->assertCanSeeTableRecords([$pro])
+            ->assertCanNotSeeTableRecords([$enterprise, $retired]);
+
+        $list->searchTable('enterpr')
+            ->assertCanSeeTableRecords([$enterprise])
+            ->assertCanNotSeeTableRecords([$pro, $retired]);
+
+        $list->searchTable('retired')
+            ->assertCanSeeTableRecords([$retired])
+            ->assertCanNotSeeTableRecords([$pro, $enterprise]);
+
+        // The other searchable column still matches on its own.
+        $list->searchTable('Contract')
+            ->assertCanSeeTableRecords([$enterprise])
+            ->assertCanNotSeeTableRecords([$pro, $retired]);
+    }
+
     /**
      * @return array<string, array{class-string}>
      */
