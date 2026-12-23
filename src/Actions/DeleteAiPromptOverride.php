@@ -20,6 +20,11 @@ use RuntimeException;
 class DeleteAiPromptOverride implements DeletesAiPromptOverrides
 {
     /**
+     * Keeping an unversioned body can deadlock with a first save on MySQL's gap locks; the loser runs again.
+     */
+    private const ATTEMPTS = 3;
+
+    /**
      * Delete the given override.
      *
      * @param  Authenticatable  $actor  The staff user deleting the override.
@@ -42,7 +47,7 @@ class DeleteAiPromptOverride implements DeletesAiPromptOverrides
                 if ($override->delete() === false) {
                     throw new RuntimeException("A listener cancelled the delete of the prompt [{$override->key}].");
                 }
-            });
+            }, self::ATTEMPTS);
         } catch (PDOException $exception) {
             throw new PromptOverrideWriteFailed($exception);
         }

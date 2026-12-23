@@ -107,7 +107,7 @@ final class PromptPreviewer
         $hit = fn (): int => $this->limiter->hit($key, self::WINDOW_SECONDS);
         $store = Cache::store(config('cache.limiter'))->getStore();
 
-        // Every store Laravel ships has locks; one of the host's own may not.
+        // Not every store has locks (APC, session); those count without one.
         $hits = $store instanceof LockProvider
             ? $store->lock($key . ':lock', self::LOCK_SECONDS)->block(self::LOCK_SECONDS, $hit)
             : $hit();

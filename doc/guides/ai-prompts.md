@@ -234,7 +234,7 @@ Leave `loaded_version` out and the later save wins, with the replaced body kept 
 
 Until the versions migration has run there is nothing to compare, so `loaded_version` is ignored, in the panel too: the later save wins without a message, and the body it replaces is gone.
 
-A save or a delete the database refuses throws `PromptOverrideWriteFailed`, a `PDOException` with the driver's reason and code but without the SQL and its bindings, which hold the prompt text. When a model listener of yours cancels one of the writes, the whole save or delete rolls back and throws a `RuntimeException`.
+A save or a delete the database refuses throws `PromptOverrideWriteFailed`, a `PDOException` with the driver's reason and code but without the SQL and its bindings, which hold the prompt text. When a model listener of yours cancels one of the writes, the whole save or delete rolls back and throws a `RuntimeException`, which the panel shows as an error page. A listener that means to refuse throws a `ValidationException` instead: it rolls back too, and staff read its message.
 
 ---
 
