@@ -74,6 +74,10 @@ class SettingsController
                 'timezones' => Features::hasTimezoneFeatures(),
                 'releases' => Features::hasReleaseFeatures(),
                 'announcements' => Features::hasAnnouncementFeatures(),
+                'immediate_account_deletion' => (bool) Config::get(
+                    'magic-starter.account_deletion.allow_immediate',
+                    true,
+                ),
             ],
             'auth' => [
                 'email' => Features::emailIdentity(),

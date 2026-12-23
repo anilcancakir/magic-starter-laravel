@@ -43,6 +43,9 @@ return [
     // The purge is queued at once; signing in can no longer be relied on to cancel it.
     'deletion_immediate' => 'Your account is being deleted. This cannot be undone.',
 
+    // With `account_deletion.allow_immediate` off, the answer to `immediately`.
+    'immediate_deletion_not_allowed' => 'Your account cannot be deleted right away. It can only be scheduled for deletion.',
+
     'deletion_cancelled' => 'Account deletion cancelled. Your account is active again.',
 
     'step_up_required' => 'Please confirm your identity to continue.',

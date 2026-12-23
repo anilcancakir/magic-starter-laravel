@@ -191,6 +191,18 @@ class SettingsControllerTest extends TestCase
     }
 
     /**
+     * A client offers "delete now" only when the server accepts it.
+     */
+    public function test_settings_reports_whether_an_account_can_be_deleted_at_once(): void
+    {
+        $this->getJson('/settings')->assertOk()->assertJsonPath('features.immediate_account_deletion', true);
+
+        config(['magic-starter.account_deletion.allow_immediate' => false]);
+
+        $this->getJson('/settings')->assertOk()->assertJsonPath('features.immediate_account_deletion', false);
+    }
+
+    /**
      * The supported_locales list must be a non-empty array from config.
      */
     public function test_settings_returns_supported_locales(): void

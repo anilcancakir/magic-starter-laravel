@@ -1550,6 +1550,15 @@ return [
     | 0 means the account is purged at the next purge run, not at the moment
     | of the request.
     |
+    | `allow_immediate` decides whether a person may ask, with `immediately`,
+    | for the purge to be queued at once instead. Off, such a request is
+    | refused with 422 on `immediately` before the identity proof is checked,
+    | and nothing is written; a request without it schedules as usual. It
+    | governs only what the request may ask for, so it does not lengthen the
+    | grace period: with `grace_days` 0 the account still goes at the next
+    | purge run. A guest, who has nothing to sign in with, is not refused, and
+    | neither is the admin panel's schedule action.
+    |
     | `hand_on_shared_teams` decides what a team the user owns and another
     | person belongs to does to the deletion. Off, the default, it refuses
     | the request with 422 `owns_shared_teams`, and the purge un-schedules a
@@ -1582,6 +1591,7 @@ return [
 
     'account_deletion' => [
         'grace_days' => (int) env('MAGIC_STARTER_ACCOUNT_DELETION_GRACE_DAYS', 30),
+        'allow_immediate' => (bool) env('MAGIC_STARTER_ACCOUNT_DELETION_ALLOW_IMMEDIATE', true),
         'hand_on_shared_teams' => (bool) env('MAGIC_STARTER_ACCOUNT_DELETION_HAND_ON_SHARED_TEAMS', false),
         'billing' => env('MAGIC_STARTER_ACCOUNT_DELETION_BILLING', 'refuse'),
     ],
