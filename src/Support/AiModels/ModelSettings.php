@@ -14,7 +14,8 @@ final readonly class ModelSettings
 {
     /**
      * @param  string|null  $fallback  Null when the host has nothing else to try.
-     * @param  float|null  $temperature  From 0 to 2 with at most two decimals; null leaves the provider's own.
+     * @param  float|null  $temperature  From 0 to the task's highest with at most two decimals; null leaves the
+     *                                   provider's own.
      */
     public function __construct(
         public string $model,

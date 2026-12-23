@@ -3,9 +3,11 @@
 namespace AnilcanCakir\MagicStarter\Support\AiModels;
 
 use AnilcanCakir\MagicStarter\Contracts\ResolvesModelSettings;
+use AnilcanCakir\MagicStarter\Enums\AiModelSettingsRefusal;
 use AnilcanCakir\MagicStarter\Enums\AiModelSettingsSource;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Models\AiModelOverride;
+use AnilcanCakir\MagicStarter\Support\RareWarning;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -16,8 +18,9 @@ use PDOException;
  * while the registration accepts every value of it, the code defaults otherwise.
  *
  * An override is never mixed with the defaults. One value the task no longer
- * accepts, a model that left `allowed` or a limit above a lowered cap, brings
- * all four defaults back. With the ai-models feature off nothing is read.
+ * accepts, a model that left `allowed`, a limit above a lowered cap or a
+ * temperature above the task's highest, brings all four defaults back, and one
+ * warning a day says so. With the ai-models feature off nothing is read.
  *
  * The overrides are read like the prompt overrides
  * ({@see \AnilcanCakir\MagicStarter\Support\AiPrompts\PromptResolver}): one map
@@ -35,6 +38,9 @@ final class ModelSettingsResolver implements ResolvesModelSettings
 {
     /** How long the cached map of overrides lives at most, however a write reaches the database. */
     public const CACHE_TTL_SECONDS = 300;
+
+    /** How long an override that stays ignored is not warned about again. */
+    public const IGNORED_WARNING_SECONDS = 86400;
 
     /** Whether this process already warned that the overrides could not be read. */
     private static bool $warnedUnreadable = false;
@@ -73,7 +79,27 @@ final class ModelSettingsResolver implements ResolvesModelSettings
             temperature: $columns['temperature'],
         );
 
-        return $definition->refusals($settings) === [] ? $settings : null;
+        $refusals = $definition->refusals($settings);
+
+        if ($refusals === []) {
+            return $settings;
+        }
+
+        RareWarning::log(
+            "ai-model-override-ignored:{$definition->key}:{$settings->hash()}",
+            self::IGNORED_WARNING_SECONDS,
+            'A stored AI model override is not accepted by its task; the code defaults answer.',
+            [
+                'reason' => 'ai_model_override_ignored',
+                'key' => $definition->key,
+                'refusals' => array_map(
+                    static fn (AiModelSettingsRefusal $refusal): string => $refusal->value,
+                    $refusals,
+                ),
+            ],
+        );
+
+        return null;
     }
 
     /**

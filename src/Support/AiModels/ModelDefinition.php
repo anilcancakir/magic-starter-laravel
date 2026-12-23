@@ -10,16 +10,19 @@ use AnilcanCakir\MagicStarter\Enums\AiModelSettingsRefusal;
  */
 final readonly class ModelDefinition
 {
-    private const MAX_TEMPERATURE = 2.0;
+    /** The highest temperature of a task that names none of its own. */
+    public const DEFAULT_MAX_TEMPERATURE = 2.0;
 
     /**
      * @param  list<string>  $allowed  The host's own model names, for the model and the fallback alike.
+     * @param  float|null  $maxTemperature  The highest temperature the task's models take; null when they take none.
      */
     public function __construct(
         public string $key,
         public string $label,
         public array $allowed,
         public ModelSettings $defaults,
+        public ?float $maxTemperature = self::DEFAULT_MAX_TEMPERATURE,
     ) {}
 
     /**
@@ -48,7 +51,10 @@ final readonly class ModelDefinition
             $refusals[] = AiModelSettingsRefusal::MAX_TOKENS_OUT_OF_RANGE;
         }
 
-        if ($settings->temperature !== null && ! $this->acceptsTemperature($settings->temperature)) {
+        if ($settings->temperature !== null && $this->maxTemperature === null) {
+            $refusals[] = AiModelSettingsRefusal::TEMPERATURE_NOT_ACCEPTED;
+        } elseif ($settings->temperature !== null
+            && ! self::isTemperature($settings->temperature, $this->maxTemperature)) {
             $refusals[] = AiModelSettingsRefusal::TEMPERATURE_OUT_OF_RANGE;
         }
 
@@ -56,12 +62,14 @@ final readonly class ModelDefinition
     }
 
     /**
+     * Whether a value is a temperature from 0 to the given highest one that its column stores unchanged.
+     *
      * The column keeps two decimals, so a third would be stored as another value with another hash.
      */
-    private function acceptsTemperature(float $temperature): bool
+    public static function isTemperature(float $temperature, float $max): bool
     {
         return $temperature >= 0.0
-            && $temperature <= self::MAX_TEMPERATURE
+            && $temperature <= $max
             && round($temperature, 2) === $temperature;
     }
 }
