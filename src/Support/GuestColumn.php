@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Cache;
  */
 final class GuestColumn
 {
-    /** How long an answer is kept, so also how long a migration that adds or drops the column goes unnoticed. */
+    /** How long an answer is kept, for a schema changed outside a migration or behind another cache store. */
     public const TTL_SECONDS = 300;
 
     private const CACHE_KEY = 'magic-starter:guest-column';
@@ -26,14 +26,45 @@ final class GuestColumn
      */
     public static function exists(): bool
     {
-        /** @var Model $user */
-        $user = new (MagicStarter::userModel());
-        $connection = $user->getConnection();
+        $user = self::user();
 
         return (bool) Cache::remember(
-            implode(':', [self::CACHE_KEY, $connection->getName(), $user->getTable()]),
+            self::cacheKey($user),
             self::TTL_SECONDS,
-            static fn (): bool => $connection->getSchemaBuilder()->hasColumn($user->getTable(), 'is_guest'),
+            static fn (): bool => $user->getConnection()->getSchemaBuilder()->hasColumn($user->getTable(), 'is_guest'),
         );
+    }
+
+    /**
+     * Drop the answer: a migration may have added or removed the column.
+     *
+     * A failure is reported and not thrown. A reset can have dropped the table a database cache store lives in,
+     * and the migration itself has already finished; the answer then expires on its own.
+     */
+    public static function forget(): void
+    {
+        rescue(static fn (): bool => Cache::forget(self::cacheKey(self::user())));
+    }
+
+    private static function user(): Model
+    {
+        return new (MagicStarter::userModel());
+    }
+
+    /**
+     * One key per table a query would really read: a connection can be pointed at another database, or at
+     * another PostgreSQL schema, under the same name.
+     */
+    private static function cacheKey(Model $user): string
+    {
+        $connection = $user->getConnection();
+
+        return implode(':', [
+            self::CACHE_KEY,
+            $connection->getName(),
+            $connection->getDatabaseName(),
+            implode(',', (array) ($connection->getConfig('search_path') ?? $connection->getConfig('schema'))),
+            $user->getTable(),
+        ]);
     }
 }
