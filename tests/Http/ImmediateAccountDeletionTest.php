@@ -2,9 +2,11 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Http;
 
+use AnilcanCakir\MagicStarter\Contracts\SchedulesUserDeletion;
 use AnilcanCakir\MagicStarter\Http\Controllers\ProfileController;
 use AnilcanCakir\MagicStarter\Jobs\PurgeUserNow;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Social\StepUpConfirmations;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteTeam;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
@@ -211,6 +213,265 @@ class ImmediateAccountDeletionTest extends TestCase
 
         Queue::assertNothingPushed();
         $this->assertNull($user->refresh()->deletion_scheduled_at);
+    }
+
+    public function test_a_disallowed_immediately_is_refused_and_nothing_changes(): void
+    {
+        config(['magic-starter.account_deletion.allow_immediate' => false]);
+        $user = $this->createUser('keep@example.test');
+        $user->createToken('device');
+
+        $this->actingAs($user)
+            ->deleteJson('/user', [
+                'password' => 'Password123',
+                'immediately' => true,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors([
+                'immediately' => __('magic-starter::social.immediate_deletion_not_allowed'),
+            ]);
+
+        Queue::assertNothingPushed();
+        $this->assertNull($user->refresh()->deletion_scheduled_at);
+        $this->assertSame(1, $user->tokens()->count());
+    }
+
+    public function test_a_disallowed_immediately_does_not_tell_whether_the_password_was_right(): void
+    {
+        config(['magic-starter.account_deletion.allow_immediate' => false]);
+        $user = $this->createUser('oracle@example.test');
+
+        $right = $this->actingAs($user)
+            ->deleteJson('/user', [
+                'password' => 'Password123',
+                'immediately' => true,
+            ])
+            ->assertStatus(422);
+
+        $wrong = $this->actingAs($user)
+            ->deleteJson('/user', [
+                'password' => 'not-the-password',
+                'immediately' => true,
+            ])
+            ->assertStatus(422)
+            ->assertJsonMissingValidationErrors(['password']);
+
+        $this->assertSame($right->getContent(), $wrong->getContent());
+    }
+
+    public function test_a_disallowed_immediately_leaves_the_confirmation_token_spendable(): void
+    {
+        config([
+            'magic-starter.account_deletion.allow_immediate' => false,
+            'magic-starter.social.cache_store' => 'array',
+            'app.key' => 'base64:' . base64_encode(str_repeat('k', 32)),
+        ]);
+        $user = ImmediateAccountDeletionTestUser::query()->create([
+            'name' => 'Social',
+            'email' => 'social@example.test',
+            'password' => null,
+        ]);
+        $token = app(StepUpConfirmations::class)->mint($user);
+
+        $this->actingAs($user)
+            ->deleteJson('/user', [
+                'confirmation_token' => $token,
+                'immediately' => true,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['immediately'])
+            ->assertJsonMissingPath('code');
+
+        $this->actingAs($user)
+            ->deleteJson('/user', [
+                'confirmation_token' => $token,
+            ])
+            ->assertStatus(202);
+    }
+
+    public function test_a_disallowed_immediately_leaves_the_scheduled_path_as_it_was(): void
+    {
+        config(['magic-starter.account_deletion.allow_immediate' => false]);
+        $first = $this->createUser('later@example.test');
+        $second = $this->createUser('false@example.test');
+
+        $omitted = $this->actingAs($first)
+            ->deleteJson('/user', [
+                'password' => 'Password123',
+            ])
+            ->assertStatus(202)
+            ->assertJsonPath('message', __('magic-starter::social.deletion_scheduled', ['days' => 30]));
+
+        $this->app['auth']->forgetGuards();
+
+        $false = $this->actingAs($second)
+            ->deleteJson('/user', [
+                'password' => 'Password123',
+                'immediately' => false,
+            ])
+            ->assertStatus(202)
+            ->assertJsonPath('message', __('magic-starter::social.deletion_scheduled', ['days' => 30]));
+
+        $this->assertSame(['deletion_scheduled_at'], array_keys($omitted->json('data')));
+        $this->assertSame(['deletion_scheduled_at'], array_keys($false->json('data')));
+        $this->assertNotNull($first->refresh()->deletion_scheduled_at);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_no_grace_period_does_not_bring_the_immediate_choice_back(): void
+    {
+        config([
+            'magic-starter.account_deletion.allow_immediate' => false,
+            'magic-starter.account_deletion.grace_days' => 0,
+        ]);
+        $user = $this->createUser('zero@example.test');
+
+        $this->actingAs($user)
+            ->deleteJson('/user', [
+                'password' => 'Password123',
+                'immediately' => true,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['immediately']);
+
+        $this->actingAs($user)
+            ->deleteJson('/user', [
+                'password' => 'Password123',
+            ])
+            ->assertStatus(202);
+
+        $this->assertNotNull($user->refresh()->deletion_scheduled_at);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_a_guest_can_delete_at_once_in_both_settings(): void
+    {
+        foreach ([true, false] as $allowed) {
+            config(['magic-starter.account_deletion.allow_immediate' => $allowed]);
+            $guest = ImmediateAccountDeletionTestUser::query()->forceCreate([
+                'name' => 'Guest',
+                'is_guest' => true,
+            ]);
+
+            $this->actingAs($guest)
+                ->deleteJson('/user', [
+                    'immediately' => true,
+                ])
+                ->assertStatus(202)
+                ->assertJsonPath('data.immediate', true);
+
+            $this->app['auth']->forgetGuards();
+        }
+
+        Queue::assertPushed(PurgeUserNow::class, 2);
+    }
+
+    public function test_a_guest_with_a_password_is_refused_like_any_account(): void
+    {
+        config(['magic-starter.account_deletion.allow_immediate' => false]);
+        $guest = ImmediateAccountDeletionTestUser::query()->forceCreate([
+            'name' => 'Guest',
+            'password' => Hash::make('Password123'),
+            'is_guest' => true,
+        ]);
+
+        $this->actingAs($guest)
+            ->deleteJson('/user', [
+                'password' => 'Password123',
+                'immediately' => true,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['immediately']);
+
+        Queue::assertNothingPushed();
+        $this->assertNull($guest->refresh()->deletion_scheduled_at);
+    }
+
+    public function test_the_string_false_in_the_config_refuses_too(): void
+    {
+        config(['magic-starter.account_deletion.allow_immediate' => 'false']);
+        $user = $this->createUser('string@example.test');
+
+        $this->actingAs($user)
+            ->deleteJson('/user', [
+                'password' => 'Password123',
+                'immediately' => true,
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['immediately']);
+
+        Queue::assertNothingPushed();
+    }
+
+    public function test_the_shipped_config_reads_the_env_variable_as_a_boolean(): void
+    {
+        $variable = 'MAGIC_STARTER_ACCOUNT_DELETION_ALLOW_IMMEDIATE';
+        $read = static function (): mixed {
+            $shipped = require __DIR__ . '/../../config/magic-starter.php';
+
+            return $shipped['account_deletion']['allow_immediate'];
+        };
+
+        $this->assertTrue($read(), 'Unset leaves immediate deletion on.');
+
+        $expected = [
+            'false' => false,
+            'off' => false,
+            'no' => false,
+            '0' => false,
+            'true' => true,
+            'on' => true,
+            '1' => true,
+        ];
+
+        foreach ($expected as $value => $allowed) {
+            $_SERVER[$variable] = (string) $value;
+
+            try {
+                $this->assertSame($allowed, $read(), "The env value [{$value}].");
+            } finally {
+                unset($_SERVER[$variable]);
+            }
+        }
+    }
+
+    /**
+     * A config file published before the key existed replaces the whole
+     * `account_deletion` array, so the key is absent rather than true.
+     */
+    public function test_a_published_config_without_the_key_still_allows_immediately(): void
+    {
+        config(['magic-starter.account_deletion' => ['grace_days' => 30]]);
+        $user = $this->createUser('old@example.test');
+
+        $this->actingAs($user)
+            ->deleteJson('/user', [
+                'password' => 'Password123',
+                'immediately' => true,
+            ])
+            ->assertStatus(202)
+            ->assertJsonPath('data.immediate', true);
+    }
+
+    public function test_the_refusal_does_not_reach_a_deletion_the_host_schedules_itself(): void
+    {
+        config(['magic-starter.account_deletion.allow_immediate' => false]);
+        $user = $this->createUser('staff@example.test');
+
+        app(SchedulesUserDeletion::class)->schedule($user, immediately: true);
+
+        Queue::assertPushed(PurgeUserNow::class, 1);
+    }
+
+    public function test_the_refusal_is_translated_in_every_shipped_language(): void
+    {
+        $key = 'magic-starter::social.immediate_deletion_not_allowed';
+
+        foreach (['en', 'tr'] as $locale) {
+            $this->assertNotSame($key, __($key, [], $locale));
+        }
+
+        $this->assertNotSame(__($key, [], 'en'), __($key, [], 'tr'));
     }
 
     private function createUser(string $email): ImmediateAccountDeletionTestUser
