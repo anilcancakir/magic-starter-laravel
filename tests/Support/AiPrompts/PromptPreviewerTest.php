@@ -11,6 +11,7 @@ use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreview;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreviewer;
+use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreviewFailed;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptRegistry;
 use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunAttemptData;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
@@ -185,14 +186,27 @@ class PromptPreviewerTest extends TestCase
     public function test_a_preview_that_throws_is_reported_and_refused_without_its_message(): void
     {
         Exceptions::fake();
-        $this->failure = new RuntimeException('Provider said: key sk-secret is invalid.');
+        // A provider's message often quotes the request, the staff member's text with it.
+        $this->failure = new RuntimeException('Refused: The api is down. ' . self::BODY, 429);
 
         $message = $this->assertRefused('sample_input');
 
-        $this->assertStringNotContainsString('sk-secret', $message);
-        Exceptions::assertReported(
-            static fn (RuntimeException $exception): bool => str_contains($exception->getMessage(), 'Provider said'),
-        );
+        $this->assertStringNotContainsString('Refused:', $message);
+        Exceptions::assertReportedCount(1);
+        Exceptions::assertReported(function (PromptPreviewFailed $report): bool {
+            $this->assertSame(
+                'The preview of the prompt [incident.analysis] failed with [RuntimeException], code [429].',
+                $report->getMessage(),
+            );
+            $this->assertSame($this->failure?->getFile(), $report->getFile());
+            $this->assertSame($this->failure?->getLine(), $report->getLine());
+            // A logger prints the whole chain and may print the arguments of its frames.
+            $this->assertNull($report->getPrevious());
+            $this->assertStringNotContainsString('The api', (string) $report);
+            $this->assertStringNotContainsString('Analyse this', (string) $report);
+
+            return true;
+        });
 
         // The run view shows an error message to staff, so the run carries the class alone.
         $run = AiRun::query()->sole();

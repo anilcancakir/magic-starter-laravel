@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Filament;
 
+use AnilcanCakir\MagicStarter\Contracts\DeletesAiPromptOverrides;
 use AnilcanCakir\MagicStarter\Contracts\PreviewsPrompts;
 use AnilcanCakir\MagicStarter\Contracts\SavesAiPromptOverrides;
 use AnilcanCakir\MagicStarter\Events\AdminActionPerformed;
@@ -15,6 +16,7 @@ use AnilcanCakir\MagicStarter\Models\AiPromptOverrideVersion;
 use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreview;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreviewer;
+use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreviewFailed;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptRegistry;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
 use Filament\Notifications\Notification as FilamentNotification;
@@ -23,6 +25,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Testing\TestResponse;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 use RuntimeException;
@@ -265,7 +268,154 @@ class AiPromptWorkbenchTest extends FilamentTestCase
         FilamentNotification::assertNotified(FilamentNotification::make()->danger()->title(
             (string) __('magic-starter::admin_ai.refusals.preview_failed'),
         ));
-        Exceptions::assertReported(RuntimeException::class);
+        Exceptions::assertReported(PromptPreviewFailed::class);
+        Exceptions::assertNotReported(RuntimeException::class);
+    }
+
+    public function test_the_edit_page_refuses_a_save_over_a_version_it_did_not_open_on(): void
+    {
+        $override = $this->save('First incident wording.');
+
+        $page = $this->edit($override)
+            ->fillForm(['body' => 'Second incident wording.'])
+            ->call('save')
+            ->assertHasNoFormErrors()
+            // The page keeps up with its own saves.
+            ->fillForm(['body' => 'Third incident wording.'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+        $this->assertSame('Third incident wording.', $override->refresh()->body);
+
+        $this->save('Rival incident wording.');
+        $page->fillForm(['body' => 'Fourth incident wording.'])->call('save');
+
+        $this->assertChangedSinceLoaded();
+        $this->assertSame('Rival incident wording.', $override->refresh()->body);
+    }
+
+    public function test_a_restore_is_refused_when_the_body_changed_after_the_diff_was_shown(): void
+    {
+        $this->save('First incident wording.');
+        $override = $this->save('Second incident wording.');
+
+        $versions = $this->versions($override)
+            ->mountTableAction('restore', $this->version('First incident wording.'));
+        $this->save('Rival incident wording.');
+        $versions->callMountedTableAction();
+
+        $this->assertChangedSinceLoaded();
+        $this->assertSame('Rival incident wording.', $override->refresh()->body);
+    }
+
+    public function test_the_create_page_opens_on_the_newest_version_of_a_deleted_override(): void
+    {
+        $override = $this->save('First incident wording.');
+        app(DeletesAiPromptOverrides::class)->delete($this->staff(), $override);
+
+        $create = fn (): Testable => Livewire::actingAs($this->staff())->test(CreateAiPromptOverride::class)
+            ->set('data.key', self::KEY)
+            ->fillForm(['body' => 'New incident wording.']);
+
+        $stale = $create();
+        $create()->call('create')->assertHasNoFormErrors();
+        $override = AiPromptOverride::query()->sole();
+        app(DeletesAiPromptOverrides::class)->delete($this->staff(), $override);
+
+        $stale->call('create');
+
+        $this->assertChangedSinceLoaded();
+        $this->assertSame(0, AiPromptOverride::query()->count());
+    }
+
+    public function test_a_user_outside_the_panel_gate_can_list_restore_and_preview_nothing(): void
+    {
+        $host = $this->bindHost('Fine.');
+        $this->save('First incident wording.');
+        $override = $this->save('Second incident wording.');
+        $first = $this->version('First incident wording.');
+        $url = AiPromptOverrideResource::getUrl('edit', ['record' => $override]);
+
+        // What a staff member's open page holds, replayed below by somebody else.
+        Livewire::withoutLazyLoading();
+        $page = (string) $this->actingAs($this->staff())->get($url)->assertOk()->getContent();
+        $editor = $this->snapshotOf($page, EditAiPromptOverride::class);
+        $list = $this->snapshotOf($page, VersionsRelationManager::class);
+        $restore = [['mountTableAction', ['restore', (string) $first->getKey()]], ['callMountedTableAction', []]];
+        $editor = $this->callComponent($editor, [['mountAction', ['preview']]])
+            ->assertOk()
+            ->json('components.0.snapshot');
+        $preview = [['callMountedAction', []]];
+        $sample = ['mountedActions.0.data.sample_input' => 'The api is down.'];
+
+        $this->actingAs($this->user('member@example.com'));
+
+        $this->get($url)->assertForbidden();
+        $this->callComponent($list, [['$refresh', []]])->assertForbidden();
+        $this->callComponent($list, $restore)->assertForbidden();
+        $this->callComponent($editor, $preview, $sample)->assertForbidden();
+        $this->assertSame('Second incident wording.', $override->refresh()->body);
+        $this->assertSame([], $host->calls);
+
+        // The control: the same requests are good ones when staff send them.
+        $this->actingAs($this->staff());
+        $this->callComponent($list, [['$refresh', []]])->assertOk()->assertSee('First incident wording.');
+        $this->callComponent($editor, $preview, $sample)->assertOk();
+        $this->assertCount(1, $host->calls);
+        $this->callComponent($list, $restore)->assertOk();
+        $this->assertSame('First incident wording.', $override->refresh()->body);
+    }
+
+    /**
+     * The state a page sent to the browser for one of its components.
+     */
+    private function snapshotOf(string $html, string $component): string
+    {
+        $name = Livewire::new($component)->getName();
+
+        preg_match_all('/wire:snapshot="([^"]+)"/', $html, $matches);
+
+        foreach ($matches[1] as $encoded) {
+            $snapshot = html_entity_decode($encoded, ENT_QUOTES);
+
+            if (json_decode($snapshot, true)['memo']['name'] === $name) {
+                return $snapshot;
+            }
+        }
+
+        $this->fail("The page holds no [{$name}].");
+    }
+
+    /**
+     * What the browser sends when somebody presses a button of the component.
+     *
+     * @param  list<array{string, list<mixed>}>  $calls
+     * @param  array<string, mixed>  $updates  What they typed first.
+     */
+    private function callComponent(string $snapshot, array $calls, array $updates = []): TestResponse
+    {
+        // A process of its own per request: Livewire skips the panel's gate for a second component of one page.
+        Livewire::flushState();
+
+        return $this->withHeaders(['X-Livewire' => 'true'])->postJson(Livewire::getUpdateUri(), [
+            'components' => [
+                [
+                    'snapshot' => $snapshot,
+                    'updates' => $updates,
+                    'calls' => array_map(static fn (array $call): array => [
+                        'path' => '',
+                        'method' => $call[0],
+                        'params' => $call[1],
+                    ], $calls),
+                ],
+            ],
+        ]);
+    }
+
+    private function assertChangedSinceLoaded(): void
+    {
+        FilamentNotification::assertNotified(FilamentNotification::make()->danger()->title(
+            (string) __('magic-starter::admin_ai.refusals.changed_since_loaded'),
+        ));
     }
 
     /**
@@ -340,6 +490,16 @@ class AiPromptWorkbenchTest extends FilamentTestCase
                 return is_string($this->answer) ? new PromptPreview($this->answer) : throw $this->answer;
             }
         });
+    }
+
+    private function user(string $email): ConcreteAdminUser
+    {
+        return ConcreteAdminUser::query()->create([
+            'name' => 'Member',
+            'email' => $email,
+            'password' => 'secret',
+            'email_verified_at' => Carbon::now(),
+        ]);
     }
 
     private function staff(): ConcreteAdminUser

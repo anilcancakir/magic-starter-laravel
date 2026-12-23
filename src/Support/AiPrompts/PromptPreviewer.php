@@ -11,6 +11,7 @@ use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunStart;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Validation\ValidationException;
+use SensitiveParameter;
 use Throwable;
 
 /**
@@ -47,7 +48,7 @@ final class PromptPreviewer
      * @throws ValidationException When the save would refuse the body, the sample input is blank or too long, the
      *                             staff member's hour is used up, or the host's call failed.
      */
-    public function preview(Authenticatable $staff, array $input): PromptPreview
+    public function preview(Authenticatable $staff, #[SensitiveParameter] array $input): PromptPreview
     {
         // 1. Refuse before the limit is touched: a body nobody could save costs nothing.
         $definition = PromptOverrideInput::validate($this->registry, $input);
@@ -112,13 +113,16 @@ final class PromptPreviewer
      * Call the host inside one run of the log. The recorder writes nothing while ai-runs is off.
      *
      * A failure keeps its class on the run but not its message, which the panel's run view would show.
+     * The texts are sensitive parameters because a report may carry the arguments of its frames.
      *
      * @throws ValidationException
      */
     private function record(
         Authenticatable $staff,
         string $key,
+        #[SensitiveParameter]
         ResolvedPrompt $prompt,
+        #[SensitiveParameter]
         string $sampleInput,
     ): PromptPreview {
         $began = hrtime(true);
@@ -134,7 +138,7 @@ final class PromptPreviewer
         try {
             $preview = $this->host->preview($staff, $key, $prompt->text, $sampleInput);
         } catch (Throwable $exception) {
-            report($exception);
+            report(new PromptPreviewFailed($key, $exception));
 
             $this->runs->finish($run, new AiRunOutcome(
                 status: AiRunStatus::FAILED,

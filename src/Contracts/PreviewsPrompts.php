@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Contracts;
 
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreview;
+use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreviewFailed;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Throwable;
 
@@ -17,8 +18,11 @@ use Throwable;
  * hourly limit and records the run, so an implementation does none of that: one
  * that also writes to {@see RecordsAiRuns} records every preview twice.
  *
- * Failure mode: any throw is reported to the exception handler, and staff see
- * that the preview failed without the exception's message.
+ * Failure mode: any throw is reported to the exception handler as a
+ * {@see PromptPreviewFailed}, which names the exception's class, code and origin
+ * and leaves its message out, because a provider's message often quotes the
+ * body or the sample. Staff see only that the preview failed. An implementation
+ * that needs the message logs it itself.
  */
 interface PreviewsPrompts
 {
