@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Actions\CacheOtpVerifier;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Support\TwoFactorAuthenticationProvider;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteTeam;
@@ -310,7 +311,7 @@ class AuthTokenLifetimeTest extends TestCase
         AuthTokenLifetimeTestUser::create([
             'phone' => '+14155552671',
         ]);
-        Cache::put('otp_+14155552671', '123456', 300);
+        Cache::put(CacheOtpVerifier::key('+14155552671'), '123456', 300);
 
         $response = $this->postJson('/auth/otp/verify', [
             'phone' => '+14155552671',

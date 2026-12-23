@@ -58,7 +58,7 @@ class TwoFactorChallengeController extends AuthController
         // 6. Issue the token with the lifetime the first step asked for, marked
         //    when that step was a handoff.
         try {
-            $token = SignInStamp::guard($user, fn (): string => $this->createAuthToken(
+            $token = $this->guardSignIn($user, fn (): string => $this->createAuthToken(
                 $user,
                 $request,
                 remember: (bool) ($payload['remember'] ?? false),

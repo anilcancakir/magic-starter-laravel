@@ -598,6 +598,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Profile
+    |--------------------------------------------------------------------------
+    |
+    | How many times an hour one account may send `PUT user/profile` with another
+    | email address or phone number, a refused one included. Saving anything else,
+    | or the same address and number again, is not limited. A positive whole number.
+    |
+    */
+
+    'profile' => [
+        'contact_changes_per_hour' => 5,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | One-Time Codes
     |--------------------------------------------------------------------------
     |
@@ -610,8 +625,13 @@ return [
     | account created from a phone.
     |
     | A recipient is sent at most `max_sends` codes per `send_window_minutes`,
-    | `resend_seconds` apart, whatever address the requests come from; one
-    | address gets half of them, rounded up. `max_sends_per_ip` caps what one
+    | `resend_seconds` apart, and `max_sends_per_day` in the 24 hours from the
+    | first of them, whatever address the requests come from; one address gets
+    | half of each, rounded up. Past the day's, an address that sent the
+    | recipient none that day still gets one an hour, and one that entered a
+    | right code in the last 30 days keeps its half, counted apart. A
+    | signed-in account has the same numbers of its own for the verified email
+    | it confirms its identity with. `max_sends_per_ip` caps what one
     | address sends to all recipients together: raise it when many of your users
     | share one. One address may guess `max_guesses` times per code, so a newly
     | sent code starts from zero, and twice that from all addresses kills the
@@ -622,6 +642,7 @@ return [
     'otp' => [
         'registration' => (bool) env('MAGIC_STARTER_OTP_REGISTRATION', false),
         'max_sends' => 5,
+        'max_sends_per_day' => 20,
         'max_sends_per_ip' => 30,
         'send_window_minutes' => 15,
         'resend_seconds' => 30,

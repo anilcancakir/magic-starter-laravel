@@ -11,10 +11,13 @@ use AnilcanCakir\MagicStarter\Contracts\VerifiesOtpCodes;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
 use AnilcanCakir\MagicStarter\Http\Requests\SendOtpRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\VerifyOtpRequest;
+use AnilcanCakir\MagicStarter\Support\KnownOtpSenders;
+use AnilcanCakir\MagicStarter\Support\OtpDayLimit;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
+use Throwable;
 
 /**
  * Handle OTP send and verify operations.
@@ -36,13 +39,23 @@ class OtpController
         $recipient = $request->recipient();
         $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
 
+        // Left by the route's limiter; absent where an application removed the throttle.
+        $dayLimit = $request->attributes->get(OtpDayLimit::class);
+        $dayLimit?->spend();
+
         Cache::put(CacheOtpVerifier::sendKey($recipient), Str::random(40), CacheOtpVerifier::TTL_SECONDS);
         Cache::put(CacheOtpVerifier::key($recipient), $code, CacheOtpVerifier::TTL_SECONDS);
 
-        if ($request->recipientField() === 'email') {
-            app(SendsEmailOtpCodes::class)->send($recipient, $code);
-        } else {
-            app(SendsOtpCodes::class)->send($recipient, $code);
+        try {
+            if ($request->recipientField() === 'email') {
+                app(SendsEmailOtpCodes::class)->send($recipient, $code);
+            } else {
+                app(SendsOtpCodes::class)->send($recipient, $code);
+            }
+        } catch (Throwable $failure) {
+            $dayLimit?->refund();
+
+            throw $failure;
         }
 
         return response()->json([
@@ -67,6 +80,8 @@ class OtpController
         if (! app(VerifiesOtpCodes::class)->verify($recipient, $request->validated('code'))) {
             return $this->invalidCode();
         }
+
+        KnownOtpSenders::remember($request->recipientField(), $recipient, (string) $request->ip());
 
         try {
             $user = app(ResolvesOtpUsers::class)->resolve(

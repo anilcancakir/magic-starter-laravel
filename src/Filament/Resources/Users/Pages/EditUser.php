@@ -135,8 +135,8 @@ class EditUser extends EditRecord
     }
 
     /**
-     * An orphan (the identity provider deleted the account) cannot be cancelled,
-     * so the action is not offered for one.
+     * Not offered for an orphan (the identity provider reported the account
+     * deleted): only its owner signing in shows that the account is still used.
      */
     protected function cancelDeletionAction(): Action
     {

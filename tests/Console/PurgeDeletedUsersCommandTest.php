@@ -8,10 +8,14 @@ use AnilcanCakir\MagicStarter\Console\PurgeDeletedUsersCommand;
 use AnilcanCakir\MagicStarter\Contracts\DeletesTeams;
 use AnilcanCakir\MagicStarter\Contracts\DeletesUsers;
 use AnilcanCakir\MagicStarter\Contracts\SchedulesUserDeletion;
+use AnilcanCakir\MagicStarter\Contracts\SendsOtpCodes;
 use AnilcanCakir\MagicStarter\Contracts\TransfersTeamOwnership;
 use AnilcanCakir\MagicStarter\Events\TeamDeleted;
 use AnilcanCakir\MagicStarter\Events\TeamOwnershipTransferred;
+use AnilcanCakir\MagicStarter\Events\UserDeletionCancelled;
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Models\SocialAccount;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteTeam;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\Support\StripeHttpStub;
@@ -26,6 +30,7 @@ use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
 use Laravel\Cashier\Billable;
 use Laravel\Sanctum\HasApiTokens;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 
 /**
@@ -517,6 +522,106 @@ class PurgeDeletedUsersCommandTest extends TestCase
     }
 
     /**
+     * An orphan scheduled before its other ways in were counted, or that gained
+     * one since, is asked about again before anything is deleted.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    #[DataProvider('waysIn')]
+    public function test_an_orphan_somebody_can_still_sign_in_to_is_unscheduled(array $attributes, bool $linked): void
+    {
+        $this->useSignInColumns();
+        Event::fake([UserDeletionCancelled::class]);
+        $orphan = $this->createUser('Orphan');
+        $orphan->forceFill($attributes)->save();
+        $team = $this->createTeam($orphan, 'Personal');
+        $this->schedule($orphan, orphan: true);
+        $this->link($orphan, 'apple', revoked: true);
+
+        if ($linked) {
+            $this->link($orphan, 'google', revoked: false);
+        }
+
+        $this->travel(31)->days();
+
+        $this->artisan(PurgeDeletedUsersCommand::NAME)
+            ->expectsOutputToContain('0 deleted, 0 held, 1 un-scheduled')
+            ->assertSuccessful();
+
+        $kept = PurgeDeletedUsersCommandTestUser::query()->findOrFail($orphan->getKey());
+        $this->assertNull($kept->getAttribute('deletion_scheduled_at'));
+        $this->assertNull($kept->getAttribute('orphaned_at'));
+        $this->assertNotNull(ConcreteTeam::query()->find($team->getKey()));
+        Event::assertDispatchedTimes(UserDeletionCancelled::class, 1);
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, bool}>
+     */
+    public static function waysIn(): array
+    {
+        return [
+            'a mailed code' => [
+                ['email' => 'jane@example.com', 'email_verified_at' => '2026-12-01 00:00:00'],
+                false,
+            ],
+            'a phone code' => [['phone' => '+14155552671'], false],
+            'a password' => [['password' => 'hashed-secret'], false],
+            'another link' => [[], true],
+        ];
+    }
+
+    public function test_an_orphan_nobody_can_sign_in_to_is_deleted(): void
+    {
+        $this->useSignInColumns();
+        $orphan = $this->createUser('Orphan');
+        $orphan->forceFill(['email' => 'jane@example.com'])->save();
+        $this->schedule($orphan, orphan: true);
+        $this->link($orphan, 'apple', revoked: true);
+
+        $this->travel(31)->days();
+
+        $this->artisan(PurgeDeletedUsersCommand::NAME)->assertSuccessful();
+
+        $this->assertNull(PurgeDeletedUsersCommandTestUser::query()->find($orphan->getKey()));
+    }
+
+    public function test_a_deletion_asked_for_after_the_notice_stands(): void
+    {
+        $this->useSignInColumns();
+        $user = $this->createUser('Leaver');
+        $user->forceFill(['password' => 'hashed-secret'])->save();
+        $this->schedule($user, orphan: true);
+        $this->schedule($user->refresh());
+
+        $this->travel(31)->days();
+
+        $this->artisan(PurgeDeletedUsersCommand::NAME)->assertSuccessful();
+
+        $this->assertNull(PurgeDeletedUsersCommandTestUser::query()->find($user->getKey()));
+    }
+
+    /**
+     * The earlier date is the person's own request; the provider's notice came
+     * later and takes nothing back.
+     */
+    public function test_a_deletion_the_person_asked_for_before_the_notice_stands(): void
+    {
+        $this->useSignInColumns();
+        $user = $this->createUser('Leaver');
+        $user->forceFill(['password' => 'hashed-secret'])->save();
+        $this->schedule($user);
+        $this->travel(1)->days();
+        $this->schedule($user->refresh(), orphan: true);
+
+        $this->travel(31)->days();
+
+        $this->artisan(PurgeDeletedUsersCommand::NAME)->assertSuccessful();
+
+        $this->assertNull(PurgeDeletedUsersCommandTestUser::query()->find($user->getKey()));
+    }
+
+    /**
      * The hand-on is a transfer like any other: the heir is told through the
      * same event, with the departing owner as the actor.
      */
@@ -933,6 +1038,41 @@ class PurgeDeletedUsersCommandTest extends TestCase
             'stripe_status' => 'active',
             'stripe_price' => 'price_pro',
             'quantity' => 1,
+        ]);
+    }
+
+    /**
+     * Give the accounts everything they could sign in with, and both codes a way to arrive.
+     */
+    private function useSignInColumns(): void
+    {
+        config(['magic-starter.features' => [
+            Features::emailOtp(),
+            Features::phoneOtp(),
+            Features::socialLogin(),
+        ]]);
+        $this->app->instance(SendsOtpCodes::class, new class implements SendsOtpCodes
+        {
+            public function send(string $phone, string $code): void {}
+        });
+
+        Schema::table('users', function (Blueprint $table): void {
+            $table->string('email')->nullable();
+            $table->timestamp('email_verified_at')->nullable();
+            $table->string('phone')->nullable();
+            $table->string('password')->nullable();
+        });
+
+        (require __DIR__ . '/../../database/migrations/create_social_accounts_table.php')->up();
+    }
+
+    private function link(Model $user, string $provider, bool $revoked): void
+    {
+        SocialAccount::query()->forceCreate([
+            'user_id' => $user->getKey(),
+            'provider' => $provider,
+            'provider_user_id' => $provider . '-subject',
+            'revoked_at' => $revoked ? now() : null,
         ]);
     }
 

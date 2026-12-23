@@ -8,6 +8,7 @@ use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Social\AppleNotificationVerifier;
 use AnilcanCakir\MagicStarter\Social\InvalidIdentityException;
+use AnilcanCakir\MagicStarter\Support\WaysIn;
 use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
@@ -144,7 +145,7 @@ class AppleNotificationController
 
         $user = $account->getAttribute('user');
 
-        if ($user instanceof Authenticatable && $this->wasLastWayIn($user, $account)) {
+        if ($user instanceof Authenticatable && $this->wasLastWayIn($user)) {
             app(SchedulesUserDeletion::class)->schedule($user, orphan: true);
 
             return;
@@ -177,22 +178,14 @@ class AppleNotificationController
     }
 
     /**
-     * Whether the user has no password and no other active provider link.
+     * Whether nothing signs the user in, now that the link is revoked ({@see WaysIn::remain()}).
      *
      * A user model without {@see HasSocialAccounts}
      * cannot say whether it has a password, so it is treated as having one: a
      * wrong answer here would schedule a deletion nobody asked for.
      */
-    protected function wasLastWayIn(Authenticatable $user, Model $account): bool
+    protected function wasLastWayIn(Authenticatable $user): bool
     {
-        if (! method_exists($user, 'hasPassword') || $user->hasPassword()) {
-            return false;
-        }
-
-        return ! MagicStarter::socialAccountModel()::query()
-            ->where('user_id', $user->getAuthIdentifier())
-            ->whereKeyNot($account->getKey())
-            ->whereNull('revoked_at')
-            ->exists();
+        return method_exists($user, 'hasPassword') && ! WaysIn::remain($user);
     }
 }

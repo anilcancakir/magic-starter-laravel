@@ -4,10 +4,13 @@ namespace AnilcanCakir\MagicStarter\Tests\Actions;
 
 use AnilcanCakir\MagicStarter\Actions\ScheduleUserDeletion;
 use AnilcanCakir\MagicStarter\Contracts\SchedulesUserDeletion;
+use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Controllers\AuthController;
 use AnilcanCakir\MagicStarter\Http\Controllers\ProfileController;
 use AnilcanCakir\MagicStarter\Jobs\PurgeUserNow;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Support\OwnedTeams;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteTeam;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
@@ -880,6 +883,50 @@ class ScheduleUserDeletionTest extends TestCase
     }
 
     /**
+     * An approved code nobody polled yet would sign its device in, and so cancel the deletion.
+     */
+    public function test_scheduling_drops_the_users_approved_device_codes(): void
+    {
+        config(['magic-starter.features' => [Features::deviceCode()]]);
+        (require __DIR__ . '/../../database/migrations/create_device_codes_table.php')->up();
+        $user = $this->createUser('solo@example.test');
+        $bystander = $this->createUser('bystander@example.test');
+
+        foreach (['BCDFGHJK' => $user, 'LMNPQRST' => $bystander] as $code => $approver) {
+            DeviceCode::query()->forceCreate([
+                'user_code' => $code,
+                'device_code_hash' => hash('sha256', $code),
+                'interval' => 5,
+                'expires_at' => now()->addMinutes(5),
+                'status' => DeviceCodeStatus::APPROVED,
+                'user_id' => $approver->getKey(),
+            ]);
+        }
+
+        $this->app->make(SchedulesUserDeletion::class)->schedule($user);
+
+        $this->assertSame(['LMNPQRST'], DeviceCode::query()->pluck('user_code')->all());
+    }
+
+    /**
+     * A request of the person's own, or of an administrator, stands on its own:
+     * the account is no longer deleted on the provider's word alone.
+     */
+    public function test_a_request_for_an_orphan_replaces_the_providers_notice_and_keeps_the_date(): void
+    {
+        $user = $this->createUser('orphan@example.test');
+        $this->app->make(SchedulesUserDeletion::class)->schedule($user, orphan: true);
+        $scheduledAt = $user->refresh()->deletion_scheduled_at;
+        $this->travel(1)->days();
+
+        $this->app->make(SchedulesUserDeletion::class)->schedule($user);
+
+        $user->refresh();
+        $this->assertEquals($scheduledAt, $user->deletion_scheduled_at);
+        $this->assertNull($user->orphaned_at);
+    }
+
+    /**
      * An orphan (the identity provider deleted the account) is never refused:
      * there is nobody left to transfer a team or cancel a subscription, so the
      * purge decides what happens to their teams.
@@ -975,21 +1022,24 @@ class ScheduleUserDeletionTest extends TestCase
     }
 
     /**
-     * An orphan's schedule is not the user's to cancel: the provider deleted the
-     * identity, so a sign-in by another method leaves it standing.
+     * The provider deleted the identity, not the person: whoever signs in by
+     * another method still uses the account.
      */
-    public function test_a_sign_in_does_not_cancel_an_orphan_schedule(): void
+    public function test_a_sign_in_cancels_an_orphan_schedule(): void
     {
         $user = $this->createUser('orphan@example.test');
         $this->app->make(SchedulesUserDeletion::class)->schedule($user, orphan: true);
 
-        $response = $this->postJson('/login', [
+        $this->postJson('/login', [
             'email' => 'orphan@example.test',
             'password' => 'Password123',
-        ])->assertOk();
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.deletion_cancelled', true);
 
-        $this->assertArrayNotHasKey('deletion_cancelled', $response->json('data'));
-        $this->assertNotNull($user->refresh()->deletion_scheduled_at);
+        $user->refresh();
+        $this->assertNull($user->deletion_scheduled_at);
+        $this->assertNull($user->orphaned_at);
     }
 
     /**

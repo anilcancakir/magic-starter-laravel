@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Contracts\VerifiesOtpCodes;
 use AnilcanCakir\MagicStarter\Http\Requests\ConfirmIdentityRequest;
 use AnilcanCakir\MagicStarter\Social\StepUpConfirmations;
 use AnilcanCakir\MagicStarter\Support\IdentityCodeRecipient;
+use AnilcanCakir\MagicStarter\Support\KnownOtpSenders;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\ValidationException;
 
@@ -39,6 +40,8 @@ class ConfirmIdentityController
                 'code' => __('magic-starter::auth.otp.invalid'),
             ]);
         }
+
+        KnownOtpSenders::remember($recipient->channel, $recipient->address, (string) $request->ip());
 
         return response()->json([
             'data' => [

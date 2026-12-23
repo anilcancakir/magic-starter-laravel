@@ -3,6 +3,8 @@
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Contracts\ReleasesUserBilling;
+use AnilcanCakir\MagicStarter\Contracts\ResolvesOtpUsers;
+use AnilcanCakir\MagicStarter\Contracts\SendsOtpCodes;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
@@ -14,9 +16,11 @@ use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
 use Firebase\JWT\JWT;
 use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
@@ -27,6 +31,7 @@ use Laravel\Sanctum\HasApiTokens;
 use Laravel\Sanctum\SanctumServiceProvider;
 use OpenSSLAsymmetricKey;
 use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 /**
@@ -102,7 +107,10 @@ class AppleNotificationTest extends TestCase
             $table->uuid('id')->primary();
             $table->string('name');
             $table->string('email')->unique()->nullable();
+            $table->timestamp('email_verified_at')->nullable();
             $table->string('password')->nullable();
+            $table->boolean('is_guest')->default(false);
+            $table->string('phone')->nullable();
             $table->timestamps();
         });
 
@@ -282,6 +290,144 @@ class AppleNotificationTest extends TestCase
         $this->assertNotNull($account->fresh()?->revoked_at);
         $this->assertNull($account->fresh()?->refresh_token);
         $this->assertSame(0, $user->tokens()->count());
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    #[DataProvider('mailedCodeAccounts')]
+    public function test_account_deleted_schedules_nothing_only_where_a_mailed_code_still_signs_in(
+        array $attributes,
+        bool $emailOtp,
+        bool $scheduled,
+    ): void {
+        $this->fakeAppleKeys();
+        config(['magic-starter.features' => [
+            Features::socialLogin(),
+            ...($emailOtp ? [Features::emailOtp()] : []),
+        ]]);
+        [$user, $account] = $this->appleUser(password: null);
+        $user->forceFill(['email' => 'jane@example.com', 'email_verified_at' => now(), ...$attributes])->save();
+
+        $this->notify($this->payload('account-deleted'))->assertOk();
+
+        $user->refresh();
+        $this->assertSame($scheduled, $user->getAttribute('deletion_scheduled_at') !== null);
+        $this->assertSame($scheduled, $user->getAttribute('orphaned_at') !== null);
+        $this->assertNotNull($account->fresh()?->revoked_at);
+        $this->assertSame(0, $user->tokens()->count());
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, bool, bool}>
+     */
+    public static function mailedCodeAccounts(): iterable
+    {
+        yield 'a proven address' => [[], true, false];
+        yield 'the feature off' => [[], false, true];
+        yield 'an unproven address' => [['email_verified_at' => null], true, true];
+        yield 'no address' => [['email' => null], true, true];
+        yield 'a guest, which no code signs in' => [['is_guest' => true], true, true];
+        // Apple stops forwarding to its relay address with the account.
+        yield 'an Apple relay address' => [['email' => 'Jane@PrivateRelay.AppleId.com'], true, true];
+        yield 'an iCloud address, which may stay in use' => [['email' => 'jane@icloud.com'], true, false];
+    }
+
+    #[DataProvider('phoneCodeAccounts')]
+    public function test_account_deleted_schedules_nothing_only_where_a_phone_code_still_signs_in(
+        ?string $phone,
+        bool $phoneOtp,
+        bool $senderBound,
+        bool $scheduled,
+    ): void {
+        $this->fakeAppleKeys();
+        config(['magic-starter.features' => [
+            Features::socialLogin(),
+            ...($phoneOtp ? [Features::phoneOtp()] : []),
+        ]]);
+
+        if ($senderBound) {
+            $this->app->bind(SendsOtpCodes::class, fn (): SendsOtpCodes => new class implements SendsOtpCodes
+            {
+                public function send(string $phone, string $code): void {}
+            });
+        }
+
+        [$user, $account] = $this->appleUser(password: null);
+        $user->forceFill(['phone' => $phone])->save();
+
+        $this->notify($this->payload('account-deleted'))->assertOk();
+
+        $user->refresh();
+        $this->assertSame($scheduled, $user->getAttribute('deletion_scheduled_at') !== null);
+        $this->assertSame($scheduled, $user->getAttribute('orphaned_at') !== null);
+        $this->assertNotNull($account->fresh()?->revoked_at);
+        $this->assertSame(0, $user->tokens()->count());
+    }
+
+    /**
+     * @return iterable<string, array{string|null, bool, bool, bool}>
+     */
+    public static function phoneCodeAccounts(): iterable
+    {
+        yield 'a number a code reaches' => ['+14155552671', true, true, false];
+        yield 'the feature off' => ['+14155552671', false, true, true];
+        yield 'no sender bound' => ['+14155552671', true, false, true];
+        yield 'no number' => [null, true, true, true];
+    }
+
+    /**
+     * A phone code opens the first account on a number, so the number keeps no other one.
+     */
+    #[DataProvider('sharedNumbers')]
+    public function test_a_shared_phone_number_is_a_way_in_only_for_the_account_a_code_opens(
+        bool $first,
+        bool $ownResolver,
+        bool $kept,
+    ): void {
+        if ($ownResolver) {
+            $this->app->bind(ResolvesOtpUsers::class, fn (): ResolvesOtpUsers => new class implements ResolvesOtpUsers
+            {
+                public function resolve(string $field, string $recipient, ?string $name, Request $request): ?Model
+                {
+                    throw new RuntimeException('Asking who can sign in must sign nobody in.');
+                }
+            });
+        }
+
+        $this->fakeAppleKeys();
+        config(['magic-starter.features' => [Features::socialLogin(), Features::phoneOtp()]]);
+        $this->app->instance(SendsOtpCodes::class, new class implements SendsOtpCodes
+        {
+            public function send(string $phone, string $code): void {}
+        });
+
+        [$user] = $this->appleUser(password: null);
+        $user->forceFill(['phone' => '+14155552671'])->save();
+        // The lowest key is the first account, whichever row was written first.
+        AppleNotificationTestUser::query()->forceCreate([
+            'id' => $first ? 'ffffffff-ffff-4fff-bfff-ffffffffffff' : '00000000-0000-4000-8000-000000000000',
+            'name' => 'Other',
+            'email' => 'other@example.com',
+            'phone' => '+14155552671',
+        ]);
+
+        $this->notify($this->payload('account-deleted'))->assertOk();
+
+        $this->assertSame($kept, $user->refresh()->getAttribute('orphaned_at') === null);
+    }
+
+    /**
+     * @return array<string, array{bool, bool, bool}>
+     */
+    public static function sharedNumbers(): array
+    {
+        return [
+            'the account the code opens' => [true, false, true],
+            'another account on the number' => [false, false, false],
+            // Which account an application's own resolver opens is unknown, so each is kept.
+            'another account, with a resolver of the application' => [false, true, true],
+        ];
     }
 
     public function test_account_deleted_that_schedules_a_deletion_revokes_the_tokens_once(): void

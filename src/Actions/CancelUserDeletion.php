@@ -20,19 +20,19 @@ class CancelUserDeletion implements CancelsUserDeletion
     /**
      * Clear the user's deletion schedule and dispatch {@see UserDeletionCancelled}.
      *
-     * @return bool Whether a schedule was cleared; false with no schedule or for an orphan.
+     * An orphan is one no longer: whoever signed in still uses the account.
+     *
+     * @return bool Whether a schedule was cleared.
      */
     public function cancel(Authenticatable $user): bool
     {
-        if (! $user instanceof Model
-            || $user->getAttribute('deletion_scheduled_at') === null
-            || $user->getAttribute('orphaned_at') !== null
-        ) {
+        if (! $user instanceof Model || $user->getAttribute('deletion_scheduled_at') === null) {
             return false;
         }
 
         $user->forceFill([
             'deletion_scheduled_at' => null,
+            'orphaned_at' => null,
         ])->save();
 
         // The account stays, so a host resumes what it paused on the schedule.

@@ -198,7 +198,7 @@ class UserDeletionEventsTest extends TestCase
         Event::assertNotDispatched(UserDeletionCancelled::class);
     }
 
-    public function test_a_sign_in_on_an_orphan_dispatches_no_cancellation(): void
+    public function test_a_sign_in_on_an_orphan_dispatches_the_cancellation(): void
     {
         $user = $this->createUser('orphan@example.test');
         $this->app->make(SchedulesUserDeletion::class)->schedule($user, orphan: true);
@@ -208,7 +208,7 @@ class UserDeletionEventsTest extends TestCase
             'password' => 'Password123',
         ])->assertOk();
 
-        Event::assertNotDispatched(UserDeletionCancelled::class);
+        Event::assertDispatched(UserDeletionCancelled::class);
     }
 
     /**

@@ -30,9 +30,10 @@ interface SchedulesUserDeletion
      *
      * @param  bool  $orphan  true when the identity provider deleted the account; an
      *                        orphan is never refused (there is nobody left to act on
-     *                        a refusal) and a sign-in does not cancel its schedule. Its
-     *                        billing is released like anyone's, and a rail that fails
-     *                        stops the schedule
+     *                        a refusal), and the purge keeps it when somebody can still
+     *                        sign in to it. Its billing is released like anyone's, and a
+     *                        rail that fails stops the schedule. A later request without
+     *                        this makes it a deletion somebody asked for, on the same date
      * @param  bool  $immediately  true to queue the purge now instead of waiting out the
      *                             grace period; the refusals and the lock are unchanged
      * @return BillingRelease what was done about the user's subscriptions: both lists are
