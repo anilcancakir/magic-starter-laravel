@@ -396,6 +396,8 @@ This endpoint intentionally does not require authentication. It only exposes all
 }
 ```
 
+With the `remote-switches` feature on, the body also carries `switches`, a list of `{key, message}` for the [remote switches](../guides/remote-switches.md#what-the-client-reads) that are off for the caller, and the response is sent with `Cache-Control: no-store, private`.
+
 ---
 
 <a name="newsletter"></a>

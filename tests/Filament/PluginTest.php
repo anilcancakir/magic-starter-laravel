@@ -15,6 +15,7 @@ use AnilcanCakir\MagicStarter\Filament\Resources\BillingEvents\BillingEventResou
 use AnilcanCakir\MagicStarter\Filament\Resources\Campaigns\CampaignResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\MagicStarterResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\NewsletterSubscribers\NewsletterSubscriberResource;
+use AnilcanCakir\MagicStarter\Filament\Resources\RemoteSwitches\RemoteSwitchResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\Subscriptions\SubscriptionResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\SupportConversations\SupportConversationResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\SupportFeedback\SupportFeedbackResource;
@@ -184,6 +185,7 @@ class PluginTest extends FilamentTestCase
             'newsletter' => [NewsletterSubscriberResource::class, 'communication', 20],
             'announcements' => [AnnouncementResource::class, 'communication', 30],
             'audit trail' => [AuditResource::class, 'operations', 10],
+            'remote switches' => [RemoteSwitchResource::class, 'operations', 20],
         ];
     }
 

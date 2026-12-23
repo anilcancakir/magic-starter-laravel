@@ -3,6 +3,8 @@
 namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Support\RemoteSwitches\ClientContext;
+use AnilcanCakir\MagicStarter\Support\RemoteSwitches\RemoteSwitches;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Config;
@@ -20,10 +22,38 @@ class SettingsController
 {
     /**
      * Return the allowlisted public settings payload.
+     *
+     * With the remote switches on, the body differs per platform, build and locale. It is then
+     * marked `no-store`, and `Vary` names what it depends on for a host that adds its own cache
+     * headers through `route_middleware`.
      */
     public function index(Request $request): JsonResponse
     {
-        return response()->json([
+        if (! Features::hasRemoteSwitchFeatures()) {
+            return response()->json($this->settings());
+        }
+
+        return response()
+            ->json([
+                ...$this->settings(),
+                'switches' => app(RemoteSwitches::class)->offFor(ClientContext::fromRequest($request)),
+            ])
+            ->withHeaders(['Cache-Control' => 'no-store, private'])
+            ->setVary([
+                ClientContext::PLATFORM_HEADER,
+                ClientContext::BUILD_HEADER,
+                'Accept-Language',
+            ]);
+    }
+
+    /**
+     * The part of the payload that is the same for every caller.
+     *
+     * @return array<string, mixed>
+     */
+    private function settings(): array
+    {
+        return [
             'supported_locales' => Config::get('magic-starter.supported_locales', []),
             'features' => [
                 'registration' => true,
@@ -53,6 +83,6 @@ class SettingsController
                 'locale' => Config::get('magic-starter.defaults.locale', 'en'),
                 'timezone' => Config::get('magic-starter.defaults.timezone', 'UTC'),
             ],
-        ]);
+        ];
     }
 }

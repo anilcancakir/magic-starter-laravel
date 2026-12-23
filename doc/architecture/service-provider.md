@@ -104,6 +104,7 @@ All bindings are registered in `register()`. Each entry maps an interface from `
 | `Contracts\CreatesAnnouncements` | `Actions\CreateAnnouncement` | Announcements |
 | `Contracts\UpdatesAnnouncements` | `Actions\UpdateAnnouncement` | Announcements |
 | `Contracts\DeletesAnnouncements` | `Actions\DeleteAnnouncement` | Announcements |
+| `Contracts\UpdatesRemoteSwitches` | `Actions\UpdateRemoteSwitch` | Remote switches |
 
 In addition to the interface bindings, `Support\TwoFactorAuthenticationProvider` and `Social\AppleProviderFactory` are registered as **singletons**:
 
