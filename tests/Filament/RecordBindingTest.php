@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\AiPromptOverrideResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiRuns\AiRunResource;
+use AnilcanCakir\MagicStarter\Filament\Resources\Announcements\AnnouncementResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\AppReleases\AppReleaseResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\Audits\AuditResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\BillingEvents\BillingEventResource;
@@ -54,6 +55,7 @@ class RecordBindingTest extends FilamentTestCase
             'support conversations' => [SupportConversationResource::class],
             'support feedback' => [SupportFeedbackResource::class],
             'app releases' => [AppReleaseResource::class],
+            'announcements' => [AnnouncementResource::class],
         ];
     }
 
