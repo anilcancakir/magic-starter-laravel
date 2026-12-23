@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Database;
 
+use AnilcanCakir\MagicStarter\Support\ReleaseFeed;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -84,6 +85,21 @@ class ReleaseMinimumBuildsMigrationTest extends TestCase
 
             $this->assertTrue(Schema::hasTable("release_minimum_{$table}"));
         }
+    }
+
+    /**
+     * PostgreSQL aborts a transaction on a failed statement, so the read of the missing table
+     * has to fail inside a savepoint; SQLite would pass without one.
+     */
+    public function test_a_host_transaction_survives_the_read_of_the_missing_table(): void
+    {
+        config(['magic-starter.releases.minimum_build.ios' => 5]);
+        $this->migrate('create_users_table.php');
+
+        DB::transaction(function (): void {
+            $this->assertSame(['ios' => 5, 'android' => null], ReleaseFeed::minimumBuilds());
+            $this->assertSame(0, DB::table('users')->count());
+        });
     }
 
     /**
