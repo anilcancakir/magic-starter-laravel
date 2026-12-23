@@ -157,6 +157,17 @@ class AiPromptWorkbenchTest extends FilamentTestCase
             ->assertSee(__('magic-starter::admin_ai.prompts.versions.unknown_author'));
     }
 
+    public function test_an_edit_page_open_since_before_a_removal_is_not_found_and_saves_nothing(): void
+    {
+        $override = $this->save('First incident wording.');
+        $page = $this->edit($override)->fillForm(['body' => 'Second incident wording.']);
+        app(DeletesAiPromptOverrides::class)->delete($this->staff(), $override);
+
+        $page->call('save')->assertNotFound();
+
+        $this->assertSame(0, AiPromptOverride::query()->count());
+    }
+
     public function test_a_prompt_nobody_removed_an_override_of_shows_no_removal(): void
     {
         Livewire::actingAs($this->staff())->test(CreateAiPromptOverride::class)

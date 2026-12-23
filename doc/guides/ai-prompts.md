@@ -220,7 +220,7 @@ With the [audit trail](../basics/audit.md) on, a save still leaves its row there
 
 ### A Form That Opened Before Another Save
 
-The create page, the edit page and the restore dialog remember the newest version of the key when they open. When somebody else saves or removes the override in between, the save or the restore is refused with a message to reload, and nothing is written.
+The create page, the edit page and the restore dialog remember the newest version of the key when they open. When somebody else saves the override in between, the save or the restore is refused with a message to reload, and nothing is written. After a removal the create page is refused the same way; the edit page and its restore dialog have no override left to load, so they answer not found, and nothing is written either.
 
 In your own code, pass `loaded_version` to `SavesAiPromptOverrides` for the same check: the id of the version your editor opened on, or `null` when there was none.
 
@@ -342,14 +342,14 @@ The hash covers the body only. The boundary is not part of it, because the bound
 
 Required phrases are checked again at resolve time, not only at save. An override that lost one of them, because you added a phrase to the registration after it was saved, is skipped the same way a stale one is, and the panel badges it `incomplete`.
 
-While a stored override is skipped, `resolve()` logs one warning a day for it, counted in the shared cache over all processes: reason `ai_prompt_override_ignored`, with the prompt's `key` and the `status` (`stale` or `incomplete`), never the text. A changed override that is skipped again logs a new line.
+While a stored override is skipped, `resolve()` logs one warning a day for it, counted in the shared cache over all processes: reason `ai_prompt_override_ignored`, with the prompt's `key` and the `status` (`stale` or `incomplete`), never the text. A changed override that is skipped again logs a new line. A cache that cannot store the count logs nothing, and the panel's badge still shows the state; the `array` store counts for one process only, so under PHP-FPM it logs a line per request.
 
 ---
 
 <a name="failure-mode"></a>
 ## Failure Mode
 
-A prompt must not stop a model call. When the database cannot answer, `resolve()` answers the code default, and one warning an hour, counted over all processes, is logged with the reason `ai_prompt_overrides_unreadable` and what the driver said. It leaves out the SQL and its bindings, which hold the prompt text when the cache store is a database one. A cache that cannot keep the count either leaves one warning per process. A `PDOException` is the trigger, and a `QueryException` is one, so a missing table (an upgrade that has not migrated yet) and a lost connection are both covered.
+A prompt must not stop a model call. When the database cannot answer, `resolve()` answers the code default, and one warning an hour, counted over all processes, is logged with the reason `ai_prompt_overrides_unreadable` and what the driver said. It leaves out the SQL and its bindings, which hold the prompt text when the cache store is a database one. When the cache cannot store the count, each process logs one warning, which under PHP-FPM is one per request. A `PDOException` is the trigger, and a `QueryException` is one, so a missing table (an upgrade that has not migrated yet) and a lost connection are both covered.
 
 A database failure includes a database-backed cache store, whose failure is a `QueryException` too, so it answers the code default as well. A failure of any other cache store, or of anything that is not a database failure, is a bug and propagates. A failed read is not cached, so the next call reads the database again. The read runs in its own transaction, a savepoint inside yours, so on PostgreSQL a failed read does not abort a transaction your code has open.
 
