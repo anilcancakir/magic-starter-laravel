@@ -638,6 +638,29 @@ final class InstallCommandTest extends TestCase
         $this->assertSame([], glob(database_path('migrations/*_create_ai_prompt_override_versions_table.php')) ?: []);
     }
 
+    public function test_remote_switches_feature_publishes_its_migrations_and_enables_the_flag(): void
+    {
+        $this->artisan('magic-starter:install', [
+            '--features' => ['remote-switches'],
+        ])->assertExitCode(0);
+
+        $this->assertCount(1, glob(database_path('migrations/*_create_remote_switches_table.php')) ?: []);
+        $this->assertCount(1, glob(database_path('migrations/*_create_remote_switch_changes_table.php')) ?: []);
+        $this->assertStringContainsString(
+            "\n        \\AnilcanCakir\\MagicStarter\\Features::remoteSwitches(),",
+            (string) file_get_contents(config_path('magic-starter.php')),
+        );
+    }
+
+    public function test_without_remote_switches_its_migrations_are_skipped(): void
+    {
+        $this->artisan('magic-starter:install', [
+            '--features' => ['teams'],
+        ])->assertExitCode(0);
+
+        $this->assertSame([], glob(database_path('migrations/*_remote_switch*.php')) ?: []);
+    }
+
     public function test_without_ai_runs_the_ai_run_migrations_are_skipped(): void
     {
         $this->artisan('magic-starter:install', [

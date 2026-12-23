@@ -101,6 +101,7 @@ All bindings are registered in `register()`. Each entry maps an interface from `
 | `Contracts\ConnectsSocialAccounts` | `Actions\ConnectSocialAccount` | Social login |
 | `Contracts\DisconnectsSocialAccounts` | `Actions\DisconnectSocialAccount` | Social login |
 | `Contracts\SetsUserPasswords` | `Actions\SetUserPassword` | Social login |
+| `Contracts\UpdatesRemoteSwitches` | `Actions\UpdateRemoteSwitch` | Remote switches |
 
 In addition to the interface bindings, `Support\TwoFactorAuthenticationProvider` and `Social\AppleProviderFactory` are registered as **singletons**:
 
