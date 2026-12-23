@@ -73,6 +73,7 @@ Each flag is a static method on `Features` returning its string; list it in `con
 - `TransfersTeamOwnership`: `TransferTeamOwnership`; `CancelsTeamInvitations`: `CancelTeamInvitation`; `ResendsTeamInvitations`: `ResendTeamInvitation`
 - `CancelsUserDeletion`: `CancelUserDeletion`; `RevokesApiTokens`: `RevokeApiTokens`
 - `ReleasesUserBilling`: `ReleaseUserBilling`
+- `UpdatesMinimumBuilds`: `UpdateMinimumBuilds` (the minimum supported build per platform; a stored value wins over `releases.minimum_build`)
 - `RecordsStoreTransaction`: `DiscardStoreTransaction` (keeps nothing; bind your own for a store purchase history)
 - `CreatesGuestUsers`: `CreateGuestUser`
 - `SendsOtpCodes`: `LogOtpProvider`; `SendsEmailOtpCodes`: `SendEmailOtpCode`; `VerifiesOtpCodes`: `CacheOtpVerifier`; `ResolvesOtpUsers`: `ResolveOtpUser`

@@ -93,6 +93,7 @@ Sign in asks for the API's TOTP code (or a recovery code) when the `twoFactorAut
 | Subscriptions | Read-only list and a "Reconcile now" action | `Features::hasBillingFeatures()` |
 | Newsletter | Active toggle and CSV export | `Features::hasNewsletterSubscriptionFeatures()` |
 | Audits | List and view | `Features::hasAuditFeatures()` |
+| Releases | Release notes (create, edit, delete) and the list page's "Minimum supported build" form, through `UpdatesMinimumBuilds`; a minimum above the latest published build is refused | `Features::hasReleaseFeatures()` |
 | Dashboard | `/dashboard` with `StarterStatsWidget`, plus the Horizon and Pulse widgets when enabled | always |
 
 ## Adding an App Resource
