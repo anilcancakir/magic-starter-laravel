@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Notifications\Channels;
 
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\PushDevice;
 use AnilcanCakir\MagicStarter\Notifications\Channels\OneSignalChannel;
@@ -14,6 +15,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -21,12 +23,10 @@ use onesignal\client\api\DefaultApi;
 use onesignal\client\model\Filter;
 use onesignal\client\model\Notification as OneSignalNotification;
 use PHPUnit\Framework\Attributes\DataProvider;
-use Throwable;
 
 /**
  * A push to a user goes to the devices the user has registered, and to nothing
- * else: OneSignal keeps a subscription under the account's alias after its
- * `push_devices` row is gone.
+ * else.
  */
 final class OneSignalRegisteredDevicesTest extends TestCase
 {
@@ -119,12 +119,107 @@ final class OneSignalRegisteredDevicesTest extends TestCase
     public function test_a_device_not_heard_from_for_a_day_is_still_sent_to(): void
     {
         $user = $this->createUser();
-        $phone = $this->register($user, ['reported_at' => now()->subMonth()]);
+        $phone = $this->register($user, ['reported_at' => now()->subDays(10)]);
 
         $this->send($user);
 
         $this->assertFalse(PushDevice::canReachByPush($user));
         $this->assertSame([$phone], $this->sent[0]->getIncludeSubscriptionIds());
+    }
+
+    /**
+     * Nothing ends a row that names no session, so its age does.
+     *
+     * @return array<string, array{mixed, int}>
+     */
+    public static function untiedLimits(): array
+    {
+        return [
+            'the default' => [30, 30],
+            'a config published before the key' => [null, 30],
+            'a limit of the application' => [7, 7],
+            'a value that is no limit' => [0, 30],
+        ];
+    }
+
+    #[DataProvider('untiedLimits')]
+    public function test_a_row_without_a_token_counts_until_its_age_limit(mixed $configured, int $days): void
+    {
+        config(['magic-starter.onesignal.untied_device_days' => $configured]);
+        $this->freezeSecond();
+        $user = $this->createUser();
+        $kept = $this->register($user, ['reported_at' => now()->subDays($days)]);
+        $this->register($user, ['reported_at' => now()->subDays($days)->subSecond()]);
+
+        $this->assertSame([$kept], PushDevice::subscriptionIdsFor($user));
+    }
+
+    /**
+     * @return array<string, array{array<string, list<string>>}>
+     */
+    public static function routesWithoutAnExternalId(): array
+    {
+        return [
+            'no alias' => [[]],
+            'another label' => [['account' => ['a-1']]],
+        ];
+    }
+
+    /**
+     * @param  array<string, list<string>>  $route
+     */
+    #[DataProvider('routesWithoutAnExternalId')]
+    public function test_a_user_without_an_external_id_has_no_devices(array $route): void
+    {
+        MagicStarter::useUserModel(StubRoutedUser::class);
+        StubRoutedUser::$route = $route;
+        $user = StubRoutedUser::query()->create(['name' => 'Ada']);
+        $this->register($user, ['external_id' => null]);
+
+        $this->assertSame([], PushDevice::subscriptionIdsFor($user));
+        $this->assertNull($this->send($user));
+        $this->assertSame([], $this->sent);
+    }
+
+    public function test_an_application_where_no_device_registers_is_told_once_an_hour(): void
+    {
+        config(['magic-starter.features' => [Features::notifications(), Features::onesignal()]]);
+        $log = Log::spy();
+        $user = $this->createUser();
+
+        $this->send($user);
+        $this->send($user);
+        $log->shouldHaveReceived('warning')->once()->withArgs(
+            static fn (string $message, array $context): bool => $context['reason'] === 'push_devices_empty',
+        );
+
+        $this->travel(61)->minutes();
+        $this->send($user);
+        $log->shouldHaveReceived('warning')->twice();
+    }
+
+    public function test_a_report_route_that_is_off_is_warned_about(): void
+    {
+        config(['magic-starter.features' => [Features::onesignal()]]);
+        $this->register($this->createUser());
+        $log = Log::spy();
+
+        $this->send($this->createUser());
+
+        $log->shouldHaveReceived('warning')->once()->withArgs(
+            static fn (string $message, array $context): bool => $context['reason'] === 'push_report_route_off',
+        );
+    }
+
+    public function test_a_user_without_a_device_is_no_warning_while_others_register(): void
+    {
+        config(['magic-starter.features' => [Features::notifications(), Features::onesignal()]]);
+        $this->register($this->createUser());
+        $log = Log::spy();
+
+        $this->send($this->createUser());
+
+        $log->shouldNotHaveReceived('warning');
     }
 
     public function test_one_call_names_at_most_the_documented_number_of_devices_newest_first(): void
@@ -273,19 +368,17 @@ final class OneSignalRegisteredDevicesTest extends TestCase
         $this->send((new ConcreteTeam)->forceFill(['id' => 777]));
     }
 
-    public function test_a_missing_devices_table_is_reported_and_nothing_is_sent(): void
+    public function test_a_missing_devices_table_is_warned_about_and_nothing_is_sent(): void
     {
         Schema::drop('push_devices');
-        $handler = $this->createMock(ExceptionHandler::class);
-        $handler->expects($this->once())->method('report')
-            ->with($this->callback(
-                static fn (Throwable $exception): bool => str_contains($exception->getMessage(), 'push_devices'),
-            ));
-        $this->app->instance(ExceptionHandler::class, $handler);
+        $log = Log::spy();
 
         $this->assertNull($this->send($this->createUser()));
 
         $this->assertSame([], $this->sent);
+        $log->shouldHaveReceived('warning')->once()->withArgs(
+            static fn (string $message, array $context): bool => $context['reason'] === 'push_devices_table_missing',
+        );
     }
 
     private function send(mixed $notifiable, ?OneSignalNotification $payload = null): mixed
@@ -344,5 +437,24 @@ final class OneSignalRegisteredDevicesTest extends TestCase
         $handler = $this->createMock(ExceptionHandler::class);
         $handler->expects($this->never())->method('report');
         $this->app->instance(ExceptionHandler::class, $handler);
+    }
+}
+
+/**
+ * A user whose model decides its OneSignal aliases itself.
+ */
+class StubRoutedUser extends ConcreteUser
+{
+    /**
+     * @var array<string, list<string>>
+     */
+    public static array $route = [];
+
+    /**
+     * @return array<string, list<string>>
+     */
+    public function routeNotificationForOneSignal(): array
+    {
+        return self::$route;
     }
 }

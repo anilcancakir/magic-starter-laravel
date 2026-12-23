@@ -258,12 +258,10 @@ trait HasNotifications
      * `getKey()` is used instead of `$this->id` so the method works correctly
      * for both integer and UUID primary keys.
      *
-     * Override in your User model to change the alias label or value format:
-     *
-     *   public function routeNotificationForOneSignal(): array
-     *   {
-     *       return ['external_id' => ['app_user_' . $this->uuid]];
-     *   }
+     * An override has to answer the `external_id` the client subscribes the
+     * device under, which the Flutter client composes from its own prefix and
+     * the user's id. A device that carries another one is not registered, and
+     * without an `external_id` the user gets no push.
      *
      * @return array<string, array<int, string>>
      */

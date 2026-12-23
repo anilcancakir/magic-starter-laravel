@@ -439,16 +439,7 @@ Change it in one place, on both sides:
 > [!WARNING]
 > With a mismatch between the two nobody gets a push: `POST devices/push-state` answers 422 to a device subscribed under another id, so it is never registered. An SMS to such an alias is accepted by OneSignal and delivered to nobody. The same config value also backs the fallback for a user model that does NOT use this trait, which is worth knowing because `MagicStarter::userModel()` auto-detects a published `App\Models\User` and one that forgot the trait still gets a correctly prefixed id.
 
-To use a different shape entirely, rather than a different prefix, override the method:
-
-```php
-public function routeNotificationForOneSignal(): array
-{
-    return [
-        'external_id' => ['app_user_' . $this->uuid],
-    ];
-}
-```
+Change the prefix rather than override the method. The client composes the id itself, the Flutter app always as `<prefix><Auth.id()>`, so an override that answers any other `external_id` leaves every device unregistered. An override without an `external_id` leaves the user without push.
 
 ---
 
@@ -524,7 +515,7 @@ The channel passes the `Notification` instance directly to the OneSignal SDK for
 <a name="where-a-push-goes"></a>
 ### Where a push goes
 
-A push to a user goes to the devices the user has registered, as `include_subscription_ids`. A user with no registered device is sent nothing: OneSignal is not called and nothing is reported.
+A push to a user goes to the devices the user has registered, as `include_subscription_ids`. A user with no registered device is sent nothing: OneSignal is not called.
 
 A device registers through `POST devices/push-state`, which needs `Features::notifications()` and `Features::onesignal()`. A Flutter app on `magic_notifications` reports once both paths are configured and a provider calls `Notify.pushState.watch()` in its `boot()`:
 
@@ -536,9 +527,20 @@ A device registers through `POST devices/push-state`, which needs `Features::not
 },
 ```
 
-A row of `push_devices` counts when its `reachability` is `on`, it carries a subscription id in UUID form, and its `external_id` is the user's own. How long ago it was reported does not matter here; `PushDevice::canReachByPush()` asks for a report from the last 24 hours as well.
+While the route is off, the `push_devices` table is missing, or no device has ever reported, a push that finds no device logs a warning, at most once an hour. An app that does not report yet ships the reporting client first, waits until it is adopted, and upgrades the server after that.
 
-The row belongs to the access token the report came with (`personal_access_token_id`) and is deleted together with it, whatever deletes the token: a sign-out, [an ended session](./profile.md), a revoked token or a prune. A token that has only expired keeps its device until it is pruned. A row without a token, from before the column existed or from a cookie session, stays until its device reports again or every token of the account is revoked.
+A row of `push_devices` counts when its `reachability` is `on`, it carries a subscription id in UUID form, its `external_id` is the user's own and its session is live:
+
+- **Tied to an access token** (`personal_access_token_id`, the token the report came with): while that token signs in. An expired token, one older than `sanctum.expiration` and an [idle](../getting-started/configuration.md#idle-tokens) one do not, also before they are pruned. A callback given to `Sanctum::authenticateAccessTokensUsing()` is not asked.
+- **Tied to none** (a row from before the column, or a report from a cookie session): for `onesignal.untied_device_days` days after its last report, 30 by default. A device in use is tied at its next report.
+
+`PushDevice::canReachByPush()` asks for a report from the last 24 hours as well.
+
+A tied row is deleted together with its token, whatever deletes the token: a sign-out, [an ended session](./profile.md), a revoked token or a prune. An application that swaps a token for a new one and deletes the old removes the row too, and the client reports again only at its next launch.
+
+A sign-out the server never hears about, such as one made offline, leaves the token and the row in place. The device counts until the token expires, goes idle or is ended from another session, so set `token_expiration_minutes` or `token_idle_minutes` to bound it.
+
+An application installed before the column adds it with `add_personal_access_token_id_to_push_devices_table.php`, copied from the package's `database/migrations/`. Where `push_devices` was never published, copy `create_push_devices_table.php` as well, under an earlier timestamp.
 
 | The payload or the notifiable | Goes to |
 |:------------------------------|:--------|
@@ -550,7 +552,7 @@ The row belongs to the access token the report came with (`personal_access_token
 
 OneSignal takes one targeting method per message and at most 20,000 subscriptions, so the two are never combined and a user's newest 20,000 rows are the limit. It leaves out an unsubscribed or unknown subscription and sends to the rest; when none is left the answer has an empty id, which the channel reports.
 
-A target of your own is not checked against the registered devices. An `include_aliases` you set reaches every subscription OneSignal still holds for the account, also one whose session has ended.
+A target of your own is not checked against the registered devices. An `include_aliases` you set reaches every subscription OneSignal holds under that alias.
 
 ### SMS subscriptions
 
@@ -580,7 +582,7 @@ Two queued jobs keep OneSignal in step with the account. Both need a queue worke
 - `PruneSmsSubscriptions` runs after a phone change commits and deletes every enabled SMS subscription whose token is not the current phone. Clearing the phone removes them all. The job reads the current phone when it runs, carries the model rather than the number, and is dropped when the user is gone. It has 3 tries with a 2, 5, 10 second backoff.
 - `DeleteOneSignalUser` runs after `DeleteUser` commits the purge and deletes the OneSignal user by external id, which erases its push and SMS subscriptions with it.
 
-When a mailbox owner [claims an unverified account](social-login.md#claiming-an-unverified-account), or every token of an account is revoked (a password reset, the panel's action, a guest's logout), the package deletes the account's `push_devices` rows and leaves OneSignal alone. From then on a push goes to none of those devices. OneSignal keeps their subscriptions under the account's alias until each device's next request answers 401 and it signs out.
+When a mailbox owner [claims an unverified account](social-login.md#claiming-an-unverified-account), or every token of an account is revoked (a password reset, the panel's action, a guest's logout), the package deletes the account's `push_devices` rows and leaves OneSignal alone. From then on a push goes to none of those devices. Each one signs out, and leaves the account's alias in OneSignal, when its next request answers 401.
 
 A subscription that is disabled is a carrier opt-out (STOP). Neither the reconcile nor the prune re-enables, re-creates or deletes it: deleting it would wipe OneSignal's record, and a user returning to that number would be registered as enabled again, which breaches carrier rules. It delivers nothing, so keeping it costs nothing.
 

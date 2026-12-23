@@ -2,10 +2,13 @@
 
 namespace AnilcanCakir\MagicStarter\Notifications\Channels;
 
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\PushDevice;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
 use onesignal\client\api\DefaultApi;
@@ -18,10 +21,9 @@ use Throwable;
  * OneSignal push notification channel using the official v5 PHP SDK.
  *
  * A push to a user goes to the subscriptions of the devices the user has
- * registered (`push_devices`), never to the account's alias: OneSignal keeps a
- * subscription under that alias after the device signed out here. A user without
- * a registered device is sent nothing. A payload that names a target of its own
- * is sent as it is.
+ * registered (`push_devices`), never to the account's alias. A user without a
+ * registered device is sent nothing. A payload that names a target of its own is
+ * sent as it is.
  *
  * The alias of `routeNotificationForOneSignal()` addresses what has no device
  * row: another channel than push, and a notifiable that is not the user model.
@@ -174,9 +176,12 @@ class OneSignalChannel
         $isUser = $notifiable instanceof Model && is_a($notifiable, MagicStarter::userModel());
 
         if ($isUser && $channel === OneSignalNotification::TARGET_CHANNEL_PUSH) {
-            $subscriptionIds = $this->registeredSubscriptionIds($notifiable);
+            $hasTable = Schema::hasTable('push_devices');
+            $subscriptionIds = $hasTable ? PushDevice::subscriptionIdsFor($notifiable) : [];
 
             if ($subscriptionIds === []) {
+                $this->warnWhenNobodyRegisters($hasTable);
+
                 return false;
             }
 
@@ -210,25 +215,40 @@ class OneSignalChannel
     }
 
     /**
-     * The registered devices of the user, or none, reported, while the application lacks their table.
+     * Log why no push can go out, at most once an hour, when that is the
+     * application's setup and not this user.
      *
-     * Reported rather than thrown: a retry finds the same database, and the
-     * notification's other channels still have to go out.
-     *
-     * @return list<string>
+     * Logged rather than thrown: a retry finds the same setup, and the
+     * notification's other channels still have to go out. A user without a
+     * device in an application whose devices do register is ordinary, and says
+     * nothing here.
      */
-    private function registeredSubscriptionIds(Model $user): array
+    private function warnWhenNobodyRegisters(bool $hasTable): void
     {
-        if (! Schema::hasTable('push_devices')) {
-            report(new RuntimeException(
-                'No push was sent: the push_devices table is missing, and a push goes only to registered devices. '
-                . 'Publish and run create_push_devices_table.php, and let the client report to devices/push-state.',
-            ));
+        [$reason, $message] = match (true) {
+            ! $hasTable => [
+                'push_devices_table_missing',
+                'the push_devices table is missing; publish and run create_push_devices_table.php',
+            ],
+            // The features the route is registered under in src/routes/api.php.
+            ! Features::hasNotificationFeatures() || ! Features::hasOnesignalFeatures() => [
+                'push_report_route_off',
+                'POST devices/push-state is off; enable the notifications and onesignal features',
+            ],
+            ! PushDevice::query()->exists() => [
+                'push_devices_empty',
+                'no device has reported to POST devices/push-state; the client has to report its push state',
+            ],
+            default => [null, ''],
+        };
 
-            return [];
+        if ($reason === null || ! Cache::add("magic-starter:push-unsent:{$reason}", true, now()->addHour())) {
+            return;
         }
 
-        return PushDevice::subscriptionIdsFor($user);
+        Log::warning("A push goes only to registered devices, and none was sent: {$message}.", [
+            'reason' => $reason,
+        ]);
     }
 
     /**

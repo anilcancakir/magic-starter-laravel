@@ -124,7 +124,7 @@ Create, update and delete teams, invite by email, accept and cancel invitations,
 
 ## Notifications and push
 
-Database notifications with listing, unread count, mark one or all as read and delete, plus a per-type, per-channel preference matrix (`NotificationPreferenceRegistry`) that gates the channels a notification is sent through. With `onesignal` on, push goes through OneSignal to the devices the user has registered through `devices/push-state`, and to nobody when there is none; a device's registration ends with its session. The devices are subscribed as `MAGIC_STARTER_EXTERNAL_ID_PREFIX` (`user_` by default) plus the user's key; the client composes the same string, and a device with another one is not registered. See [Notifications](https://anilcancakir.com/magic-starter-laravel/docs/basics/notifications).
+Database notifications with listing, unread count, mark one or all as read and delete, plus a per-type, per-channel preference matrix (`NotificationPreferenceRegistry`) that gates the channels a notification is sent through. With `onesignal` on, push goes through OneSignal to the devices the user has registered through `devices/push-state`, and to nobody when there is none; a device counts while its session is live. The devices are subscribed as `MAGIC_STARTER_EXTERNAL_ID_PREFIX` (`user_` by default) plus the user's key; the client composes the same string, and a device with another one is not registered. See [Notifications](https://anilcancakir.com/magic-starter-laravel/docs/basics/notifications).
 
 ## Billing
 

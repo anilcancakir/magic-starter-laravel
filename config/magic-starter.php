@@ -1457,6 +1457,22 @@ return [
 
         /*
         |--------------------------------------------------------------------------
+        | Untied Device Days
+        |--------------------------------------------------------------------------
+        |
+        | A push goes to a registered device while the access token it reported
+        | with signs in. A device without one (its row is older than the
+        | `personal_access_token_id` column, or it reported from a cookie
+        | session) counts for this many days after its last report instead. An
+        | app in use reports on every launch. Anything but a positive number
+        | reads as the default.
+        |
+        */
+
+        'untied_device_days' => env('MAGIC_STARTER_PUSH_UNTIED_DEVICE_DAYS', 30),
+
+        /*
+        |--------------------------------------------------------------------------
         | Web Origin
         |--------------------------------------------------------------------------
         |

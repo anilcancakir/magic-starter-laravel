@@ -4,10 +4,13 @@ namespace AnilcanCakir\MagicStarter\Models;
 
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Support\ConditionallyUsesUuids;
+use AnilcanCakir\MagicStarter\Support\TokenLife;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
+use Laravel\Sanctum\Sanctum;
 
 /**
  * One push subscription a person's client has reported the delivery state of.
@@ -19,7 +22,7 @@ use Illuminate\Support\Str;
  * facts the server adds: who posted it, on which access token, and when it
  * arrived. The row is deleted with that token, by its foreign key.
  *
- * Ask through {@see canReachByPush()}: its four conditions are what keep a row
+ * Ask through {@see canReachByPush()}: its conditions are what keep a row
  * from vouching for more than it knows. {@see subscriptionIdsFor()} is where
  * the push is sent.
  *
@@ -75,6 +78,14 @@ class PushDevice extends Model
      * @var int
      */
     public const FRESH_FOR_HOURS = 24;
+
+    /**
+     * How long a device tied to no access token counts after its last report,
+     * in days, unless `magic-starter.onesignal.untied_device_days` says otherwise.
+     *
+     * @var int
+     */
+    public const UNTIED_FOR_DAYS = 30;
 
     /**
      * How many subscriptions OneSignal accepts in one message
@@ -139,31 +150,23 @@ class PushDevice extends Model
      * their devices.
      *
      * ANY device, not every one: a person holding a phone that rings is
-     * reachable whatever their browser tabs say. A device counts when all four
+     * reachable whatever their browser tabs say. A device counts when all five
      * hold:
      *
      * 1. It said `on`.
      * 2. It holds a subscription id, the address a push is delivered to.
      * 3. It is subscribed as THIS person, not a previous user of a shared phone.
-     * 4. It was heard from inside {@see FRESH_FOR_HOURS}, on the server's clock.
+     * 4. Its session is live, see {@see reachableDevices()}.
+     * 5. It was heard from inside {@see FRESH_FOR_HOURS}, on the server's clock.
      *
      * No row reads as false, which is the safe direction.
      */
     public static function canReachByPush(Model $user): bool
     {
-        $externalId = self::externalIdFor($user);
+        $since = now()->subHours(self::FRESH_FOR_HOURS);
 
-        if ($externalId === null) {
-            return false;
-        }
-
-        return self::query()
-            ->where('user_id', $user->getKey())
-            ->where('reachability', self::REACHABLE)
-            ->where('external_id', $externalId)
-            ->whereNotNull('subscription_id')
-            ->where('reported_at', '>=', now()->subHours(self::FRESH_FOR_HOURS))
-            ->exists();
+        return self::reachableDevices($user)
+            ->contains(static fn (self $device): bool => $device->reported_at->gte($since));
     }
 
     /**
@@ -179,17 +182,90 @@ class PushDevice extends Model
      */
     public static function subscriptionIdsFor(Model $user): array
     {
-        return self::query()
+        return array_values(self::reachableDevices($user)
+            ->map(static fn (self $device): string => (string) $device->subscription_id)
+            ->filter(static fn (string $id): bool => Str::isUuid($id))
+            ->all());
+    }
+
+    /**
+     * The user's devices a push can be addressed to, latest report first.
+     *
+     * A device tied to an access token counts while that token signs in; the
+     * row itself stays until the token is pruned. Nothing ends the session of a
+     * device tied to none, so it counts for
+     * `magic-starter.onesignal.untied_device_days` after its last report.
+     *
+     * @return Collection<int, self>
+     */
+    private static function reachableDevices(Model $user): Collection
+    {
+        $externalId = self::externalIdFor($user);
+
+        if ($externalId === null) {
+            return new Collection;
+        }
+
+        $devices = self::query()
             ->where('user_id', $user->getKey())
             ->where('reachability', self::REACHABLE)
-            ->where('external_id', self::externalIdFor($user))
+            ->where('external_id', $externalId)
             ->whereNotNull('subscription_id')
             ->latest('reported_at')
             ->limit(self::MAX_SUBSCRIPTIONS_PER_SEND)
-            ->pluck('subscription_id')
-            ->filter(static fn (string $id): bool => Str::isUuid($id))
-            ->values()
+            ->get();
+
+        $liveTokens = self::liveTokenKeys($devices);
+        $untiedSince = now()->subDays(self::untiedDays());
+
+        return $devices->filter(static function (self $device) use ($liveTokens, $untiedSince): bool {
+            $tokenKey = $device->tokenKey();
+
+            return $tokenKey === null
+                ? $device->reported_at->gte($untiedSince)
+                : isset($liveTokens[$tokenKey]);
+        });
+    }
+
+    /**
+     * The keys of the access tokens behind the devices that still sign in.
+     *
+     * @param  Collection<int, self>  $devices
+     * @return array<string|int, true>
+     */
+    private static function liveTokenKeys(Collection $devices): array
+    {
+        $keys = $devices->map(static fn (self $device): string|int|null => $device->tokenKey())->filter()->unique();
+
+        if ($keys->isEmpty()) {
+            return [];
+        }
+
+        return Sanctum::personalAccessTokenModel()::query()
+            ->whereKey($keys->values()->all())
+            ->get()
+            ->filter(static fn (Model $token): bool => TokenLife::isLive($token))
+            ->mapWithKeys(static fn (Model $token): array => [$token->getKey() => true])
             ->all();
+    }
+
+    /**
+     * The access token of the row's last report, or null; null too while the table lacks the column.
+     */
+    private function tokenKey(): string|int|null
+    {
+        return $this->getAttributes()['personal_access_token_id'] ?? null;
+    }
+
+    /**
+     * How long a row tied to no token counts, in days; the default for anything that is no limit.
+     */
+    private static function untiedDays(): int
+    {
+        // A config published before the key has an `onesignal` block without it.
+        $days = config('magic-starter.onesignal.untied_device_days');
+
+        return is_numeric($days) && (int) $days > 0 ? (int) $days : self::UNTIED_FOR_DAYS;
     }
 
     /**

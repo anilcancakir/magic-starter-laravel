@@ -13,6 +13,7 @@ use AnilcanCakir\MagicStarter\Traits\HasNotifications;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
@@ -22,6 +23,7 @@ use Laravel\Sanctum\Events\TokenAuthenticated;
 use Laravel\Sanctum\HasApiTokens;
 use Laravel\Sanctum\NewAccessToken;
 use Laravel\Sanctum\SanctumServiceProvider;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * A device's push registration ends with the session that reported it.
@@ -176,6 +178,57 @@ final class PushDeviceSessionTest extends TestCase
         $laptop->accessToken->delete();
         $this->assertSame([], PushDevice::subscriptionIdsFor($this->user));
         $this->assertModelMissing($phone->accessToken);
+    }
+
+    /**
+     * A token that is refused keeps its row until it is pruned, so the row alone says nothing.
+     *
+     * @return array<string, array{array<string, mixed>, array<string, int>, bool}>
+     */
+    public static function tokenLives(): array
+    {
+        $limits = [
+            'sanctum.expiration' => 60,
+            'magic-starter.token_idle_minutes' => 30,
+        ];
+
+        return [
+            'no limit' => [['created_at' => 9000, 'last_used_at' => 9000], [], true],
+            'inside every limit' => [['created_at' => 59, 'last_used_at' => 29, 'expires_at' => -1], $limits, true],
+            'past its own expiry' => [['expires_at' => 1], [], false],
+            'older than sanctum.expiration' => [['created_at' => 61, 'last_used_at' => 1], $limits, false],
+            'unused for longer than the idle limit' => [['created_at' => 59, 'last_used_at' => 31], $limits, false],
+        ];
+    }
+
+    /**
+     * @param  array<string, int>  $minutesAgo  what to set on the token, in minutes before now
+     * @param  array<string, int>  $limits
+     */
+    #[DataProvider('tokenLives')]
+    public function test_a_device_counts_only_while_its_token_signs_in(array $minutesAgo, array $limits, bool $live): void
+    {
+        $this->freezeSecond();
+        $token = $this->user->createToken('phone');
+        $this->report($token, $id = (string) Str::uuid())->assertNoContent();
+        config($limits);
+        $token->accessToken->refresh()->forceFill(array_map(
+            static fn (int $minutes): Carbon => now()->subMinutes($minutes),
+            $minutesAgo,
+        ))->save();
+
+        $this->assertSame($live ? [$id] : [], PushDevice::subscriptionIdsFor($this->user));
+        $this->assertSame($live, PushDevice::canReachByPush($this->user));
+        $this->as($token)->getJson('/sessions')->assertStatus($live ? 200 : 401);
+    }
+
+    public function test_a_tied_device_has_no_age_limit_of_its_own(): void
+    {
+        $token = $this->user->createToken('phone');
+        $this->report($token, $id = (string) Str::uuid())->assertNoContent();
+        PushDevice::query()->update(['reported_at' => now()->subDays(90)]);
+
+        $this->assertSame([$id], PushDevice::subscriptionIdsFor($this->user));
     }
 
     /**

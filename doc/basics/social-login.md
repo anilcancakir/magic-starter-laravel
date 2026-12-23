@@ -362,7 +362,7 @@ When the user model implements `MustVerifyEmail`, the account's address is still
 
 Apple grants of the deleted links are revoked after the commit. The owner keeps the account's teams and data, and can set a password from the profile.
 
-The claim does not touch OneSignal, because a subscription deleted there may not come back on the owner's own phone. The device keeps its subscription under the account's alias until its next request answers 401 and it signs out; the Magic Starter Flutter app does this, and a client of your own has to. A push the package addresses does not reach it in the meantime, but one your notification sends to an alias or a segment itself still can.
+The claim does not touch OneSignal, because a subscription deleted there may not come back on the owner's own phone. The device leaves the account's alias when its next request answers 401 and it signs out; the Magic Starter Flutter app does this, and a client of your own has to. A push to the user goes to registered devices only, so it does not depend on that; one your notification addresses to an alias itself does.
 
 A session of your own web guard is not the package's to end. When your application signs people in with one, end the account's sessions in a listener for [`UnverifiedAccountClaimed`](#claimed-account-data), with the `database` session driver by deleting its rows in `sessions`.
 
