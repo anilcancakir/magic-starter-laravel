@@ -2,9 +2,14 @@
 
 namespace AnilcanCakir\MagicStarter\Support;
 
+use AnilcanCakir\MagicStarter\Enums\ReleasePlatform;
 use AnilcanCakir\MagicStarter\Http\Resources\AppReleaseResource;
 use AnilcanCakir\MagicStarter\Models\AppRelease;
+use AnilcanCakir\MagicStarter\Models\ReleaseMinimumBuild;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -54,8 +59,8 @@ final class ReleaseFeed
             ],
         ]);
 
-        // 2. The minimum is config, not table state: read it outside the cached body so
-        //    a change applies on the next request instead of after the TTL.
+        // 2. Read the minimum outside the cached body, so a staff or config change applies
+        //    on the next request instead of after the TTL.
         $body['meta']['minimum_build'] = self::minimumBuilds();
 
         return $body;
@@ -107,7 +112,7 @@ final class ReleaseFeed
      *
      * @return array{ios: int|null, android: int|null}
      */
-    private static function latestBuilds(): array
+    public static function latestBuilds(): array
     {
         $builds = AppRelease::query()
             ->published()
@@ -122,54 +127,94 @@ final class ReleaseFeed
     }
 
     /**
-     * The configured minimum supported build of each platform, null for a platform with none.
+     * The minimum supported build of each platform, null for a platform with none.
      *
-     * The server never compares it with a client build. The env value is operator input and
-     * arrives as a string, so a string of digits is accepted; the bounds are the ones a
-     * release build is stored under.
+     * A row staff stored wins, a null build as "no minimum"; a platform without a row follows
+     * `magic-starter.releases.minimum_build`. The server never compares it with a client build.
      *
      * @return array{ios: int|null, android: int|null}
      *
-     * @throws InvalidArgumentException when a configured value is not a build number
+     * @throws InvalidArgumentException when a configured value that applies is not a build number
+     * @throws QueryException when the stored minimums exist but cannot be read
      */
-    private static function minimumBuilds(): array
+    public static function minimumBuilds(): array
     {
+        $stored = self::storedMinimumBuilds();
         $minimums = [];
 
-        foreach (['ios', 'android'] as $platform) {
-            $value = config("magic-starter.releases.minimum_build.{$platform}");
-
-            if ($value === null || $value === '') {
-                $minimums[$platform] = null;
-
-                continue;
-            }
-
-            // filter_var checks the range on the digits themselves, so a string past the platform's
-            // integer size is rejected instead of saturating to PHP_INT_MAX before the bound check.
-            $build = match (true) {
-                is_int($value) => $value,
-                is_string($value) && ctype_digit($value) => ltrim($value, '0'),
-                default => null,
-            };
-            $build = filter_var($build, FILTER_VALIDATE_INT, [
-                'options' => [
-                    'min_range' => 1,
-                    'max_range' => 2147483647,
-                ],
-            ]);
-
-            if ($build === false) {
-                throw new InvalidArgumentException(sprintf(
-                    'magic-starter.releases.minimum_build.%s must be a build number from 1 to 2147483647, got %s.',
-                    $platform,
-                    var_export($value, true),
-                ));
-            }
-
-            $minimums[$platform] = $build;
+        foreach (ReleasePlatform::cases() as $platform) {
+            $key = $platform->value;
+            $minimums[$key] = array_key_exists($key, $stored) ? $stored[$key] : self::configuredMinimumBuild($key);
         }
 
         return $minimums;
+    }
+
+    /**
+     * The stored minimums keyed by platform, none while the table is not migrated.
+     *
+     * The read runs in its own transaction, a savepoint when the host already has one open, so
+     * a failed read on PostgreSQL does not abort the host's transaction.
+     *
+     * @return array<string, int|null>
+     *
+     * @throws QueryException when the table exists but cannot be read
+     */
+    private static function storedMinimumBuilds(): array
+    {
+        try {
+            return DB::transaction(static fn (): array => ReleaseMinimumBuild::query()
+                ->get(['platform', 'build'])
+                ->mapWithKeys(static fn (ReleaseMinimumBuild $row): array => [$row->platform->value => $row->build])
+                ->all());
+        } catch (QueryException $exception) {
+            // An application that upgraded and has not migrated yet keeps answering the config values.
+            if (Schema::hasTable((new ReleaseMinimumBuild)->getTable())) {
+                throw $exception;
+            }
+
+            return [];
+        }
+    }
+
+    /**
+     * The configured minimum of one platform.
+     *
+     * The env value is operator input and arrives as a string, so a string of digits is
+     * accepted; the bounds are the ones a release build is stored under.
+     *
+     * @throws InvalidArgumentException when the configured value is not a build number
+     */
+    private static function configuredMinimumBuild(string $platform): ?int
+    {
+        $value = config("magic-starter.releases.minimum_build.{$platform}");
+
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        // filter_var checks the range on the digits themselves, so a string past the platform's
+        // integer size is rejected instead of saturating to PHP_INT_MAX before the bound check.
+        $build = match (true) {
+            is_int($value) => $value,
+            is_string($value) && ctype_digit($value) => ltrim($value, '0'),
+            default => null,
+        };
+        $build = filter_var($build, FILTER_VALIDATE_INT, [
+            'options' => [
+                'min_range' => 1,
+                'max_range' => 2147483647,
+            ],
+        ]);
+
+        if ($build === false) {
+            throw new InvalidArgumentException(sprintf(
+                'magic-starter.releases.minimum_build.%s must be a build number from 1 to 2147483647, got %s.',
+                $platform,
+                var_export($value, true),
+            ));
+        }
+
+        return $build;
     }
 }

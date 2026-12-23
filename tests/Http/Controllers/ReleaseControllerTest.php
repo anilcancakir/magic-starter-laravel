@@ -2,18 +2,23 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Enums\ReleasePlatform;
 use AnilcanCakir\MagicStarter\Enums\ReleaseStatus;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
 use AnilcanCakir\MagicStarter\Models\AppRelease;
+use AnilcanCakir\MagicStarter\Models\ReleaseMinimumBuild;
 use AnilcanCakir\MagicStarter\Support\ReleaseFeed;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
+use Illuminate\Database\QueryException;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -290,6 +295,76 @@ class ReleaseControllerTest extends TestCase
             ->assertJsonPath('meta.latest_build.ios', 10);
     }
 
+    public function test_a_stored_minimum_wins_over_config_on_the_next_request_while_the_body_is_cached(): void
+    {
+        $this->migrateMinimumBuilds();
+        config(['magic-starter.releases.minimum_build.ios' => 5]);
+
+        $this->getJson('/api/v1/releases')->assertJsonPath('meta.minimum_build', ['ios' => 5, 'android' => null]);
+
+        ReleaseMinimumBuild::query()->create(['platform' => ReleasePlatform::IOS, 'build' => 9]);
+
+        $this->getJson('/api/v1/releases')
+            ->assertOk()
+            ->assertJsonPath('meta.minimum_build', ['ios' => 9, 'android' => null]);
+    }
+
+    public function test_a_stored_null_means_no_minimum_and_wins_over_config(): void
+    {
+        $this->migrateMinimumBuilds();
+        config([
+            'magic-starter.releases.minimum_build.ios' => 5,
+            'magic-starter.releases.minimum_build.android' => 6,
+        ]);
+
+        ReleaseMinimumBuild::query()->create(['platform' => ReleasePlatform::IOS, 'build' => null]);
+
+        $this->getJson('/api/v1/releases')
+            ->assertOk()
+            ->assertJsonPath('meta.minimum_build', ['ios' => null, 'android' => 6]);
+    }
+
+    public function test_one_query_reads_the_stored_minimum_of_both_platforms(): void
+    {
+        $this->migrateMinimumBuilds();
+
+        DB::enableQueryLog();
+        $this->getJson('/api/v1/releases')->assertOk();
+
+        $reads = array_filter(
+            DB::getQueryLog(),
+            static fn (array $query): bool => str_contains($query['query'], 'release_minimum_builds'),
+        );
+
+        $this->assertCount(1, $reads);
+    }
+
+    public function test_the_config_values_answer_while_the_table_is_not_migrated(): void
+    {
+        config(['magic-starter.releases.minimum_build.ios' => 5]);
+
+        $this->assertFalse(Schema::hasTable('release_minimum_builds'));
+
+        $this->getJson('/api/v1/releases')
+            ->assertOk()
+            ->assertJsonPath('meta.minimum_build', ['ios' => 5, 'android' => null]);
+    }
+
+    public function test_a_failure_to_read_an_existing_table_is_not_answered_with_config(): void
+    {
+        $this->migrateMinimumBuilds();
+
+        DB::connection()->beforeExecuting(static function (string $query): void {
+            if (str_contains($query, 'from "release_minimum_builds"')) {
+                throw new QueryException('testing', $query, [], new PDOException('connection lost'));
+            }
+        });
+
+        $this->expectException(QueryException::class);
+
+        ReleaseFeed::minimumBuilds();
+    }
+
     /**
      * @return array<string, array{mixed}>
      */
@@ -389,6 +464,16 @@ class ReleaseControllerTest extends TestCase
         $this->bootRoutesWithFeatures([]);
 
         $this->getJson('/api/v1/releases')->assertNotFound();
+    }
+
+    private function migrateMinimumBuilds(): void
+    {
+        foreach (['create_users_table.php', 'create_release_minimum_builds_table.php'] as $migration) {
+            $this->artisan('migrate', [
+                '--path' => __DIR__ . '/../../../database/migrations/' . $migration,
+                '--realpath' => true,
+            ]);
+        }
     }
 
     /**

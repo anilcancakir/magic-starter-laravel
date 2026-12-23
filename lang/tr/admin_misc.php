@@ -219,6 +219,18 @@ return [
                 'success' => 'Sürüm silindi',
             ],
         ],
+        'minimum_builds' => [
+            'label' => 'Desteklenen en düşük build',
+            'heading' => 'Desteklenen en düşük build',
+            'description' => 'Bu build\'den eski uygulamalardan güncelleme istenir. Alt sınır istemiyorsanız boş bırakın.',
+            'latest' => 'Yayınlanan son build: :build',
+            'no_published_build' => 'Bu platform için henüz build içeren yayınlanmış bir sürüm yok.',
+            'success' => 'Desteklenen en düşük build kaydedildi',
+            'refusals' => [
+                'above_latest' => ':platform: alt sınır, yayınlanan son build\'den (:latest) büyük olamaz.',
+                'no_published_build' => ':platform: alt sınır belirlemeden önce build içeren bir sürüm yayınlayın.',
+            ],
+        ],
     ],
 
     /*

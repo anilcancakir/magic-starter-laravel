@@ -162,6 +162,7 @@ class MagicStarterServiceProvider extends ServiceProvider
         $this->app->bind(Contracts\CreatesAppReleases::class, Actions\CreateAppRelease::class);
         $this->app->bind(Contracts\UpdatesAppReleases::class, Actions\UpdateAppRelease::class);
         $this->app->bind(Contracts\DeletesAppReleases::class, Actions\DeleteAppRelease::class);
+        $this->app->bind(Contracts\UpdatesMinimumBuilds::class, Actions\UpdateMinimumBuilds::class);
 
         // How staff curate campaigns. Unconditional like the AppRelease binds:
         // a consumer swaps the action before it switches campaigns on. The code
