@@ -298,26 +298,21 @@ class SyncRevenueCatEntitlement implements ShouldQueue
      * An operator's re-read records nothing. It runs inside the operator's own
      * transaction, which a failed insert would abort on PostgreSQL.
      *
-     * The recorder is resolved here and not injected into {@see self::handle()}
-     * for the reason {@see self::warn()} gives.
+     * Both paths resolve the recorder only once they have a purchase to hand
+     * over, so one that cannot be built fails no run that never needed it. It
+     * is not injected into {@see self::handle()} for the reason
+     * {@see self::warn()} gives.
      *
      * @param  array<string, mixed>  $subscriber
      */
     protected function recordTransactions(Model $billable, array $subscriber): void
     {
-        $recorder = app(RecordsStoreTransaction::class);
-
-        // Nobody is listening, so an unreadable purchase is not worth a log line either.
-        if ($recorder instanceof DiscardStoreTransaction) {
-            return;
-        }
-
         if ($this->source === BillingSource::WEBHOOK) {
-            $this->recordEventTransaction($recorder, $billable);
+            $this->recordEventTransaction($billable);
         }
 
         if ($this->source === BillingSource::RECONCILE) {
-            $this->recordOneOffPurchases($recorder, $billable, $subscriber);
+            $this->recordOneOffPurchases($billable, $subscriber);
         }
     }
 
@@ -325,7 +320,7 @@ class SyncRevenueCatEntitlement implements ShouldQueue
      * Record the purchase or the refund this delivery is about, when it is
      * about one. {@see RecordsStoreTransaction} lists the event types.
      */
-    protected function recordEventTransaction(RecordsStoreTransaction $recorder, Model $billable): void
+    protected function recordEventTransaction(Model $billable): void
     {
         // 1. Only an event that moved this billable's own money.
         $isRefund = $this->isRefund();
@@ -354,9 +349,17 @@ class SyncRevenueCatEntitlement implements ShouldQueue
             return;
         }
 
-        // 4. Without all of these the row could not be told from another one.
+        // 4. Nobody is listening, so an unreadable purchase is not worth a log
+        //    line either.
+        $recorder = app(RecordsStoreTransaction::class);
+
+        if ($recorder instanceof DiscardStoreTransaction) {
+            return;
+        }
+
+        // 5. Without all of these the row could not be told from another one.
         $transactionId = $this->storeId($this->event['transaction_id'] ?? null);
-        $productId = $this->eventProductId();
+        $productId = $this->eventText('product_id');
         $purchasedAt = $this->eventInstant('purchased_at_ms');
 
         if ($provider === null || $transactionId === null || $productId === null || $purchasedAt === null) {
@@ -376,8 +379,12 @@ class SyncRevenueCatEntitlement implements ShouldQueue
             return;
         }
 
-        $currency = $this->eventCurrency();
-        $priceMinor = $currency === null ? null : $this->eventPriceMinor($currency);
+        // Never the dollar `price`: `currency` does not describe it.
+        [$priceMinor, $currency] = $this->minorPrice(
+            $this->event['price_in_purchased_currency'] ?? null,
+            $this->event['currency'] ?? null,
+        );
+        $quantity = $this->event['quantity'] ?? null;
 
         $recorder->record(new StoreTransaction(
             billable: $billable,
@@ -387,11 +394,12 @@ class SyncRevenueCatEntitlement implements ShouldQueue
             originalTransactionId: $this->storeId($this->event['original_transaction_id'] ?? null),
             productId: $productId,
             priceMinor: $priceMinor,
-            currency: $priceMinor === null ? null : $currency,
+            currency: $currency,
             sandbox: $sandbox,
             purchasedAt: $purchasedAt,
             refundedAt: $isRefund ? $this->eventAt() : null,
             eventId: $this->deliveryId(),
+            quantity: is_int($quantity) && $quantity > 0 ? $quantity : null,
         ));
     }
 
@@ -400,30 +408,32 @@ class SyncRevenueCatEntitlement implements ShouldQueue
      * webhook never arrived.
      *
      * All of them on every sweep, because nothing here can ask the recorder
-     * what it already has. The read carries no price and no sign of a refund,
-     * and it holds only the latest period of a subscription, so past renewals
-     * cannot be rebuilt from it and are not attempted.
+     * what it already has. The read carries no sign of a refund or of family
+     * sharing, and it holds only the latest period of a subscription, so past
+     * renewals cannot be rebuilt from it and are not attempted.
      *
-     * A failing recorder is reported and the walk goes on: the next sweep hands
-     * the same purchase over again, and a throw would reach the reconciler as an
-     * unreadable rail, which it was not.
+     * A failing recorder is reported and the walk goes on, whether it cannot be
+     * built or cannot record: the next sweep hands the same purchase over again,
+     * and a throw would reach the reconciler as an unreadable rail, which it was
+     * not.
      *
      * @param  array<string, mixed>  $subscriber
      */
-    protected function recordOneOffPurchases(
-        RecordsStoreTransaction $recorder,
-        Model $billable,
-        array $subscriber,
-    ): void {
+    protected function recordOneOffPurchases(Model $billable, array $subscriber): void
+    {
         $acceptsSandbox = $this->acceptsSandbox($billable);
+        $transactions = [];
         $unidentified = 0;
 
+        // 1. Read the purchases that count.
         foreach ((array) ($subscriber['non_subscriptions'] ?? []) as $productId => $purchases) {
             foreach (array_filter((array) $purchases, 'is_array') as $purchase) {
                 $provider = BillingProvider::fromRevenueCatStore($purchase['store'] ?? null);
                 $sandbox = $this->isSandbox($purchase);
+                $price = is_array($purchase['price'] ?? null) ? $purchase['price'] : [];
+                $amount = $this->number($price['amount'] ?? null);
 
-                if ($provider === null || ($sandbox && ! $acceptsSandbox)) {
+                if ($provider === null || ($sandbox && ! $acceptsSandbox) || ($amount !== null && $amount <= 0)) {
                     continue;
                 }
 
@@ -438,33 +448,49 @@ class SyncRevenueCatEntitlement implements ShouldQueue
                     continue;
                 }
 
-                $transaction = new StoreTransaction(
+                [$priceMinor, $currency] = $this->minorPrice($amount, $price['currency'] ?? null);
+
+                $transactions[] = new StoreTransaction(
                     billable: $billable,
                     provider: $provider,
                     type: $this->productType((string) $productId, isOneOff: true),
                     transactionId: $transactionId,
                     originalTransactionId: null,
                     productId: (string) $productId,
-                    priceMinor: null,
-                    currency: null,
+                    priceMinor: $priceMinor,
+                    currency: $currency,
                     sandbox: $sandbox,
                     purchasedAt: $purchasedAt,
                 );
-
-                try {
-                    $recorder->record($transaction);
-                } catch (Throwable $failure) {
-                    report($failure);
-
-                    $this->log(
-                        'transaction_not_recorded',
-                        'A swept one-off purchase could not be recorded; the next sweep hands it over again.',
-                        ['billable_id' => $billable->getKey(), 'exception' => $failure::class],
-                    );
-                }
             }
         }
 
+        if ($transactions === [] && $unidentified === 0) {
+            return;
+        }
+
+        // 2. Hand them over, unless nobody is listening.
+        try {
+            $recorder = app(RecordsStoreTransaction::class);
+        } catch (Throwable $failure) {
+            $this->reportUnrecorded($billable, $failure);
+
+            return;
+        }
+
+        if ($recorder instanceof DiscardStoreTransaction) {
+            return;
+        }
+
+        foreach ($transactions as $transaction) {
+            try {
+                $recorder->record($transaction);
+            } catch (Throwable $failure) {
+                $this->reportUnrecorded($billable, $failure);
+            }
+        }
+
+        // 3. One line for what could not be told apart, not one per purchase.
         if ($unidentified > 0) {
             $this->log(
                 'unrecordable_transaction',
@@ -472,6 +498,17 @@ class SyncRevenueCatEntitlement implements ShouldQueue
                 ['billable_id' => $billable->getKey(), 'purchases' => $unidentified],
             );
         }
+    }
+
+    protected function reportUnrecorded(Model $billable, Throwable $failure): void
+    {
+        report($failure);
+
+        $this->log(
+            'transaction_not_recorded',
+            'A swept one-off purchase could not be recorded; the next sweep hands it over again.',
+            ['billable_id' => $billable->getKey(), 'exception' => $failure::class],
+        );
     }
 
     /**
@@ -488,21 +525,20 @@ class SyncRevenueCatEntitlement implements ShouldQueue
     }
 
     /**
-     * Whether the event is a purchase somebody paid for.
+     * Whether the event is a purchase somebody paid for. An unknown price
+     * counts as paid.
      *
-     * An unknown price counts as paid, except on a `PRODUCT_CHANGE`: that one
-     * only announces the change, so it has to name a charge to be one.
+     * `PRODUCT_CHANGE` is left out whatever price it carries: it names the
+     * transaction being left behind, and the charge for the new product comes as
+     * its own `RENEWAL` or `INITIAL_PURCHASE`.
      */
     protected function isPaidPurchase(): bool
     {
         $price = $this->eventPrice();
 
-        return match ($this->eventType()) {
-            'INITIAL_PURCHASE', 'RENEWAL', 'NON_RENEWING_PURCHASE' => $this->eventText('period_type') !== 'TRIAL'
-                && ($price === null || $price > 0),
-            'PRODUCT_CHANGE' => $price > 0,
-            default => false,
-        };
+        return in_array($this->eventType(), ['INITIAL_PURCHASE', 'RENEWAL', 'NON_RENEWING_PURCHASE'], true)
+            && $this->eventText('period_type') !== 'TRIAL'
+            && ($price === null || $price > 0);
     }
 
     /**
@@ -530,48 +566,37 @@ class SyncRevenueCatEntitlement implements ShouldQueue
     }
 
     /**
-     * What was bought. A `PRODUCT_CHANGE` names the product left behind in
-     * `product_id` and the one paid for in `new_product_id`.
-     */
-    protected function eventProductId(): ?string
-    {
-        $changedTo = $this->eventType() === 'PRODUCT_CHANGE' ? $this->eventText('new_product_id') : null;
-
-        return $changedTo ?? $this->eventText('product_id');
-    }
-
-    /**
      * The event's price as a plain number, to tell paid from free from
      * refunded. The dollar price answers when the one in the purchase currency
      * is missing, which is why this is no amount to store.
      */
     protected function eventPrice(): ?float
     {
-        $price = $this->event['price_in_purchased_currency'] ?? $this->event['price'] ?? null;
-
-        return is_int($price) || is_float($price) ? (float) $price : null;
+        return $this->number($this->event['price_in_purchased_currency'] ?? $this->event['price'] ?? null);
     }
 
     /**
-     * The amount the customer paid or got back, in the currency's minor unit.
-     * Never derived from the dollar price: `currency` does not describe it.
+     * An amount in its currency's minor unit, without its sign, and the
+     * currency; two nulls unless both are readable, since either alone says
+     * nothing about what was paid.
+     *
+     * @return array{int, string}|array{null, null}
      */
-    protected function eventPriceMinor(string $currency): ?int
+    protected function minorPrice(mixed $amount, mixed $currency): array
     {
-        $price = $this->event['price_in_purchased_currency'] ?? null;
+        $amount = $this->number($amount);
+        $currency = is_string($currency) ? strtoupper($currency) : '';
 
-        if (! is_int($price) && ! is_float($price)) {
-            return null;
+        if ($amount === null || preg_match('/^[A-Z]{3}$/D', $currency) !== 1) {
+            return [null, null];
         }
 
-        return (int) round(abs($price) * 10 ** Currency::exponent($currency));
+        return [(int) round(abs($amount) * 10 ** Currency::exponent($currency)), $currency];
     }
 
-    protected function eventCurrency(): ?string
+    protected function number(mixed $value): ?float
     {
-        $currency = strtoupper((string) $this->eventText('currency'));
-
-        return preg_match('/^[A-Z]{3}$/D', $currency) === 1 ? $currency : null;
+        return is_int($value) || is_float($value) ? (float) $value : null;
     }
 
     protected function eventInstant(string $key): ?CarbonImmutable

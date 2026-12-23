@@ -697,18 +697,21 @@ What each RevenueCat event does:
 | Event | Recorded as |
 |:------|:------------|
 | `INITIAL_PURCHASE`, `RENEWAL`, `NON_RENEWING_PURCHASE` | A purchase. |
-| `PRODUCT_CHANGE` | A purchase of the new product, only when the event carries a price above zero. RevenueCat normally announces the change at zero and sends the charge as its own `RENEWAL` or `INITIAL_PURCHASE`. |
+| `PRODUCT_CHANGE` | Nothing, whatever price it carries. It names the transaction being left behind, and the charge arrives as its own `RENEWAL` or `INITIAL_PURCHASE`. |
 | `CANCELLATION` | A refund when `cancel_reason` is `CUSTOMER_SUPPORT` or the price is negative. Any other cancellation is auto-renew switched off. |
 | `REFUND_REVERSED` | Nothing. The refund time you stored stays. |
 | Every other type | Nothing, no money moved. |
 
 A free trial, a purchase at price zero and a purchase shared by a family member are not recorded: this billable paid nothing. The first paid period after a trial arrives as a `RENEWAL` and is recorded.
 
+RevenueCat reports a refund only for the **latest** period of a subscription. The refund of an earlier period sends no event, so your row for that period keeps looking paid.
+
 What your implementation has to expect:
 
 - **The same transaction more than once.** Deliveries repeat, the job is retried and every sweep hands over the same one-off purchases again. The key is `provider` plus `transactionId`; `eventId` differs between a purchase and its refund.
 - **Any order.** A refund can arrive before its purchase. Create the row from it, and do not clear the refund time when the purchase follows.
 - **An unknown price.** `priceMinor` and `currency` are null together. Never overwrite a known price with null. The price is in the currency's minor unit, which `Support\Currency::exponent()` names: `999` is 9.99 USD, 999 JPY and 0.999 KWD. On a refund it is the amount given back, and `refundedAt` is when RevenueCat reported it.
+- **An unknown quantity.** `quantity` is null unless RevenueCat sent one, which it does for some one-off purchases only and never in a sweep. Null does not mean one. The price is for the whole transaction, not per unit.
 - **Another billable for a known transaction.** After RevenueCat transfers a purchase, the sweep names the new subscriber. Do not grant what it bought a second time.
 - **Sandbox purchases** where the sandbox configuration accepts them for this billable, with `sandbox` set to `true`. Keep them out of every total.
 
@@ -716,9 +719,10 @@ The billable is resolved exactly as the entitlement's is. A purchase nobody here
 
 The job calls the recorder after it has written the entitlement. When yours throws, the entitlement stands and the job is retried, so let the failure propagate. After the last attempt the job is in `failed_jobs`, and `queue:retry` hands the same transaction over again. On the `sync` queue the job runs inside the webhook's transaction, so a throw there rolls the entitlement back as well and answers 500 until RevenueCat delivers again: use a real queue.
 
-`billing:reconcile` hands over the one-off purchases in the subscriber's `non_subscriptions`, for a webhook that never arrived. It has limits:
+`billing:reconcile` hands over the one-off purchases in the subscriber's `non_subscriptions`, for a webhook that never arrived, with the price RevenueCat names there. A purchase at price zero is skipped, and one without a price is handed over with none. The sweep has limits:
 
-- It carries no price and no original transaction id, it cannot tell a free one-off purchase from a paid one, and it cannot see a missed refund.
+- It carries no original transaction id and no quantity, and it cannot see a missed refund.
+- It cannot tell a one-off purchase shared by a family member from a paid one, because RevenueCat's subscriber read does not mark it.
 - It covers only the billables the sweep walks on the store rail, those whose `plan_provider` is `app_store` or `play_store`. A customer who never had a store subscription is not reached.
 - It needs the store's own transaction id (`store_transaction_id`) on the purchase. One without it is logged as `unrecordable_transaction` and skipped, because RevenueCat's internal id would record the purchase twice.
 - Missed subscription renewals cannot be rebuilt: RevenueCat's subscriber read holds the latest period of a subscription and nothing before it.

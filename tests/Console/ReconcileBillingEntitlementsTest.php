@@ -40,6 +40,7 @@ use Laravel\Cashier\Billable;
 use Laravel\Cashier\Cashier;
 use Laravel\Cashier\Subscription as CashierSubscription;
 use Orchestra\Testbench\Attributes\DefineEnvironment;
+use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 
 /**
@@ -375,7 +376,7 @@ class ReconcileBillingEntitlementsTest extends TestCase
      * A consumable whose webhook never arrived is handed over under the STORE's
      * id, which RevenueCat's API answers as a number and a webhook as a string.
      */
-    public function test_a_one_off_purchase_is_handed_over_without_a_price(): void
+    public function test_a_one_off_purchase_is_handed_over_with_its_price(): void
     {
         $ledger = new StoreTransactionLedger;
         $this->app->instance(RecordsStoreTransaction::class, $ledger);
@@ -396,8 +397,9 @@ class ReconcileBillingEntitlementsTest extends TestCase
         $this->assertSame('1000000652379790', $transaction->transactionId);
         $this->assertNull($transaction->originalTransactionId);
         $this->assertSame('2100_tokens', $transaction->productId);
-        $this->assertNull($transaction->priceMinor);
-        $this->assertNull($transaction->currency);
+        $this->assertSame(1500, $transaction->priceMinor);
+        $this->assertSame('JPY', $transaction->currency);
+        $this->assertNull($transaction->quantity);
         $this->assertFalse($transaction->sandbox);
         $this->assertSame($this->grantedAt()->getTimestamp(), $transaction->purchasedAt->getTimestamp());
         $this->assertFalse($transaction->isRefund());
@@ -405,8 +407,60 @@ class ReconcileBillingEntitlementsTest extends TestCase
     }
 
     /**
-     * Skipped: a sandbox purchase, another rail's, and one RevenueCat names only
-     * by its own id, which would double the row its webhook wrote.
+     * @param  array<string, mixed>|null  $price
+     */
+    #[DataProvider('unknownPrices')]
+    public function test_a_one_off_purchase_without_a_full_price_is_handed_over_with_none(?array $price): void
+    {
+        $ledger = new StoreTransactionLedger;
+        $this->app->instance(RecordsStoreTransaction::class, $ledger);
+        $this->storeSubjectHolding(['2100_tokens' => [$this->oneOffPurchase(['price' => $price])]]);
+
+        $this->artisan(ReconcileBillingEntitlements::NAME)->assertExitCode(0)->run();
+
+        $this->assertCount(1, $ledger->transactions);
+        $this->assertNull($ledger->transactions[0]->priceMinor);
+        $this->assertNull($ledger->transactions[0]->currency);
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>|null}>
+     */
+    public static function unknownPrices(): array
+    {
+        return [
+            'no price' => [null],
+            'no amount' => [['amount' => null, 'currency' => 'USD']],
+            'no currency' => [['amount' => 9.99, 'currency' => null]],
+        ];
+    }
+
+    /**
+     * Building the recorder is the application's code too: when it throws, the
+     * rail was still read, and every subject still gets its correction.
+     */
+    public function test_a_recorder_that_cannot_be_built_does_not_stop_the_sweep(): void
+    {
+        Exceptions::fake();
+        $this->app->bind(
+            RecordsStoreTransaction::class,
+            fn (): never => throw new RuntimeException('The recorder cannot be built.'),
+        );
+        $billable = $this->storeSubjectHolding(['2100_tokens' => [$this->oneOffPurchase()]]);
+
+        $this->artisan(ReconcileBillingEntitlements::NAME)
+            ->expectsOutputToContain('Reconciled 1 billable(s): 1 corrected, 0 unreadable.')
+            ->assertExitCode(0)
+            ->run();
+
+        $this->assertSame('business', $billable->refresh()->getAttribute('plan'));
+        Exceptions::assertReported(RuntimeException::class);
+    }
+
+    /**
+     * Skipped: a sandbox purchase, another rail's, a free one, and one
+     * RevenueCat names only by its own id, which would double the row its
+     * webhook wrote.
      */
     public function test_a_one_off_purchase_that_cannot_count_is_not_handed_over(): void
     {
@@ -418,6 +472,7 @@ class ReconcileBillingEntitlementsTest extends TestCase
             '2100_tokens' => [
                 $this->oneOffPurchase(['is_sandbox' => true]),
                 $this->oneOffPurchase(['store' => 'stripe']),
+                $this->oneOffPurchase(['price' => ['amount' => 0, 'currency' => 'USD']]),
                 $this->oneOffPurchase(['id' => 'cadba0c81b', 'store_transaction_id' => null]),
             ],
         ]);
@@ -1262,6 +1317,10 @@ class ReconcileBillingEntitlementsTest extends TestCase
             'purchase_date' => $this->grantedAt()->toIso8601ZuluString(),
             'store' => 'app_store',
             'store_transaction_id' => '1000000652379790',
+            'price' => [
+                'amount' => 1500,
+                'currency' => 'JPY',
+            ],
             ...$overrides,
         ];
     }

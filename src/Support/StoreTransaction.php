@@ -29,8 +29,8 @@ readonly class StoreTransaction
      * @param  string  $productId  The rail-native product id, `<subscription_id>:<base_plan_id>` on Play.
      * @param  int|null  $priceMinor  What was paid, or on a refund what was given back: never negative, in the
      *                                minor unit {@see Currency::exponent()} gives for `$currency` (999 is 9.99
-     *                                USD, 999 JPY and 0.999 KWD). Null when unknown, and then `$currency` is
-     *                                null as well.
+     *                                USD, 999 JPY and 0.999 KWD). For the whole transaction, not per unit of
+     *                                `$quantity`. Null when unknown, and then `$currency` is null as well.
      * @param  string|null  $currency  The ISO 4217 code the customer paid in, upper case.
      * @param  bool  $sandbox  True for a test purchase, which nobody paid for: keep it out of every total.
      * @param  CarbonInterface  $purchasedAt  When the store sold it, on a refund too.
@@ -38,6 +38,9 @@ readonly class StoreTransaction
      *                                            later than the moment the store returned the money.
      * @param  string|null  $eventId  RevenueCat's id for the delivery, or null for a swept purchase. A purchase
      *                                and its refund are two events, so this is not a key for the transaction.
+     * @param  int|null  $quantity  How many were bought in this one transaction, at least 1. Null when
+     *                              RevenueCat did not say, which is not a claim that it was one: it sends the
+     *                              quantity of some one-off purchases only, and never to a sweep.
      */
     public function __construct(
         public Model $billable,
@@ -52,6 +55,7 @@ readonly class StoreTransaction
         public CarbonInterface $purchasedAt,
         public ?CarbonInterface $refundedAt = null,
         public ?string $eventId = null,
+        public ?int $quantity = null,
     ) {}
 
     public function isRefund(): bool

@@ -174,8 +174,9 @@ Bind `Contracts\RecordsStoreTransaction` to keep a row per App Store or Google P
 - Upsert on a unique `provider` plus `transactionId`: the same transaction comes more than once, and a refund (`isRefund()`, `refundedAt`) can come before its purchase. A purchase that follows must not clear the refund time.
 - `priceMinor` is in the currency's minor unit and null when unknown, together with `currency`; null never overwrites a known price. On a refund it is the amount given back.
 - Let a failure propagate, the queue retries the job. Keep `sandbox` rows out of totals.
-- Trials, zero prices, family-shared purchases and `REFUND_REVERSED` are not recorded.
-- `billing:reconcile` hands over missed one-off purchases, without a price and only for billables whose `plan_provider` is a store. Missed renewals cannot be rebuilt.
+- `quantity` is null unless RevenueCat sent one; null does not mean one.
+- Trials, zero prices, family-shared purchases, `PRODUCT_CHANGE` and `REFUND_REVERSED` are not recorded. RevenueCat never reports the refund of an earlier subscription period.
+- `billing:reconcile` hands over missed one-off purchases, with a price where RevenueCat names one and only for billables whose `plan_provider` is a store. It cannot tell a family-shared one from a paid one, and missed renewals cannot be rebuilt.
 
 ## RevenueCat sandbox allowlist
 

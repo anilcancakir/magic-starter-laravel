@@ -90,10 +90,10 @@ use RuntimeException;
  *
  * The same store read lists the subscriber's `non_subscriptions`, and the job
  * passes each one to {@see RecordsStoreTransaction} for the purchase whose
- * webhook never arrived. The read carries no price, so neither does the
- * transaction. It costs no extra call, and it reaches only the subjects this
- * command walks: a customer whose record names no store rail, one who only ever
- * bought consumables included, is not among them.
+ * webhook never arrived, with its price where RevenueCat names one. It costs no
+ * extra call, and it reaches only the subjects this command walks: a customer
+ * whose record names no store rail, one who only ever bought consumables
+ * included, is not among them.
  *
  * ## Which subjects are walked
  *

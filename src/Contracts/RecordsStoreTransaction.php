@@ -25,9 +25,10 @@ use AnilcanCakir\MagicStarter\Support\StoreTransaction;
  *    and can arrive BEFORE it, so a refund of an unknown transaction creates
  *    the row, and a purchase that arrives afterwards must not clear the refund
  *    time.
- *  - A NULL PRICE MEANS UNKNOWN and never overwrites a known one: the sweep has
- *    no price, and it can run before or after the webhook. On a refund the
- *    price is the amount given back, which need not be the amount paid.
+ *  - A NULL PRICE OR QUANTITY MEANS UNKNOWN and never overwrites a known one:
+ *    RevenueCat can leave the price out of a delivery and of a sweep's read,
+ *    and names a quantity in few deliveries and no sweep. On a refund the price
+ *    is the amount given back, which need not be the amount paid.
  *  - THE FIRST BILLABLE STAYS. After RevenueCat transfers a purchase to another
  *    subscriber, the sweep names the new one for a transaction already on
  *    record. Moving the row is the application's decision; granting what it
@@ -39,9 +40,9 @@ use AnilcanCakir\MagicStarter\Support\StoreTransaction;
  * ## Which RevenueCat events are recorded
  *
  *  - `INITIAL_PURCHASE`, `RENEWAL` and `NON_RENEWING_PURCHASE`: a purchase.
- *  - `PRODUCT_CHANGE`: a purchase of the new product, only when the event
- *    carries a price above zero. RevenueCat normally announces the change at
- *    zero and sends the charge as its own `RENEWAL` or `INITIAL_PURCHASE`.
+ *  - `PRODUCT_CHANGE`: NOT recorded, whatever price it carries. It announces a
+ *    change under the transaction id of the period being left, and the charge
+ *    arrives as its own `RENEWAL` or `INITIAL_PURCHASE`.
  *  - `CANCELLATION`: a refund when `cancel_reason` is `CUSTOMER_SUPPORT` or the
  *    price is negative, which RevenueCat documents for refunds only. Any other
  *    cancellation is auto-renew switched off and moves no money.
@@ -52,6 +53,14 @@ use AnilcanCakir\MagicStarter\Support\StoreTransaction;
  * A free trial, a purchase at price zero and a purchase shared by a family
  * member are not recorded either: this billable paid nothing. The first paid
  * period after a trial arrives as a `RENEWAL` and is.
+ *
+ * ## What never arrives here
+ *
+ *  - The refund of an EARLIER subscription period: RevenueCat reports a refund
+ *    only when the latest period is the one refunded.
+ *  - Anything saying that a swept one-off purchase was shared by a family
+ *    member. RevenueCat's subscriber read does not mark it, so the sweep hands
+ *    it over like a paid one.
  *
  * @see SyncRevenueCatEntitlement the caller, for deliveries and sweeps alike
  */

@@ -211,13 +211,71 @@ class SyncRevenueCatStoreTransactionTest extends TestCase
         $this->assertSame(ProductType::CONSUMABLE, $this->onlyTransaction()->type);
     }
 
-    public function test_a_product_change_that_charged_is_recorded_as_the_new_product(): void
+    #[DataProvider('quantities')]
+    public function test_only_a_positive_whole_quantity_is_carried(mixed $quantity, ?int $expected): void
     {
-        $this->sync($this->event('PRODUCT_CHANGE', $this->makeBillable(), [
-            'new_product_id' => 'starter_pro_annual',
+        $this->sync($this->event('NON_RENEWING_PURCHASE', $this->makeBillable(), [
+            'product_id' => '2100_tokens',
+            'expiration_at_ms' => null,
+            'quantity' => $quantity,
         ]));
 
-        $this->assertSame('starter_pro_annual', $this->onlyTransaction()->productId);
+        $this->assertSame($expected, $this->onlyTransaction()->quantity);
+    }
+
+    /**
+     * @return array<string, array{mixed, int|null}>
+     */
+    public static function quantities(): array
+    {
+        return [
+            'several' => [3, 3],
+            'not said' => [null, null],
+            'zero' => [0, null],
+            'negative' => [-1, null],
+            'a string' => ['3', null],
+        ];
+    }
+
+    /**
+     * A recorder that cannot be built fails the deliveries it was needed for
+     * and no other: a transfer has no transaction to hand over.
+     */
+    public function test_a_recorder_that_cannot_be_built_does_not_stop_a_transfer(): void
+    {
+        $this->app->offsetUnset(RecordsStoreTransaction::class);
+        $this->app->bind(
+            RecordsStoreTransaction::class,
+            fn (): never => throw new RuntimeException('The recorder cannot be built.'),
+        );
+        $billable = $this->makeBillable();
+
+        $this->sync([
+            'id' => (string) Str::uuid(),
+            'type' => 'TRANSFER',
+            'transferred_to' => [(string) $billable->getKey()],
+            'transferred_from' => [],
+            'event_timestamp_ms' => $this->now()->getTimestampMs(),
+            'store' => 'APP_STORE',
+            'environment' => 'PRODUCTION',
+        ]);
+
+        $this->assertSame('pro', $billable->refresh()->getAttribute('plan'));
+    }
+
+    public function test_a_recorder_that_cannot_be_built_does_not_stop_an_operators_re_read(): void
+    {
+        $this->app->offsetUnset(RecordsStoreTransaction::class);
+        $this->app->bind(
+            RecordsStoreTransaction::class,
+            fn (): never => throw new RuntimeException('The recorder cannot be built.'),
+        );
+        $billable = $this->makeBillable();
+        $this->fakeSubscriber($billable);
+
+        dispatch_sync(new SyncRevenueCatEntitlement($this->event('RENEWAL', $billable), BillingSource::ADMIN));
+
+        $this->assertSame('pro', $billable->refresh()->getAttribute('plan'));
     }
 
     /**
@@ -253,10 +311,7 @@ class SyncRevenueCatStoreTransactionTest extends TestCase
             'a free offer' => ['INITIAL_PURCHASE', ['offer_code' => 'free_month', ...$free]],
             'a family member' => ['INITIAL_PURCHASE', ['is_family_share' => true]],
             'an announced product change' => ['PRODUCT_CHANGE', ['new_product_id' => 'other', ...$free]],
-            'a product change with no price' => [
-                'PRODUCT_CHANGE',
-                ['new_product_id' => 'other', 'price' => null, 'price_in_purchased_currency' => null],
-            ],
+            'a product change with a price' => ['PRODUCT_CHANGE', ['new_product_id' => 'other']],
             'auto-renew switched off' => ['CANCELLATION', ['cancel_reason' => 'UNSUBSCRIBE', ...$free]],
             'a failed charge' => ['CANCELLATION', ['cancel_reason' => 'BILLING_ERROR', ...$free]],
             'a reversed refund' => ['REFUND_REVERSED', []],
