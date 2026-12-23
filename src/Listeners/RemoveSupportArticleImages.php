@@ -126,20 +126,36 @@ class RemoveSupportArticleImages
     public function relativeImages(string $markdown): string
     {
         $prefix = $this->disk()->url('');
-        $relativise = function (array $match) use ($prefix): string {
-            $destination = $match[1];
-            $path = str_starts_with($destination, $prefix) ? $this->diskPath($destination, $prefix) : null;
 
-            return $path === null
-                ? $match[0]
-                : substr($match[0], 0, -strlen($destination)) . $path;
-        };
-
-        return (string) preg_replace_callback(
-            self::REFERENCE,
-            $relativise,
-            (string) preg_replace_callback(self::IMAGE, $relativise, $markdown),
+        return $this->rewriteDestinations(
+            $markdown,
+            fn (string $destination): ?string => str_starts_with($destination, $prefix)
+                ? $this->diskPath($destination, $prefix)
+                : null,
         );
+    }
+
+    /**
+     * The Markdown with every disk-relative image path under {@see self::DIRECTORY} rewritten to the
+     * url the disk serves it at: {@see self::relativeImages()} undone, for a reader off this host.
+     */
+    public function absoluteImages(string $markdown): string
+    {
+        return $this->rewriteDestinations($markdown, function (string $destination): ?string {
+            $path = $this->diskPath($destination, '');
+
+            if ($path === null) {
+                return null;
+            }
+
+            // The path is decoded, and a space or a bracket ends a Markdown destination. An S3 client encodes
+            // the path itself, a disk with a configured url does not.
+            $url = $this->disk()->url($path);
+
+            return str_ends_with($url, $path)
+                ? substr($url, 0, -strlen($path)) . implode('/', array_map(rawurlencode(...), explode('/', $path)))
+                : $url;
+        });
     }
 
     /**
@@ -191,6 +207,28 @@ class RemoveSupportArticleImages
                 $this->disk()->delete(array_map('strval', $orphans));
             }
         });
+    }
+
+    /**
+     * The Markdown with every image and reference destination replaced by what the callback answers, null keeping it.
+     *
+     * @param  callable(string): (string|null)  $replacement
+     */
+    private function rewriteDestinations(string $markdown, callable $replacement): string
+    {
+        $rewrite = static function (array $match) use ($replacement): string {
+            $destination = $replacement($match[1]);
+
+            return $destination === null
+                ? $match[0]
+                : substr($match[0], 0, -strlen($match[1])) . $destination;
+        };
+
+        return (string) preg_replace_callback(
+            self::REFERENCE,
+            $rewrite,
+            (string) preg_replace_callback(self::IMAGE, $rewrite, $markdown),
+        );
     }
 
     /**

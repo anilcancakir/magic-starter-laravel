@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\ReadsPagination;
 use AnilcanCakir\MagicStarter\Http\Resources\TimezoneResource;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -19,6 +20,13 @@ use Illuminate\Support\Collection;
  */
 class TimezoneController
 {
+    use ReadsPagination;
+
+    /**
+     * Above the number of timezones PHP lists, so a picker can still load them all at once.
+     */
+    private const MAX_PER_PAGE = 500;
+
     /**
      * Return a paginated list of timezones, optionally filtered by search.
      */
@@ -38,8 +46,8 @@ class TimezoneController
         }
 
         // 4. Manually paginate the collection.
-        $perPage = (int) $request->input('per_page', 15);
-        $page = (int) $request->input('page', 1);
+        $perPage = $this->pageSize($request, max: self::MAX_PER_PAGE);
+        $page = $this->pageNumber($request);
         $total = $timezones->count();
 
         $paginator = new LengthAwarePaginator(

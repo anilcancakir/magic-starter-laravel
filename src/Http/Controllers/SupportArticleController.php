@@ -4,13 +4,19 @@ namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Contracts\SearchesSupportArticles;
 use AnilcanCakir\MagicStarter\Enums\SupportAudience;
+use AnilcanCakir\MagicStarter\Http\Requests\BrowseSupportArticlesRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\SearchSupportArticlesRequest;
+use AnilcanCakir\MagicStarter\Http\Resources\SupportArticleResource;
+use AnilcanCakir\MagicStarter\Http\Resources\SupportArticleSectionResource;
 use AnilcanCakir\MagicStarter\Http\Resources\SupportArticleSuggestionResource;
 use AnilcanCakir\MagicStarter\Support\SupportAi\SupportArticleSearch;
+use AnilcanCakir\MagicStarter\Support\SupportArticleBrowser;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 /**
- * In-app article suggestions for a signed-in customer who is writing to support.
+ * The public knowledge base for a signed-in customer: suggestions while they write to support,
+ * the articles by section, and one article in full.
  */
 class SupportArticleController
 {
@@ -22,7 +28,7 @@ class SupportArticleController
      */
     public function index(SearchSupportArticlesRequest $request): AnonymousResourceCollection
     {
-        $locale = (string) ($request->validated('locale') ?? config('magic-starter.defaults.locale'));
+        $locale = $request->articleLocale();
         $articles = app(SearchesSupportArticles::class)->search(
             (string) $request->validated('search'),
             SupportAudience::PAGE,
@@ -35,5 +41,30 @@ class SupportArticleController
             static fn (array $article): array => [...$article, 'locale' => $locale],
             $articles,
         ));
+    }
+
+    /**
+     * Every public article by section, without its body.
+     */
+    public function sections(
+        BrowseSupportArticlesRequest $request,
+        SupportArticleBrowser $browser,
+    ): AnonymousResourceCollection {
+        return SupportArticleSectionResource::collection($browser->sections($request->articleLocale()));
+    }
+
+    /**
+     * One public article in full; a hidden one answers the same 404 as an unknown slug.
+     */
+    public function show(
+        BrowseSupportArticlesRequest $request,
+        SupportArticleBrowser $browser,
+        string $slug,
+    ): SupportArticleResource {
+        $article = $browser->article($slug, $request->articleLocale());
+
+        abort_if($article === null, HttpResponse::HTTP_NOT_FOUND);
+
+        return new SupportArticleResource($article);
     }
 }

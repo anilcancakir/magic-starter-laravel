@@ -40,6 +40,9 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
 
                 if (config('magic-starter.support.articles.enabled')) {
                     Route::get('articles', [SupportArticleController::class, 'index']);
+                    // Beside `articles` and not under it, where it would hide an article with that slug.
+                    Route::get('article-sections', [SupportArticleController::class, 'sections']);
+                    Route::get('articles/{slug}', [SupportArticleController::class, 'show']);
                 }
 
                 if (Features::hasSupportCsatFeatures()) {

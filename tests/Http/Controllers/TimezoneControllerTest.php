@@ -77,6 +77,28 @@ class TimezoneControllerTest extends TestCase
         $this->assertEquals(5, $response->json('meta.per_page'));
     }
 
+    public function test_timezones_bounds_the_page_size(): void
+    {
+        foreach (['501' => 500, '0' => 1, '-1' => 1, 'abc' => 15] as $asked => $expected) {
+            $response = $this->getJson("/timezones?per_page={$asked}")->assertOk();
+
+            $this->assertSame($expected, $response->json('meta.per_page'));
+        }
+    }
+
+    public function test_timezones_past_the_last_page_are_empty_however_far(): void
+    {
+        $this->getJson('/timezones?per_page=500&page=9223372036854775807')->assertOk()->assertJsonCount(0, 'data');
+        $first = $this->getJson('/timezones?per_page=5')->json('data');
+
+        foreach (['0', '-1', 'abc'] as $page) {
+            $response = $this->getJson("/timezones?per_page=5&page={$page}")->assertOk();
+
+            $this->assertSame($first, $response->json('data'));
+            $this->assertSame(1, $response->json('meta.current_page'));
+        }
+    }
+
     public function test_timezones_returns_correct_page(): void
     {
         $response = $this->getJson('/timezones?per_page=5&page=2');

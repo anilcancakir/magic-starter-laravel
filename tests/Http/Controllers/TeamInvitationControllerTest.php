@@ -136,6 +136,31 @@ final class TeamInvitationControllerTest extends TestCase
             ->assertJsonMissingPath('data.0.token');
     }
 
+    public function test_index_bounds_the_page_size(): void
+    {
+        $owner = TeamInvitationControllerTestUser::query()->create(['name' => 'Owner', 'email' => 'owner@test.dev']);
+        $team = TeamInvitationControllerTestTeam::query()->create(['user_id' => $owner->id, 'name' => 'A Team', 'personal_team' => false]);
+
+        foreach (['101' => 100, '0' => 1, '-1' => 1, 'abc' => 15] as $asked => $expected) {
+            $this->actingAs($owner)
+                ->getJson("/teams/{$team->id}/invitations?per_page={$asked}")
+                ->assertOk()
+                ->assertJsonPath('meta.per_page', $expected);
+        }
+    }
+
+    public function test_index_past_the_last_page_is_empty_however_far(): void
+    {
+        $owner = TeamInvitationControllerTestUser::query()->create(['name' => 'Owner', 'email' => 'owner@test.dev']);
+        $team = TeamInvitationControllerTestTeam::query()->create(['user_id' => $owner->id, 'name' => 'A Team', 'personal_team' => false]);
+        $team->invitations()->create(['email' => 'invitee@test.dev', 'role' => 'member', 'token' => 'tok-1']);
+
+        $this->actingAs($owner)
+            ->getJson("/teams/{$team->id}/invitations?per_page=100&page=9223372036854775807")
+            ->assertOk()
+            ->assertJsonCount(0, 'data');
+    }
+
     /**
      * The acceptance token proves the invited mailbox: a sign-up through it
      * gets a verified address. An inviter who could read it could therefore

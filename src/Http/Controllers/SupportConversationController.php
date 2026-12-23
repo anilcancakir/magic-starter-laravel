@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Actions\StoreSupportAttachments;
 use AnilcanCakir\MagicStarter\Contracts\OpensSupportConversations;
 use AnilcanCakir\MagicStarter\Contracts\PostsCustomerSupportMessages;
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\ReadsPagination;
 use AnilcanCakir\MagicStarter\Http\Requests\StoreSupportConversationRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\StoreSupportMessageRequest;
 use AnilcanCakir\MagicStarter\Http\Resources\SupportConversationResource;
@@ -31,17 +32,14 @@ use Illuminate\Support\Facades\DB;
  */
 class SupportConversationController
 {
+    use ReadsPagination;
+
     /**
      * List the caller's conversations, latest activity first, `per_page`
      * (clamped to 1..50, default 15) at a time from `page`.
      */
     public function index(Request $request): AnonymousResourceCollection
     {
-        $perPage = max(
-            1,
-            min($request->integer('per_page', 15), 50),
-        );
-
         $conversations = SupportConversationResource::forList(
             SupportConversation::query()->where('user_id', $request->user()->getAuthIdentifier()),
         )
@@ -49,7 +47,7 @@ class SupportConversationController
             // The column holds whole seconds, so a burst of turns ties; without the key the database may hand the
             // same row to two pages and skip another.
             ->orderByDesc('id')
-            ->paginate($perPage);
+            ->paginate($this->pageSize($request, max: 50), page: $this->pageNumber($request));
 
         $resources = SupportConversationResource::collection($conversations);
         $resources->collection->each(

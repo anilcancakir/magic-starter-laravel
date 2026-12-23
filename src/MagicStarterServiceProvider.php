@@ -1631,6 +1631,12 @@ class MagicStarterServiceProvider extends ServiceProvider
             $caller = $request->user()?->getAuthIdentifier() ?: $this->addressKey($request);
             $path = $request->path();
 
+            // The help page is read, not typed into: its own bucket, so neither it nor the suggestions
+            // starve the other. Matched to the end of the path, because a host's prefix may hold any word.
+            if (preg_match('#(^|/)support/(article-sections|articles/[^/]+)$#', $path) === 1) {
+                return Limit::perMinute(60)->by('browse|' . $caller);
+            }
+
             // A thread of images fetches each file as it scrolls, so files ride
             // their own bucket and cannot starve the thread's own polling.
             if (str_contains($path, '/attachments/')) {
