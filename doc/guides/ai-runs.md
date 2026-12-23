@@ -180,7 +180,7 @@ The host never branches on the recorder. A `null` run key (feature off, table mi
 - Every write builds its row and runs in its own savepoint, so a failed log row cannot roll back your transaction on PostgreSQL. A `QueryException`, a `JsonEncodingException` or a `DeadlockException` loses that one row and is logged at error level; a missing table is skipped with one warning. Anything else is a bug and propagates.
 - The one failure that does throw is configuration: an `extra_patterns` entry that does not compile stops the application from booting, with a message naming the pattern, instead of failing every recorded call.
 
-`AiRunStart` also takes `source` (`AiPromptSource::CODE` unless an [override](ai-prompts.md) supplied the prompt, then `AiPromptSource::OVERRIDE`), `context` (named blocks sent with the prompt) and `tools` (the tool names offered). An attempt takes `toolCalls`, a list of `name`, `arguments` and `result`.
+`AiRunStart` also takes `source` (`AiPromptSource::CODE` unless an [override](ai-prompts.md) supplied the prompt, then `AiPromptSource::OVERRIDE`; the package itself writes `AiPromptSource::PREVIEW` for a [body staff tested](ai-prompts.md#testing-an-unsaved-body)), `context` (named blocks sent with the prompt) and `tools` (the tool names offered). An attempt takes `toolCalls`, a list of `name`, `arguments` and `result`.
 
 The `ai_runs` table also holds a `cache_hit` status and a `source_run_id` column for a run that reused another run's answer. [`hit()`](#recording-a-cache-hit) writes them.
 

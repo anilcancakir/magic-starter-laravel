@@ -218,6 +218,7 @@ Every key available in `config/magic-starter.php`:
 | `mail.brand.card_radius` | `4` | Card corner radius in pixels, 0 to 64 |
 | `mail.brand.colors.light.*` | Laravel's default theme | Eight six-digit hex colours: `primary`, `on_primary`, `heading`, `text`, `muted`, `background`, `card`, `border` |
 | `mail.brand.colors.dark.*` | all `null` | The same eight keys for dark mode: all eight or none |
+| `ai_prompts.previews_per_hour` | `20` | Prompt previews one staff member may run in an hour, see [Testing an Unsaved Body](../guides/ai-prompts.md#testing-an-unsaved-body) |
 | `schedule.audit_prune` | `env('MAGIC_STARTER_SCHEDULE_AUDIT_PRUNE', '0 0 * * *')` | Cron expression for `magic-starter:audit:prune` (daily) |
 | `schedule.mail_prune_sends` | `env('MAGIC_STARTER_SCHEDULE_MAIL_PRUNE_SENDS', '0 0 * * *')` | Cron expression for `magic-starter:mail:prune-sends` (daily) |
 | `schedule.billing_prune` | `env('MAGIC_STARTER_SCHEDULE_BILLING_PRUNE', '0 0 * * *')` | Cron expression for `magic-starter:billing:prune` (daily) |

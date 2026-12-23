@@ -93,6 +93,7 @@ Sign in asks for the API's TOTP code (or a recovery code) when the `twoFactorAut
 | Subscriptions | Read-only list and a "Reconcile now" action | `Features::hasBillingFeatures()` |
 | Newsletter | Active toggle and CSV export | `Features::hasNewsletterSubscriptionFeatures()` |
 | Audits | List and view | `Features::hasAuditFeatures()` |
+| AI prompts | Override the body of a prompt registered in code; every save keeps a version, listed on the edit page with a diff and "Restore this version"; "Test this body" once the app binds `PreviewsPrompts` | `Features::hasAiPromptFeatures()` |
 | Dashboard | `/dashboard` with `StarterStatsWidget`, plus the Horizon and Pulse widgets when enabled | always |
 
 ## Adding an App Resource
@@ -183,3 +184,5 @@ It fails on a `DeleteAction`, `DeleteBulkAction`, `ForceDeleteAction`, `EditActi
 
 - A custom `RemovesTeamMembers` or `UpdatesTeamMemberRoles` binding owns the team-owner guards (`owner_not_removable`, `owner_cannot_leave`, `owner_role_locked`, `role_not_assignable`). The panel calls the contract, so keep the guard or call `RemoveTeamMember::ensureRemovable()` / `UpdateTeamMemberRole::ensureAssignable()` from the override.
 - A panel without `MagicStarterPlugin` is denied by `AuthorizesAdminPanel`; another panel must state its own rule.
+- A `PreviewsPrompts` binding only calls the model: the package checks the body, applies `ai_prompts.previews_per_hour` per staff member and records the run with `source` `preview`, so recording it again in the binding doubles it. Return the provider calls as `PromptPreview::$attempts` to give that run its usage and cost.
+- The versions list stays hidden until `create_ai_prompt_override_versions_table` has run; an override still saves without it.

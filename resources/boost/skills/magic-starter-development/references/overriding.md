@@ -63,7 +63,11 @@ Most apps override nothing. Extend a model with your domain relations (a `Team` 
 | `DisablesTwoFactorAuthentication` | `DisableTwoFactorAuthentication` | `disable(mixed $user): void` |
 | `GeneratesNewRecoveryCodes` | `GenerateNewRecoveryCodes` | `generate(mixed $user): array` |
 
-`MagicStarterServiceProvider::register()` binds more (social sign-in, sign-in handoff, support, releases, campaigns, billing); read it for the full list.
+`MagicStarterServiceProvider::register()` binds more (social sign-in, sign-in handoff, support, releases, campaigns, billing, AI prompts); read it for the full list.
+
+### AI prompt contracts
+
+`SavesAiPromptOverrides` is the one write path of a prompt body, a restore included. A replacement writes one `AiPromptOverrideVersion` per save in the save's transaction, or wraps `SaveAiPromptOverride`, which does. `PreviewsPrompts` has no default: `preview(Authenticatable $staff, string $key, string $text, string $sampleInput): PromptPreview` runs an unsaved body through the app's own gateway, and binding it is what shows "Test this body" in the panel.
 
 ### Team owner guards live in the actions
 

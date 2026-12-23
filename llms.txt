@@ -42,7 +42,7 @@ class AppServiceProvider extends ServiceProvider
 - `Support\MigrationHelper`: `usesUuids()`, `primaryKey()`, `foreignKey()`, `morphColumns()`, which follow `magic-starter.use_uuids`.
 - `NotificationPreferenceRegistry`: the per-type, per-channel preference matrix that gates notification channels.
 - Support AI: `Support\SupportAi\Tools\SupportToolRegistry`, the `SupportTool` contract, `UntrustedText`, `ProposeBillingChangeTool`.
-- AI prompts and runs: `Support\AiPrompts\PromptRegistry`, the `ResolvesPrompts` and `RecordsAiRuns` contracts.
+- AI prompts and runs: `Support\AiPrompts\PromptRegistry`, the `ResolvesPrompts` and `RecordsAiRuns` contracts, and `PreviewsPrompts`, which ships unbound and adds a test run to the prompt workbench when the host binds it.
 - Admin panel: `Filament\MagicStarterPlugin` (`horizon()`, `pulse()`, `telescope()`), `Filament\Concerns\AuthorizesAdminPanel`.
 - Routes: `src/routes/api.php` (the contract with `magic_starter`), `support.php`, `social.php`, `newsletter.php`, `webhooks.php` (Stripe and RevenueCat).
 - Commands: `magic-starter:install`, `magic-starter:purge-deleted-users`, `magic-starter:purge-trashed-teams`, `magic-starter:mail:doctor`, `magic-starter:mail:prune-sends`; with their feature `magic-starter:audit:prune`, `magic-starter:ai-runs:prune`, `billing:manifest`, `billing:doctor`, `billing:reconcile`, `magic-starter:billing:prune`, `magic-starter:billing:expire-grants`, `magic-starter:support:sweep`, `magic-starter:support:doctor`, `magic-starter:support-articles:prune-images`; with Filament `magic-starter:filament:install`, `magic-starter:filament:eject`.

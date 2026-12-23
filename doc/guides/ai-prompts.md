@@ -8,6 +8,8 @@ How staff tune the body of an AI prompt from the admin panel while the code keep
 - [Registering a Prompt](#registering-a-prompt)
 - [Resolving a Prompt](#resolving-a-prompt)
 - [The Workbench](#the-workbench)
+- [Versions](#versions)
+- [Testing an Unsaved Body](#testing-an-unsaved-body)
 - [Staleness and the Boundary](#staleness-and-the-boundary)
 - [Failure Mode](#failure-mode)
 - [Related Documentation](#related-documentation)
@@ -28,6 +30,8 @@ $prompt = app(ResolvesPrompts::class)->resolve('incident.analysis');
 | Resolve | `ResolvesPrompts::resolve($key)` answers `text`, `source`, `hash` and `defaultHash`. |
 | Overridable | The body only; the boundary and the required phrases stay in code. |
 | Stale | An override ignored once the code default changes, until staff review it. |
+| Versions | Every save keeps one; the edit page lists them with a diff and "Restore this version". |
+| Preview | Bind `PreviewsPrompts`; `ai_prompts.previews_per_hour`, 20 by default, limits each staff member. |
 | Panel | `AiPromptOverrideResource`, under the key `ai_prompts`. |
 
 <a name="introduction"></a>
@@ -51,7 +55,7 @@ The package never calls a model. Your code registers each prompt once, asks for 
 ],
 ```
 
-Publish the migration, `create_ai_prompt_overrides_table.php`, and run it:
+Publish the two migrations, `create_ai_prompt_overrides_table.php` and `create_ai_prompt_override_versions_table.php`, and run them:
 
 ```bash
 php artisan magic-starter:install --features=ai-prompts
@@ -59,6 +63,8 @@ php artisan migrate
 ```
 
 That line is the only config the feature needs. The feature does not require `ai-runs`, but the workbench is most useful next to it.
+
+An application that used the feature before versions existed needs the second migration only. Copy `vendor/anilcancakir/magic-starter-laravel/database/migrations/create_ai_prompt_override_versions_table.php` into `database/migrations/` under a timestamp later than your latest migration and run `php artisan migrate`. Until then saving works as before, keeps no version, and the panel shows no list of versions.
 
 The overrides are read through the application cache, so use a cache store every worker shares (Redis, database or file). A per-process `array` store would keep serving the old body to the other workers after a save.
 
@@ -175,11 +181,93 @@ The flow is four steps:
 1. **Tune.** Choose "Override a prompt" and pick a registered prompt that has no override yet. The body opens filled with the code default; change it. The form shows the boundary and the code default beside it, and names every required phrase your edit dropped before the save runs. An existing override opens with a diff of the code default against the stored body.
 2. **Watch the run log.** The next call sends the new body and records `source` as `override` and the new `prompt_hash`. In the [AI run log](ai-runs.md#admin-panel) filter by feature and compare the runs before and after.
 3. **Promote to code.** When the wording is right, "Download body" gives you `<key>.txt`. Paste it into the prompt's code default and deploy.
-4. **Delete.** "Promoted to code, delete" removes the override, after a confirmation. Delete only after the deploy: until then the override is the only copy of the new wording, and deleting it puts the old code default back.
+4. **Delete.** "Promoted to code, delete" removes the override, after a confirmation, and keeps its [versions](#versions). Delete only after the deploy: until then the code does not hold the new wording, and deleting the override puts the old code default back.
+
+With a preview bound, you can [test the body](#testing-an-unsaved-body) on a sample input before you save it.
 
 The list shows each override with a badge: `current`, `stale`, `incomplete` or `orphaned`. `incomplete` is an override that matches the code default but lacks a required phrase, so the resolver ignores it; like a stale row it asks for the review tick before it can be saved. There is no bulk action, because a bulk delete would skip the contract.
 
 Saving and deleting go through two contracts, `SavesAiPromptOverrides` and `DeletesAiPromptOverrides`, which you can swap like any other [action contract](../architecture/action-contracts.md). The default save refuses an unknown key, a blank body, a body that lacks a required phrase, and a body edited against a code default that has since changed. The panel shows a refusal other than a missing phrase as a danger notification; a missing phrase is a message on the body field.
+
+---
+
+<a name="versions"></a>
+## Versions
+
+Every save leaves a row in `ai_prompt_override_versions`: the key, the body, the hash of the code default it was written against, who saved it and when. The row is written in the save's own transaction, so an override is never saved without it.
+
+The edit page lists the versions of its key, newest first. "Restore this version" opens a diff from the current body to that version and, once confirmed, saves the version's body again:
+
+- A restore adds a version. History is never rewritten.
+- It goes through `SavesAiPromptOverrides` like any save. A version that lacks a phrase the registration requires today is refused with a message that names the phrase.
+- A version written against another code default also shows the diff against the live one, and asks for the same review tick a [stale](#staleness-and-the-boundary) override does.
+- A version whose body is the one in use offers no restore.
+
+Deleting an override keeps its versions. They are listed again once the prompt has an override: create one with any valid body, then restore the version you want.
+
+An override saved before the table existed has no version, and the migration invents none. The first save or restore that replaces such a body records it first, dated when it was saved, with an unknown author. The author also reads as unknown once that user is deleted.
+
+A custom `SavesAiPromptOverrides` has to write the `AiPromptOverrideVersion` itself, in the transaction of its save. The versions are never copied into the [audit trail](../basics/audit.md).
+
+---
+
+<a name="testing-an-unsaved-body"></a>
+## Testing an Unsaved Body
+
+The package calls no model, so a test run needs your gateway. Bind `PreviewsPrompts` and the create and edit pages get a "Test this body" action; with nothing bound the action does not exist.
+
+```php
+namespace App\Ai;
+
+use AnilcanCakir\MagicStarter\Contracts\PreviewsPrompts;
+use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreview;
+use Illuminate\Contracts\Auth\Authenticatable;
+
+class PreviewPrompt implements PreviewsPrompts
+{
+    public function __construct(
+        private readonly ModelGateway $gateway,
+    ) {}
+
+    public function preview(Authenticatable $staff, string $key, string $text, string $sampleInput): PromptPreview
+    {
+        return new PromptPreview($this->gateway->ask($text, $sampleInput));
+    }
+}
+```
+
+```php
+// App\Providers\AppServiceProvider::register()
+$this->app->bind(PreviewsPrompts::class, PreviewPrompt::class);
+```
+
+`$text` is the body in the editor, two newlines and the boundary, exactly what `resolve()` would answer had it been saved. Staff type the sample input, and the answer and the run id appear in the same dialog. The body is not saved.
+
+What the package does around your call:
+
+| Rule | Detail |
+|:-----|:-------|
+| Same checks as a save | A blank or over-long body, a missing required phrase or a changed code default is refused before your code runs. |
+| Sample input | Required, 8,000 characters at most. |
+| Limit | `ai_prompts.previews_per_hour` for each staff member, 20 by default. A failed preview counts, a refused body does not. |
+| Run log | With [`ai-runs`](ai-runs.md) on, each preview is one run whose `source` is `preview` and whose `feature` is the prompt key. The package stores the sample input on that run and nowhere else. |
+| Failure | An exception is reported to your exception handler and staff read that the preview failed, never its message. The run keeps the exception's class only. |
+
+Do not record the call yourself, or each preview appears twice in the log. To give its run a provider, tokens and a cost, hand the provider calls back as the `attempts` of the preview:
+
+```php
+return new PromptPreview($answer->text, attempts: [
+    new AiRunAttemptData(
+        attempt: 1,
+        provider: 'anthropic',
+        model: $answer->model,
+        status: AiRunStatus::SUCCEEDED,
+        usage: new AiUsage(inputTokens: $answer->inputTokens, outputTokens: $answer->outputTokens),
+    ),
+]);
+```
+
+The call runs inside the panel's request, so keep your gateway's timeout below the one of your web server.
 
 ---
 
@@ -214,3 +302,4 @@ A database failure includes a database-backed cache store, whose failure is a `Q
 - [AI Run Log](./ai-runs.md): record `source` and `hash` on every run, so a change in output ties to a change in wording.
 - [Admin Panel](../basics/admin-panel.md): the panel that hosts the workbench.
 - [Action Contracts](../architecture/action-contracts.md): swapping the save and delete actions.
+- [Configuration](../getting-started/configuration.md): `ai_prompts.previews_per_hour`.
