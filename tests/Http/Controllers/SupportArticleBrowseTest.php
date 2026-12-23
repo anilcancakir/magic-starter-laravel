@@ -315,6 +315,24 @@ class SupportArticleBrowseTest extends TestCase
                 . "[two]: https://cdn.example.com/files/support-articles/two.png\n");
     }
 
+    public function test_an_uploaded_image_a_placeholder_names_is_an_absolute_url_too(): void
+    {
+        config()->set('filesystems.disks.public.url', 'https://cdn.example.com/files');
+        $this->article('chart', body: '![Chart]([[chart]])');
+        $this->app->instance(ResolvesSupportArticlePlaceholders::class, new class implements ResolvesSupportArticlePlaceholders
+        {
+            public function resolve(string $markdown, string $locale): string
+            {
+                return str_replace('[[chart]]', "support-articles/{$locale}.png", $markdown);
+            }
+        });
+        $this->signIn();
+
+        $this->getJson('/support/articles/chart')
+            ->assertOk()
+            ->assertJsonPath('data.body', '![Chart](https://cdn.example.com/files/support-articles/en.png)');
+    }
+
     public function test_related_is_at_most_three_readable_articles_of_the_same_section(): void
     {
         foreach (range(1, 5) as $index) {

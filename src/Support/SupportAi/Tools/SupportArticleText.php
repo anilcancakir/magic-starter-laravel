@@ -76,15 +76,23 @@ final class SupportArticleText
     }
 
     /**
-     * The article's body as the Markdown staff wrote, with the host's placeholder values filled in.
-     *
-     * Links, images and any HTML in it stay, so this is for a reader that renders Markdown, never for the model.
+     * The Markdown with the host's placeholder values filled in, and otherwise as staff wrote it.
      *
      * @param  string|null  $locale  The language the article is read in; the app's when null.
      */
-    public function markdown(string $markdown, ?string $locale = null): string
+    public function filled(string $markdown, ?string $locale = null): string
     {
-        return $this->cap(mb_scrub($this->filled($markdown, $locale), 'UTF-8'), self::MARKDOWN_MAX_LENGTH);
+        return $this->placeholders?->resolve($markdown, $locale ?? app()->getLocale()) ?? $markdown;
+    }
+
+    /**
+     * An article's body handed out as Markdown: valid bytes, held to the cap.
+     *
+     * Links, images and any HTML in it stay, so this is for a reader that renders Markdown, never for the model.
+     */
+    public function markdown(string $markdown): string
+    {
+        return $this->cap(mb_scrub($markdown, 'UTF-8'), self::MARKDOWN_MAX_LENGTH);
     }
 
     /**
@@ -102,11 +110,6 @@ final class SupportArticleText
         return ($app === '' ? 'Knowledge-base article' : "{$app} knowledge-base article") . ', staff-authored.'
             . "\n"
             . json_encode($payload, self::JSON_FLAGS);
-    }
-
-    private function filled(string $markdown, ?string $locale): string
-    {
-        return $this->placeholders?->resolve($markdown, $locale ?? app()->getLocale()) ?? $markdown;
     }
 
     private function plain(string $markdown, ?string $locale): string
