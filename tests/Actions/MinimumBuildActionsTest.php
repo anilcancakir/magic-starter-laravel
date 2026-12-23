@@ -12,6 +12,9 @@ use AnilcanCakir\MagicStarter\Models\ReleaseMinimumBuildChange;
 use AnilcanCakir\MagicStarter\Support\ReleaseFeed;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -184,6 +187,32 @@ class MinimumBuildActionsTest extends TestCase
         app(UpdatesMinimumBuilds::class)->update($this->staff(), ['ios' => 100, 'android' => 150]);
 
         $this->assertSame(['ios' => 100, 'android' => 150], ReleaseFeed::minimumBuilds());
+    }
+
+    public function test_the_stored_minimums_are_read_and_written_under_one_cache_lock(): void
+    {
+        $lock = static fn () => Cache::lock('magic-starter.minimum-builds.lock', 10);
+        $held = [];
+
+        DB::listen(static function (QueryExecuted $query) use ($lock, &$held): void {
+            if (! str_contains($query->sql, 'release_minimum_build')) {
+                return;
+            }
+
+            $probe = $lock();
+            $acquired = $probe->get();
+            $held[] = ! $acquired;
+
+            if ($acquired) {
+                $probe->release();
+            }
+        });
+
+        app(UpdatesMinimumBuilds::class)->update($this->staff(), ['ios' => 90]);
+
+        $this->assertNotEmpty($held);
+        $this->assertNotContains(false, $held);
+        $this->assertTrue($lock()->get(), 'The lock outlived the save.');
     }
 
     /**

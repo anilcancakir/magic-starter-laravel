@@ -8,6 +8,7 @@ use AnilcanCakir\MagicStarter\Models\ReleaseMinimumBuild;
 use AnilcanCakir\MagicStarter\Models\ReleaseMinimumBuildChange;
 use AnilcanCakir\MagicStarter\Support\ReleaseFeed;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Validator;
@@ -42,33 +43,37 @@ class UpdateMinimumBuilds implements UpdatesMinimumBuilds
 
         $validated = Validator::make($input, $rules)->validate();
 
-        DB::transaction(function () use ($user, $validated): void {
-            // 2. Lock the stored rows, so two concurrent saves record the values they really replaced.
-            ReleaseMinimumBuild::query()->lockForUpdate()->get();
+        // 2. One save at a time, so each records the value it really replaced; a cache lock holds
+        //    even while the table has no row to lock.
+        Cache::lock('magic-starter.minimum-builds.lock', 10)->block(10, fn () => DB::transaction(
+            function () use ($user, $validated): void {
+                // 3. A host transaction commits after the cache lock is gone; the row locks last until then.
+                ReleaseMinimumBuild::query()->lockForUpdate()->get();
 
-            // 3. Refuse the whole input before anything is written.
-            $current = ReleaseFeed::minimumBuilds();
-            $changes = $this->changes($validated, $current);
-            $this->refuseAboveLatest($changes);
+                // 4. Refuse the whole input before anything is written.
+                $current = ReleaseFeed::minimumBuilds();
+                $changes = $this->changes($validated, $current);
+                $this->refuseAboveLatest($changes);
 
-            // 4. The value and its history are written together.
-            foreach ($changes as $key => $build) {
-                ReleaseMinimumBuild::query()->updateOrCreate(
-                    ['platform' => $key],
-                    [
-                        'build' => $build,
-                        'updated_by' => $user->getAuthIdentifier(),
-                    ],
-                );
+                // 5. The value and its history are written together.
+                foreach ($changes as $key => $build) {
+                    ReleaseMinimumBuild::query()->updateOrCreate(
+                        ['platform' => $key],
+                        [
+                            'build' => $build,
+                            'updated_by' => $user->getAuthIdentifier(),
+                        ],
+                    );
 
-                ReleaseMinimumBuildChange::query()->create([
-                    'platform' => $key,
-                    'old' => $current[$key],
-                    'new' => $build,
-                    'changed_by' => $user->getAuthIdentifier(),
-                ]);
-            }
-        });
+                    ReleaseMinimumBuildChange::query()->create([
+                        'platform' => $key,
+                        'old' => $current[$key],
+                        'new' => $build,
+                        'changed_by' => $user->getAuthIdentifier(),
+                    ]);
+                }
+            },
+        ));
     }
 
     /**
