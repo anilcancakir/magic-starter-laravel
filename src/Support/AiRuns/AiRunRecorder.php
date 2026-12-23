@@ -82,6 +82,7 @@ class AiRunRecorder implements RecordsAiRuns
         'subject_id' => 255,
         'feature' => 100,
         'prompt_hash' => 64,
+        'settings_hash' => 64,
         'provider' => 64,
         'model' => 128,
         'finish_reason' => 64,
@@ -92,15 +93,17 @@ class AiRunRecorder implements RecordsAiRuns
 
     private const ATTEMPTS = 'ai_run_attempts';
 
+    private const SETTINGS_HASH = self::RUNS . '.settings_hash';
+
     /**
-     * Tables whose missing-table warning this process already wrote.
+     * Tables, and the settings hash column, whose warning this process already wrote.
      *
      * @var array<string, true>
      */
     private static array $warnedMissingTables = [];
 
     /**
-     * Tables seen to exist; never forgotten, see the class docblock.
+     * Tables, and the settings hash column, seen to exist; never forgotten, see the class docblock.
      *
      * @var array<string, true>
      */
@@ -236,11 +239,29 @@ class AiRunRecorder implements RecordsAiRuns
             'feature' => (string) $this->meta('feature', $start->feature),
             'source' => $start->source,
             'prompt_hash' => $this->meta('prompt_hash', $start->promptHash),
+            ...$this->settingsHash($start),
             'model' => $this->meta('model', $start->model),
             'instructions' => $this->body($masker, $start->instructions),
             'input' => $this->body($masker, $start->input),
             'context' => $this->body($masker, $start->context),
             'tools' => $this->storable($start->tools, PHP_INT_MAX),
+        ];
+    }
+
+    /**
+     * The settings hash as a column to write, or nothing for a run without one and for an application
+     * that has not run `add_settings_hash_to_ai_runs_table` yet, whose runs are recorded without it.
+     *
+     * @return array<string, string|null>
+     */
+    private function settingsHash(AiRunStart $start): array
+    {
+        if ($start->settingsHash === null || ! $this->settingsHashColumnExists()) {
+            return [];
+        }
+
+        return [
+            'settings_hash' => $this->meta('settings_hash', $start->settingsHash),
         ];
     }
 
@@ -445,6 +466,49 @@ class AiRunRecorder implements RecordsAiRuns
         }
 
         return $exception->getMessage();
+    }
+
+    /**
+     * Whether `ai_runs` has the column, asked under the terms of {@see self::tableExists()}: only a column
+     * that exists is remembered, a missing one is warned about once, and a check that fails never throws.
+     */
+    private function settingsHashColumnExists(): bool
+    {
+        if (isset($this->seenTables[self::SETTINGS_HASH])) {
+            return true;
+        }
+
+        if (! $this->tableExists(self::RUNS)) {
+            return false;
+        }
+
+        try {
+            $exists = Schema::hasColumn(self::RUNS, 'settings_hash');
+        } catch (PDOException $exception) {
+            Log::error('The AI run settings hash column could not be checked; the run is recorded without it.', [
+                'table' => self::RUNS,
+                'exception' => $this->rootMessage($exception),
+            ]);
+
+            return false;
+        }
+
+        if ($exists) {
+            $this->seenTables[self::SETTINGS_HASH] = true;
+
+            return true;
+        }
+
+        if (! isset(self::$warnedMissingTables[self::SETTINGS_HASH])) {
+            self::$warnedMissingTables[self::SETTINGS_HASH] = true;
+
+            Log::warning('The ai_runs.settings_hash column is missing; AI runs are recorded without it.', [
+                'reason' => 'ai_runs_settings_hash_missing',
+                'table' => self::RUNS,
+            ]);
+        }
+
+        return false;
     }
 
     private function tableExists(string $table): bool

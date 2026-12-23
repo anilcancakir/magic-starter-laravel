@@ -210,6 +210,17 @@ final class AiRunInfolist
                     ->copyable()
                     ->extraAttributes(AiRunResource::WRAP_ANYWHERE)
                     ->placeholder(AiRunResource::ABSENT),
+                TextEntry::make('settings_hash')
+                    ->label(__('magic-starter::admin_ai.columns.settings_hash'))
+                    ->fontFamily(FontFamily::Mono)
+                    ->copyable()
+                    ->extraAttributes(AiRunResource::WRAP_ANYWHERE)
+                    // The column has a migration of its own, which an upgraded application may not have run.
+                    ->visible(static fn (AiRun $record): bool => array_key_exists(
+                        'settings_hash',
+                        $record->getAttributes(),
+                    ))
+                    ->placeholder(AiRunResource::ABSENT),
                 TextEntry::make('source_run_id')
                     ->label(__('magic-starter::admin_ai.columns.source_run_id'))
                     ->fontFamily(FontFamily::Mono)
