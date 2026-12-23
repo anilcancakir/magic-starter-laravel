@@ -491,8 +491,10 @@ class SyncRevenueCatEntitlementTest extends TestCase
      * A subscription that ended on a failed charge no longer grants, but the
      * store keeps trying the card for up to 60 days, and a retry that goes
      * through bills the customer. The store therefore stays on record, so that
-     * nobody is sold a second plan on the web meanwhile. A refunded one is
-     * over, and so is one past the retry period.
+     * nobody is sold a second plan on the web meanwhile. One refunded after the
+     * failure is over, and so is one past the retry period. A plan that ended a
+     * moment ago, with neither a cancellation nor a failure reported, may only
+     * be a renewal RevenueCat has not seen yet.
      *
      * @param  array<string, mixed>  $overrides
      */
@@ -537,8 +539,19 @@ class SyncRevenueCatEntitlementTest extends TestCase
             'a day into the retry period' => [1, [], 'app_store'],
             'near its end' => [59, [], 'app_store'],
             'past it' => [61, [], null],
-            'refunded' => [1, ['refunded_at' => '2026-01-01T00:00:00Z'], null],
+            'refunded after the failure' => [1, ['refunded_at' => '2099-01-01T00:00:00Z'], null],
+            'an old refund, then a failed renewal' => [1, ['refunded_at' => '2020-01-01T00:00:00Z'], 'app_store'],
             'cancelled by the customer, no failed charge' => [1, ['billing_issues_detected_at' => null], null],
+            'just ended, the renewal not reported yet' => [
+                0,
+                ['billing_issues_detected_at' => null, 'unsubscribe_detected_at' => null],
+                'app_store',
+            ],
+            'ended days ago, never reported as cancelled' => [
+                2,
+                ['billing_issues_detected_at' => null, 'unsubscribe_detected_at' => null],
+                null,
+            ],
         ];
     }
 
