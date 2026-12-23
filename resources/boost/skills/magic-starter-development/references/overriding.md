@@ -51,6 +51,7 @@ Most apps override nothing. Extend a model with your domain relations (a `Team` 
 | `ResendsTeamInvitations` | `ResendTeamInvitation` | `resend(Authenticatable $actor, Model $invitation): void` |
 | `CancelsUserDeletion` | `CancelUserDeletion` | `cancel(Authenticatable $user): bool` |
 | `ReleasesUserBilling` | `ReleaseUserBilling` | `release(Authenticatable $user): array` |
+| `RecordsStoreTransaction` | `DiscardStoreTransaction` | `record(StoreTransaction $transaction): void` |
 | `RevokesApiTokens` | `RevokeApiTokens` | `revoke(Authenticatable $user, ?string $tokenId = null): void` |
 | `CreatesGuestUsers` | `CreateGuestUser` | `create(array $input): Authenticatable` |
 | `SendsOtpCodes` | `LogOtpProvider` | `send(string $phone, string $code): void` |

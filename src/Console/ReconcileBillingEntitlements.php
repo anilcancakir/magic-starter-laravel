@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Console;
 
+use AnilcanCakir\MagicStarter\Contracts\RecordsStoreTransaction;
 use AnilcanCakir\MagicStarter\Contracts\WritesEntitlement;
 use AnilcanCakir\MagicStarter\Enums\BillingProvider;
 use AnilcanCakir\MagicStarter\Enums\BillingSource;
@@ -84,6 +85,15 @@ use RuntimeException;
  * is one Stripe round-trip PER subscription item, so a loop over the fleet would
  * put thousands of synchronous calls behind a scheduled sweep. The gap is named
  * rather than papered over.
+ *
+ * ## It also hands over the one-off store purchases
+ *
+ * The same store read lists the subscriber's `non_subscriptions`, and the job
+ * passes each one to {@see RecordsStoreTransaction} for the purchase whose
+ * webhook never arrived. The read carries no price, so neither does the
+ * transaction. It costs no extra call, and it reaches only the subjects this
+ * command walks: a customer whose record names no store rail, one who only ever
+ * bought consumables included, is not among them.
  *
  * ## Which subjects are walked
  *
@@ -473,7 +483,8 @@ class ReconcileBillingEntitlements extends Command
      * the property that decides whether a paying customer keeps their tier.
      *
      * Returns false when the read failed, which is the skip: the entitlement is
-     * left exactly as it was.
+     * left exactly as it was. A {@see RecordsStoreTransaction} that throws is
+     * reported by the job and never lands here, because the rail WAS read.
      */
     protected function reconcileStoreRail(Model $billable): bool
     {

@@ -37,6 +37,7 @@ class AppServiceProvider extends ServiceProvider
 - `Features`: the toggle keys (`teams()`, `twoFactorAuthentication()`, `socialLogin()`, `billing()`, `support()`, ...), `enabled(string)` and one `has...Features()` check per key. Keys live in `config('magic-starter.features')`.
 - `MagicStarter`: model resolution `userModel()`, `teamModel()`, `membershipModel()`, `teamInvitationModel()`, `socialAccountModel()`, `billableModel()`, which pick up a published `App\Models\*`; overrides `useUserModel()`, `useTeamModel()`; `ignoreRoutes()`; `serializeUserUsing()`.
 - `Contracts\*`: one interface per action (`CreatesUsers`, `UpdatesUserProfiles`, `CreatesTeams`, `InvitesTeamMembers`, `SchedulesUserDeletion`, `SendsOtpCodes`, `WritesEntitlement`, ...). `RespondsToSupport`, `AssistsSupportStaff`, `DescribesSupportPage` and `ReportsUsage` ship unbound and switch their feature path on when the host binds them.
+- `Contracts\RecordsStoreTransaction`: receives a `Support\StoreTransaction` per verified App Store or Google Play purchase and refund; the default discards it.
 - Traits for the user model: `HasTeams`, `HasGuestSupport`, `HasProfilePhoto`, `HasNotifications`, `TwoFactorAuthenticatable`, `MustVerifyEmail`, `HasSocialAccounts`, `HasEntitlement`; `Support\ConditionallyUsesUuids` for UUID-optional keys.
 - `Support\MigrationHelper`: `usesUuids()`, `primaryKey()`, `foreignKey()`, `morphColumns()`, which follow `magic-starter.use_uuids`.
 - `NotificationPreferenceRegistry`: the per-type, per-channel preference matrix that gates notification channels.

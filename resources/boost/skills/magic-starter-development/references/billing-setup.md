@@ -167,6 +167,16 @@ With the admin panel mounted, the billable's edit page has a Billing tab with th
 - The table needs `create_billing_grants_table.php`: a fresh install publishes it; for an existing application copy it under a later timestamp and run `php artisan migrate`. `billing:doctor` reports it as `schema.billing_grants`.
 - Two read-only resources, `billing_events` and `webhook_deliveries`. A delivery links only the billing events recorded under its delivery id.
 
+## Store transactions
+
+Bind `Contracts\RecordsStoreTransaction` to keep a row per App Store or Google Play purchase and refund; the default discards them and the package ships no table. The RevenueCat job calls `record(StoreTransaction $transaction)` after the entitlement write.
+
+- Upsert on a unique `provider` plus `transactionId`: the same transaction comes more than once, and a refund (`isRefund()`, `refundedAt`) can come before its purchase. A purchase that follows must not clear the refund time.
+- `priceMinor` is in the currency's minor unit and null when unknown, together with `currency`; null never overwrites a known price. On a refund it is the amount given back.
+- Let a failure propagate, the queue retries the job. Keep `sandbox` rows out of totals.
+- Trials, zero prices, family-shared purchases and `REFUND_REVERSED` are not recorded.
+- `billing:reconcile` hands over missed one-off purchases, without a price and only for billables whose `plan_provider` is a store. Missed renewals cannot be rebuilt.
+
 ## RevenueCat sandbox allowlist
 
 `REVENUECAT_SANDBOX_APP_USER_IDS` (`billing.revenuecat.sandbox_app_user_ids`) is a comma-separated list of billable keys, for the App Review account, while `REVENUECAT_ACCEPT_SANDBOX` stays `false`. The webhook accepts a `SANDBOX` event naming a listed key in `app_user_id`, `original_app_user_id`, `aliases` or a transfer side, and the job counts sandbox subscriptions only for a billable whose own key is listed, the reconciler included. The owner sets it. `billing:doctor` reports `revenuecat.sandbox_allowlist` by count and warns when `accept_sandbox` is on as well.

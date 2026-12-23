@@ -3,10 +3,12 @@
 namespace AnilcanCakir\MagicStarter\Tests;
 
 use AnilcanCakir\MagicStarter\Actions\AdministerBilling;
+use AnilcanCakir\MagicStarter\Actions\DiscardStoreTransaction;
 use AnilcanCakir\MagicStarter\Actions\ResolveBillingCurrency;
 use AnilcanCakir\MagicStarter\Console\ExpireBillingGrantsCommand;
 use AnilcanCakir\MagicStarter\Console\PruneBillingRecordsCommand;
 use AnilcanCakir\MagicStarter\Contracts\AdministersBilling;
+use AnilcanCakir\MagicStarter\Contracts\RecordsStoreTransaction;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesBillingCurrency;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
@@ -106,6 +108,11 @@ class ServiceProviderTest extends TestCase
     public function test_the_billing_administration_contract_is_bound_to_the_package_action(): void
     {
         $this->assertInstanceOf(AdministerBilling::class, $this->app->make(AdministersBilling::class));
+    }
+
+    public function test_store_transactions_are_discarded_by_default(): void
+    {
+        $this->assertInstanceOf(DiscardStoreTransaction::class, $this->app->make(RecordsStoreTransaction::class));
     }
 
     public function test_the_billing_currency_contract_is_bound_to_the_package_action(): void

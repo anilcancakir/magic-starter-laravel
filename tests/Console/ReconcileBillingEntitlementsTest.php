@@ -3,11 +3,13 @@
 namespace AnilcanCakir\MagicStarter\Tests\Console;
 
 use AnilcanCakir\MagicStarter\Console\ReconcileBillingEntitlements;
+use AnilcanCakir\MagicStarter\Contracts\RecordsStoreTransaction;
 use AnilcanCakir\MagicStarter\Contracts\WritesEntitlement;
 use AnilcanCakir\MagicStarter\Enums\BillingEventType;
 use AnilcanCakir\MagicStarter\Enums\BillingProvider;
 use AnilcanCakir\MagicStarter\Enums\BillingSource;
 use AnilcanCakir\MagicStarter\Enums\PlanStatus;
+use AnilcanCakir\MagicStarter\Enums\ProductType;
 use AnilcanCakir\MagicStarter\Enums\TrialRefusalReason;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Jobs\CheckTrialCard;
@@ -18,6 +20,7 @@ use AnilcanCakir\MagicStarter\Models\Subscription;
 use AnilcanCakir\MagicStarter\Support\RevenueCatClient;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\Support\FeederInvariantWriter;
+use AnilcanCakir\MagicStarter\Tests\Support\StoreTransactionLedger;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Carbon\CarbonImmutable;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -28,6 +31,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -36,6 +40,7 @@ use Laravel\Cashier\Billable;
 use Laravel\Cashier\Cashier;
 use Laravel\Cashier\Subscription as CashierSubscription;
 use Orchestra\Testbench\Attributes\DefineEnvironment;
+use RuntimeException;
 
 /**
  * Locks the sweep that heals a dropped webhook, and the schedule that runs it.
@@ -360,6 +365,113 @@ class ReconcileBillingEntitlementsTest extends TestCase
         $this->assertSame('business', $billable->getAttribute('plan'));
         $this->assertSame(BillingProvider::APP_STORE->value, $billable->getAttribute('plan_provider'));
         $this->assertSame(self::MANAGE_URL, $billable->getAttribute('plan_manage_url'));
+    }
+
+    // -------------------------------------------------------------------------
+    // The one-off purchases the same read lists
+    // -------------------------------------------------------------------------
+
+    /**
+     * A consumable whose webhook never arrived is handed over under the STORE's
+     * id, which RevenueCat's API answers as a number and a webhook as a string.
+     */
+    public function test_a_one_off_purchase_is_handed_over_without_a_price(): void
+    {
+        $ledger = new StoreTransactionLedger;
+        $this->app->instance(RecordsStoreTransaction::class, $ledger);
+
+        $billable = $this->storeSubjectHolding([
+            '2100_tokens' => [
+                $this->oneOffPurchase(['id' => 'cadba0c81b', 'store_transaction_id' => 1000000652379790]),
+            ],
+        ]);
+
+        $this->artisan(ReconcileBillingEntitlements::NAME)->assertExitCode(0)->run();
+
+        $this->assertCount(1, $ledger->transactions, 'The subscription must not be handed over as a purchase.');
+        $transaction = $ledger->transactions[0];
+        $this->assertTrue($billable->is($transaction->billable));
+        $this->assertSame(BillingProvider::APP_STORE, $transaction->provider);
+        $this->assertSame(ProductType::CONSUMABLE, $transaction->type);
+        $this->assertSame('1000000652379790', $transaction->transactionId);
+        $this->assertNull($transaction->originalTransactionId);
+        $this->assertSame('2100_tokens', $transaction->productId);
+        $this->assertNull($transaction->priceMinor);
+        $this->assertNull($transaction->currency);
+        $this->assertFalse($transaction->sandbox);
+        $this->assertSame($this->grantedAt()->getTimestamp(), $transaction->purchasedAt->getTimestamp());
+        $this->assertFalse($transaction->isRefund());
+        $this->assertNull($transaction->eventId);
+    }
+
+    /**
+     * Skipped: a sandbox purchase, another rail's, and one RevenueCat names only
+     * by its own id, which would double the row its webhook wrote.
+     */
+    public function test_a_one_off_purchase_that_cannot_count_is_not_handed_over(): void
+    {
+        Log::spy();
+        $ledger = new StoreTransactionLedger;
+        $this->app->instance(RecordsStoreTransaction::class, $ledger);
+
+        $this->storeSubjectHolding([
+            '2100_tokens' => [
+                $this->oneOffPurchase(['is_sandbox' => true]),
+                $this->oneOffPurchase(['store' => 'stripe']),
+                $this->oneOffPurchase(['id' => 'cadba0c81b', 'store_transaction_id' => null]),
+            ],
+        ]);
+
+        $this->artisan(ReconcileBillingEntitlements::NAME)->assertExitCode(0)->run();
+
+        $this->assertSame([], $ledger->transactions);
+        Log::shouldHaveReceived('warning')
+            ->withArgs(fn (string $message, array $context): bool => $context['reason'] === 'unrecordable_transaction'
+                && $context['purchases'] === 1);
+    }
+
+    public function test_an_accepted_sandbox_one_off_purchase_is_handed_over_as_sandbox(): void
+    {
+        config(['magic-starter.billing.revenuecat.accept_sandbox' => true]);
+        $ledger = new StoreTransactionLedger;
+        $this->app->instance(RecordsStoreTransaction::class, $ledger);
+
+        $this->storeSubjectHolding(['2100_tokens' => [$this->oneOffPurchase(['is_sandbox' => true])]]);
+
+        $this->artisan(ReconcileBillingEntitlements::NAME)->assertExitCode(0)->run();
+
+        $this->assertCount(1, $ledger->transactions);
+        $this->assertTrue($ledger->transactions[0]->sandbox);
+    }
+
+    /**
+     * A failing recorder is not an unreadable rail: the correction lands and is
+     * counted, the purchases behind the failing one are handed over, and the
+     * failure is reported.
+     */
+    public function test_a_failing_recorder_costs_neither_the_correction_nor_the_other_purchases(): void
+    {
+        Exceptions::fake();
+        $ledger = new StoreTransactionLedger;
+        $ledger->failures = 1;
+        $this->app->instance(RecordsStoreTransaction::class, $ledger);
+
+        $billable = $this->storeSubjectHolding([
+            '2100_tokens' => [
+                $this->oneOffPurchase(['store_transaction_id' => '1']),
+                $this->oneOffPurchase(['store_transaction_id' => '2']),
+            ],
+        ]);
+
+        $this->artisan(ReconcileBillingEntitlements::NAME)
+            ->expectsOutputToContain('Reconciled 1 billable(s): 1 corrected, 0 unreadable.')
+            ->assertExitCode(0)
+            ->run();
+
+        $this->assertSame('business', $billable->refresh()->getAttribute('plan'));
+        $this->assertCount(1, $ledger->transactions);
+        $this->assertSame('2', $ledger->transactions[0]->transactionId);
+        Exceptions::assertReported(RuntimeException::class);
     }
 
     // -------------------------------------------------------------------------
@@ -1113,6 +1225,45 @@ class ReconcileBillingEntitlementsTest extends TestCase
             'password' => 'secret',
             ...$attributes,
         ]);
+    }
+
+    /**
+     * A subject on the App Store rail whose tier has drifted, and whose read
+     * lists these one-off purchases beside its subscription.
+     *
+     * @param  array<string, list<array<string, mixed>>>  $purchases
+     */
+    private function storeSubjectHolding(array $purchases): User
+    {
+        $billable = $this->makeBillable([
+            'plan' => 'pro',
+            'plan_status' => PlanStatus::ACTIVE->value,
+            'plan_provider' => BillingProvider::APP_STORE->value,
+            'plan_source_event_at' => $this->grantedAt()->subDay(),
+        ]);
+
+        $read = $this->subscriber([self::APP_STORE_BUSINESS => $this->subscription()]);
+        $read['subscriber']['non_subscriptions'] = $purchases;
+
+        $this->fakeAuthoritativeReads([(string) $billable->getKey() => $read]);
+
+        return $billable;
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function oneOffPurchase(array $overrides = []): array
+    {
+        return [
+            'id' => 'cadba0c81b',
+            'is_sandbox' => false,
+            'purchase_date' => $this->grantedAt()->toIso8601ZuluString(),
+            'store' => 'app_store',
+            'store_transaction_id' => '1000000652379790',
+            ...$overrides,
+        ];
     }
 
     /**

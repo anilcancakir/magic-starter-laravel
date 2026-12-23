@@ -2,6 +2,8 @@
 
 namespace AnilcanCakir\MagicStarter\Jobs;
 
+use AnilcanCakir\MagicStarter\Actions\DiscardStoreTransaction;
+use AnilcanCakir\MagicStarter\Contracts\RecordsStoreTransaction;
 use AnilcanCakir\MagicStarter\Contracts\WritesEntitlement;
 use AnilcanCakir\MagicStarter\Enums\BillingChannel;
 use AnilcanCakir\MagicStarter\Enums\BillingEventType;
@@ -14,10 +16,12 @@ use AnilcanCakir\MagicStarter\Models\ProcessedWebhookEvent;
 use AnilcanCakir\MagicStarter\Support\BillingCatalogue;
 use AnilcanCakir\MagicStarter\Support\BillingEventRecorder;
 use AnilcanCakir\MagicStarter\Support\BillingLog;
+use AnilcanCakir\MagicStarter\Support\Currency;
 use AnilcanCakir\MagicStarter\Support\EntitlementWrite;
 use AnilcanCakir\MagicStarter\Support\ReadsBillableAttributes;
 use AnilcanCakir\MagicStarter\Support\RevenueCatClient;
 use AnilcanCakir\MagicStarter\Support\SoftDeletingTeams;
+use AnilcanCakir\MagicStarter\Support\StoreTransaction;
 use AnilcanCakir\MagicStarter\Support\TeamKey;
 use Carbon\CarbonImmutable;
 use Carbon\Exceptions\InvalidFormatException;
@@ -56,7 +60,7 @@ use Throwable;
  *    `RENEWAL`. Writing its tier downgrades somebody who has not been
  *    downgraded.
  *
- * Rather than four exceptions, there is one rule: nothing in this job reads a
+ * Rather than four exceptions, there is one rule: no entitlement claim reads a
  * tier, a product id or a period out of the event. It reads WHICH subscribers to
  * re-read (and when the event happened, for ordering), then maps everything else
  * from the authoritative response. `EXPIRATION` revokes not because of its name
@@ -73,6 +77,26 @@ use Throwable;
  * failed read raises so the queue retries instead of revoking. Only an
  * authoritative read that shows nothing live revokes, and then only on the store
  * rail that granted it.
+ *
+ * ## The purchase itself is read from the event, and handed over last
+ *
+ * What was bought is the opposite case: the event is the only place that carries
+ * the price, and a transaction does not change once it has happened. So the job
+ * also hands the event's transaction to {@see RecordsStoreTransaction}
+ * ({@see self::recordEventTransaction()}), whose doc block lists the event types.
+ *
+ * The call comes AFTER the entitlement write and its failure propagates. The
+ * write has landed by then, so a broken purchase table costs nobody a tier, and
+ * the throw makes the queue run the whole job again: the read and the claim
+ * repeat harmlessly (an equal timestamp that takes nothing away re-applies) and
+ * the recorder gets the transaction again. Before the write, or caught here, one
+ * of the two would be lost. When every attempt fails, {@see self::failed()}
+ * releases the event id and the job stays in `failed_jobs`, where
+ * `queue:retry` still carries the event.
+ *
+ * On the `sync` queue the webhook runs this job inside its own transaction, so
+ * there a throw rolls back the claim and the write together and answers 500,
+ * and RevenueCat's redelivery is the retry.
  *
  * ## Idempotency is not this job's problem
  *
@@ -194,8 +218,9 @@ class SyncRevenueCatEntitlement implements ShouldQueue
 
     /**
      * @param  array<string, mixed>  $event  the RevenueCat webhook `event`
-     *                                       object. Only IDENTITY and ORDERING
-     *                                       are read from it: `app_user_id` plus
+     *                                       object. For the ENTITLEMENT only
+     *                                       identity and ordering are read from
+     *                                       it: `app_user_id` plus
      *                                       `transferred_to`/`transferred_from`
      *                                       (which subscribers to re-read),
      *                                       `original_app_user_id` and `aliases`
@@ -206,7 +231,9 @@ class SyncRevenueCatEntitlement implements ShouldQueue
      *                                       as the rail's own word). Not the
      *                                       tier, not the product, not the
      *                                       period: those come only from the
-     *                                       authoritative read.
+     *                                       authoritative read. The PURCHASE is
+     *                                       read from it as well; see
+     *                                       {@see self::recordEventTransaction()}
      * @param  BillingSource  $source  who asked for the re-read; see
      *                                 {@see self::$source}
      */
@@ -230,7 +257,7 @@ class SyncRevenueCatEntitlement implements ShouldQueue
 
     /**
      * Re-read every subscriber this event touches and claim what each one is
-     * owed.
+     * owed, then hand over what was bought.
      */
     public function handle(RevenueCatClient $revenueCat, WritesEntitlement $writeEntitlement): void
     {
@@ -253,12 +280,326 @@ class SyncRevenueCatEntitlement implements ShouldQueue
                 continue;
             }
 
-            $claim = $this->claimFor($billable, $revenueCat->subscriber($appUserId));
+            $subscriber = $revenueCat->subscriber($appUserId);
+            $claim = $this->claimFor($billable, $subscriber);
 
             if ($claim instanceof EntitlementWrite) {
                 $writeEntitlement->write($claim);
             }
+
+            $this->recordTransactions($billable, $subscriber);
         }
+    }
+
+    /**
+     * Hand over what this run knows was bought: the event's own transaction on
+     * a delivery, the subscriber's one-off purchases on a sweep.
+     *
+     * An operator's re-read records nothing. It runs inside the operator's own
+     * transaction, which a failed insert would abort on PostgreSQL.
+     *
+     * The recorder is resolved here and not injected into {@see self::handle()}
+     * for the reason {@see self::warn()} gives.
+     *
+     * @param  array<string, mixed>  $subscriber
+     */
+    protected function recordTransactions(Model $billable, array $subscriber): void
+    {
+        $recorder = app(RecordsStoreTransaction::class);
+
+        // Nobody is listening, so an unreadable purchase is not worth a log line either.
+        if ($recorder instanceof DiscardStoreTransaction) {
+            return;
+        }
+
+        if ($this->source === BillingSource::WEBHOOK) {
+            $this->recordEventTransaction($recorder, $billable);
+        }
+
+        if ($this->source === BillingSource::RECONCILE) {
+            $this->recordOneOffPurchases($recorder, $billable, $subscriber);
+        }
+    }
+
+    /**
+     * Record the purchase or the refund this delivery is about, when it is
+     * about one. {@see RecordsStoreTransaction} lists the event types.
+     */
+    protected function recordEventTransaction(RecordsStoreTransaction $recorder, Model $billable): void
+    {
+        // 1. Only an event that moved this billable's own money.
+        $isRefund = $this->isRefund();
+
+        if (! $isRefund && ! $this->isPaidPurchase()) {
+            return;
+        }
+
+        if (($this->event['is_family_share'] ?? false) === true) {
+            return;
+        }
+
+        // 2. The sandbox rule again, for THIS billable: the endpoint may have
+        //    let the event in through somebody else's allowlisted alias.
+        $sandbox = strtoupper(trim((string) $this->eventText('environment'))) !== 'PRODUCTION';
+
+        if ($sandbox && ! $this->acceptsSandbox($billable)) {
+            return;
+        }
+
+        // 3. Another rail's sale is not this feeder's to record.
+        $store = $this->eventText('store');
+        $provider = BillingProvider::fromRevenueCatStore($store);
+
+        if ($store !== null && $provider === null) {
+            return;
+        }
+
+        // 4. Without all of these the row could not be told from another one.
+        $transactionId = $this->storeId($this->event['transaction_id'] ?? null);
+        $productId = $this->eventProductId();
+        $purchasedAt = $this->eventInstant('purchased_at_ms');
+
+        if ($provider === null || $transactionId === null || $productId === null || $purchasedAt === null) {
+            $this->log(
+                'unrecordable_transaction',
+                'A RevenueCat event about a purchase does not identify it; the purchase is not recorded.',
+                [
+                    'missing' => array_keys(array_filter([
+                        'store' => $provider === null,
+                        'transaction_id' => $transactionId === null,
+                        'product_id' => $productId === null,
+                        'purchased_at_ms' => $purchasedAt === null,
+                    ])),
+                ],
+            );
+
+            return;
+        }
+
+        $currency = $this->eventCurrency();
+        $priceMinor = $currency === null ? null : $this->eventPriceMinor($currency);
+
+        $recorder->record(new StoreTransaction(
+            billable: $billable,
+            provider: $provider,
+            type: $this->productType($productId, $this->isOneOffEvent()),
+            transactionId: $transactionId,
+            originalTransactionId: $this->storeId($this->event['original_transaction_id'] ?? null),
+            productId: $productId,
+            priceMinor: $priceMinor,
+            currency: $priceMinor === null ? null : $currency,
+            sandbox: $sandbox,
+            purchasedAt: $purchasedAt,
+            refundedAt: $isRefund ? $this->eventAt() : null,
+            eventId: $this->deliveryId(),
+        ));
+    }
+
+    /**
+     * Hand over every one-off purchase the subscriber holds, for the ones whose
+     * webhook never arrived.
+     *
+     * All of them on every sweep, because nothing here can ask the recorder
+     * what it already has. The read carries no price and no sign of a refund,
+     * and it holds only the latest period of a subscription, so past renewals
+     * cannot be rebuilt from it and are not attempted.
+     *
+     * A failing recorder is reported and the walk goes on: the next sweep hands
+     * the same purchase over again, and a throw would reach the reconciler as an
+     * unreadable rail, which it was not.
+     *
+     * @param  array<string, mixed>  $subscriber
+     */
+    protected function recordOneOffPurchases(
+        RecordsStoreTransaction $recorder,
+        Model $billable,
+        array $subscriber,
+    ): void {
+        $acceptsSandbox = $this->acceptsSandbox($billable);
+        $unidentified = 0;
+
+        foreach ((array) ($subscriber['non_subscriptions'] ?? []) as $productId => $purchases) {
+            foreach (array_filter((array) $purchases, 'is_array') as $purchase) {
+                $provider = BillingProvider::fromRevenueCatStore($purchase['store'] ?? null);
+                $sandbox = $this->isSandbox($purchase);
+
+                if ($provider === null || ($sandbox && ! $acceptsSandbox)) {
+                    continue;
+                }
+
+                // Never the entry's `id`: that one is RevenueCat's own, and the
+                // webhook names the same purchase by the store's.
+                $transactionId = $this->storeId($purchase['store_transaction_id'] ?? null);
+                $purchasedAt = $this->instant($purchase['purchase_date'] ?? null);
+
+                if ($transactionId === null || $purchasedAt === null) {
+                    $unidentified++;
+
+                    continue;
+                }
+
+                $transaction = new StoreTransaction(
+                    billable: $billable,
+                    provider: $provider,
+                    type: $this->productType((string) $productId, isOneOff: true),
+                    transactionId: $transactionId,
+                    originalTransactionId: null,
+                    productId: (string) $productId,
+                    priceMinor: null,
+                    currency: null,
+                    sandbox: $sandbox,
+                    purchasedAt: $purchasedAt,
+                );
+
+                try {
+                    $recorder->record($transaction);
+                } catch (Throwable $failure) {
+                    report($failure);
+
+                    $this->log(
+                        'transaction_not_recorded',
+                        'A swept one-off purchase could not be recorded; the next sweep hands it over again.',
+                        ['billable_id' => $billable->getKey(), 'exception' => $failure::class],
+                    );
+                }
+            }
+        }
+
+        if ($unidentified > 0) {
+            $this->log(
+                'unrecordable_transaction',
+                'RevenueCat returned one-off purchases without a store transaction id or a date; not recorded.',
+                ['billable_id' => $billable->getKey(), 'purchases' => $unidentified],
+            );
+        }
+    }
+
+    /**
+     * Whether the event gives money back.
+     *
+     * RevenueCat has no refund event: it sends a `CANCELLATION`, either with
+     * the customer support reason or with a negative price, which it documents
+     * for refunds only.
+     */
+    protected function isRefund(): bool
+    {
+        return $this->eventType() === 'CANCELLATION'
+            && ($this->eventText('cancel_reason') === 'CUSTOMER_SUPPORT' || $this->eventPrice() < 0);
+    }
+
+    /**
+     * Whether the event is a purchase somebody paid for.
+     *
+     * An unknown price counts as paid, except on a `PRODUCT_CHANGE`: that one
+     * only announces the change, so it has to name a charge to be one.
+     */
+    protected function isPaidPurchase(): bool
+    {
+        $price = $this->eventPrice();
+
+        return match ($this->eventType()) {
+            'INITIAL_PURCHASE', 'RENEWAL', 'NON_RENEWING_PURCHASE' => $this->eventText('period_type') !== 'TRIAL'
+                && ($price === null || $price > 0),
+            'PRODUCT_CHANGE' => $price > 0,
+            default => false,
+        };
+    }
+
+    /**
+     * Whether the event is about a one-off purchase. A refund does not name its
+     * kind, but only a subscription has an expiry.
+     */
+    protected function isOneOffEvent(): bool
+    {
+        return match ($this->eventType()) {
+            'NON_RENEWING_PURCHASE' => true,
+            'CANCELLATION' => ($this->event['expiration_at_ms'] ?? null) === null,
+            default => false,
+        };
+    }
+
+    protected function productType(string $productId, bool $isOneOff): ProductType
+    {
+        $product = BillingCatalogue::productForStoreId($productId);
+
+        if ($product !== null) {
+            return $product['type'];
+        }
+
+        return $isOneOff ? ProductType::CONSUMABLE : ProductType::SUBSCRIPTION;
+    }
+
+    /**
+     * What was bought. A `PRODUCT_CHANGE` names the product left behind in
+     * `product_id` and the one paid for in `new_product_id`.
+     */
+    protected function eventProductId(): ?string
+    {
+        $changedTo = $this->eventType() === 'PRODUCT_CHANGE' ? $this->eventText('new_product_id') : null;
+
+        return $changedTo ?? $this->eventText('product_id');
+    }
+
+    /**
+     * The event's price as a plain number, to tell paid from free from
+     * refunded. The dollar price answers when the one in the purchase currency
+     * is missing, which is why this is no amount to store.
+     */
+    protected function eventPrice(): ?float
+    {
+        $price = $this->event['price_in_purchased_currency'] ?? $this->event['price'] ?? null;
+
+        return is_int($price) || is_float($price) ? (float) $price : null;
+    }
+
+    /**
+     * The amount the customer paid or got back, in the currency's minor unit.
+     * Never derived from the dollar price: `currency` does not describe it.
+     */
+    protected function eventPriceMinor(string $currency): ?int
+    {
+        $price = $this->event['price_in_purchased_currency'] ?? null;
+
+        if (! is_int($price) && ! is_float($price)) {
+            return null;
+        }
+
+        return (int) round(abs($price) * 10 ** Currency::exponent($currency));
+    }
+
+    protected function eventCurrency(): ?string
+    {
+        $currency = strtoupper((string) $this->eventText('currency'));
+
+        return preg_match('/^[A-Z]{3}$/D', $currency) === 1 ? $currency : null;
+    }
+
+    protected function eventInstant(string $key): ?CarbonImmutable
+    {
+        $milliseconds = $this->event[$key] ?? null;
+
+        return is_int($milliseconds) ? CarbonImmutable::createFromTimestampMs($milliseconds) : null;
+    }
+
+    protected function eventText(string $key): ?string
+    {
+        $value = $this->event[$key] ?? null;
+
+        return is_string($value) && trim($value) !== '' ? $value : null;
+    }
+
+    /**
+     * A store's transaction id as a string. RevenueCat's API answers an App
+     * Store id as a JSON number and a webhook spells the same one as a string,
+     * and the two have to be one key.
+     */
+    protected function storeId(mixed $value): ?string
+    {
+        if (is_int($value)) {
+            return (string) $value;
+        }
+
+        return is_string($value) && trim($value) !== '' ? $value : null;
     }
 
     /**
@@ -276,11 +617,13 @@ class SyncRevenueCatEntitlement implements ShouldQueue
      * customer already owns.
      *
      * Releasing is safe BY CONSTRUCTION rather than by luck. This job is a
-     * re-read-and-claim: nothing is taken from the event but identity and
-     * ordering, and {@see WritesEntitlement} drops any claim not strictly newer
-     * than what is already on record for the same rail. So a second processing of
-     * the same event converges instead of double-applying, which is the property
-     * that makes releasing the dedup row cheaper than keeping a burnt one.
+     * re-read-and-claim: the claim takes nothing from the event but identity and
+     * ordering, {@see WritesEntitlement} drops any claim not strictly newer
+     * than what is already on record for the same rail, and
+     * {@see RecordsStoreTransaction} is told to expect the same transaction
+     * twice. So a second processing of the same event converges instead of
+     * double-applying, which is the property that makes releasing the dedup row
+     * cheaper than keeping a burnt one.
      *
      * The exception is not handled here. This releases and returns; the failure
      * stays failed and stays recorded in `failed_jobs`.

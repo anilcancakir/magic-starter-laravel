@@ -17,6 +17,7 @@ One entitlement sold on two rails, Stripe through Cashier and the App Store and 
 - [Promotion Codes](#promotion-codes)
 - [Campaigns](#campaigns)
 - [RevenueCat Webhook](#revenuecat-webhook)
+  - [Store transactions](#store-transactions)
   - [Sandbox allowlist](#sandbox-allowlist)
   - [Stripe test mode](#stripe-test-mode)
 - [Agent Commands](#agent-commands)
@@ -643,6 +644,86 @@ RevenueCat then signs each delivery in `X-RevenueCat-Webhook-Signature: t=<unix>
 A delivery is only a signal. The job it queues re-reads the subscriber from RevenueCat with `REVENUECAT_SECRET_API_KEY` and decides what is owed from that read. With the API key set and no webhook secret, the route is not registered, boot logs the reason once, and `magic-starter:install` refuses to complete. `SANDBOX` events are acted on only when `REVENUECAT_ACCEPT_SANDBOX` is `true`, which production never sets.
 
 The `billing:reconcile` schedule heals a dropped delivery. Its cadence is `daily` by default; an application selling mostly through the stores should set `MAGIC_STARTER_BILLING_RECONCILE_CADENCE=hourly`, because RevenueCat abandons a delivery after about three hours.
+
+<a name="store-transactions"></a>
+### Store transactions
+
+The entitlement says what a billable may use now. It keeps no transaction id and no price, and a one-off purchase grants no tier at all. An application that needs the purchases themselves (a history, a credit balance, a revenue figure) binds `Contracts\RecordsStoreTransaction`. The package calls it with one `Support\StoreTransaction` per verified App Store or Google Play purchase and per refund. The default discards them, and the package ships no table.
+
+```php
+use AnilcanCakir\MagicStarter\Contracts\RecordsStoreTransaction;
+use AnilcanCakir\MagicStarter\Support\StoreTransaction;
+use App\Models\StorePurchase;
+
+class RecordStorePurchase implements RecordsStoreTransaction
+{
+    public function record(StoreTransaction $transaction): void
+    {
+        // The table has a unique index on provider and transaction_id.
+        $purchase = StorePurchase::query()->createOrFirst(
+            [
+                'provider' => $transaction->provider->value,
+                'transaction_id' => $transaction->transactionId,
+            ],
+            [
+                'billable_id' => $transaction->billable->getKey(),
+                'product_id' => $transaction->productId,
+                'type' => $transaction->type->value,
+                'sandbox' => $transaction->sandbox,
+                'purchased_at' => $transaction->purchasedAt,
+            ],
+        );
+
+        if ($transaction->isRefund()) {
+            $purchase->update(['refunded_at' => $transaction->refundedAt]);
+
+            return;
+        }
+
+        if ($transaction->priceMinor !== null) {
+            $purchase->update([
+                'price_minor' => $transaction->priceMinor,
+                'currency' => $transaction->currency,
+            ]);
+        }
+    }
+}
+```
+
+Bind it in `AppServiceProvider::register()`: `$this->app->bind(RecordsStoreTransaction::class, RecordStorePurchase::class);`.
+
+What each RevenueCat event does:
+
+| Event | Recorded as |
+|:------|:------------|
+| `INITIAL_PURCHASE`, `RENEWAL`, `NON_RENEWING_PURCHASE` | A purchase. |
+| `PRODUCT_CHANGE` | A purchase of the new product, only when the event carries a price above zero. RevenueCat normally announces the change at zero and sends the charge as its own `RENEWAL` or `INITIAL_PURCHASE`. |
+| `CANCELLATION` | A refund when `cancel_reason` is `CUSTOMER_SUPPORT` or the price is negative. Any other cancellation is auto-renew switched off. |
+| `REFUND_REVERSED` | Nothing. The refund time you stored stays. |
+| Every other type | Nothing, no money moved. |
+
+A free trial, a purchase at price zero and a purchase shared by a family member are not recorded: this billable paid nothing. The first paid period after a trial arrives as a `RENEWAL` and is recorded.
+
+What your implementation has to expect:
+
+- **The same transaction more than once.** Deliveries repeat, the job is retried and every sweep hands over the same one-off purchases again. The key is `provider` plus `transactionId`; `eventId` differs between a purchase and its refund.
+- **Any order.** A refund can arrive before its purchase. Create the row from it, and do not clear the refund time when the purchase follows.
+- **An unknown price.** `priceMinor` and `currency` are null together. Never overwrite a known price with null. The price is in the currency's minor unit, which `Support\Currency::exponent()` names: `999` is 9.99 USD, 999 JPY and 0.999 KWD. On a refund it is the amount given back, and `refundedAt` is when RevenueCat reported it.
+- **Another billable for a known transaction.** After RevenueCat transfers a purchase, the sweep names the new subscriber. Do not grant what it bought a second time.
+- **Sandbox purchases** where the sandbox configuration accepts them for this billable, with `sandbox` set to `true`. Keep them out of every total.
+
+The billable is resolved exactly as the entitlement's is. A purchase nobody here owns is not recorded.
+
+The job calls the recorder after it has written the entitlement. When yours throws, the entitlement stands and the job is retried, so let the failure propagate. After the last attempt the job is in `failed_jobs`, and `queue:retry` hands the same transaction over again. On the `sync` queue the job runs inside the webhook's transaction, so a throw there rolls the entitlement back as well and answers 500 until RevenueCat delivers again: use a real queue.
+
+`billing:reconcile` hands over the one-off purchases in the subscriber's `non_subscriptions`, for a webhook that never arrived. It has limits:
+
+- It carries no price and no original transaction id, it cannot tell a free one-off purchase from a paid one, and it cannot see a missed refund.
+- It covers only the billables the sweep walks on the store rail, those whose `plan_provider` is `app_store` or `play_store`. A customer who never had a store subscription is not reached.
+- It needs the store's own transaction id (`store_transaction_id`) on the purchase. One without it is logged as `unrecordable_transaction` and skipped, because RevenueCat's internal id would record the purchase twice.
+- Missed subscription renewals cannot be rebuilt: RevenueCat's subscriber read holds the latest period of a subscription and nothing before it.
+
+A recorder that throws during a sweep is reported through the exception handler and logged as `transaction_not_recorded`; the sweep goes on, and the next one tries again. An operator's **Sync now** in the admin panel records nothing.
 
 <a name="sandbox-allowlist"></a>
 ### Sandbox allowlist
