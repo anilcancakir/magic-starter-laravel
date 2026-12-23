@@ -675,17 +675,15 @@ class RecordStorePurchase implements RecordsStoreTransaction
         );
 
         if ($transaction->isRefund()) {
-            $purchase->update(['refunded_at' => $transaction->refundedAt]);
-
-            return;
+            $purchase->refunded_at = $transaction->refundedAt;
+            // The amount given back, which need not be the amount paid.
+            $purchase->refund_minor = $transaction->priceMinor ?? $purchase->refund_minor;
+        } else {
+            $purchase->price_minor = $transaction->priceMinor ?? $purchase->price_minor;
         }
 
-        if ($transaction->priceMinor !== null) {
-            $purchase->update([
-                'price_minor' => $transaction->priceMinor,
-                'currency' => $transaction->currency,
-            ]);
-        }
+        $purchase->currency = $transaction->currency ?? $purchase->currency;
+        $purchase->save();
     }
 }
 ```
@@ -727,7 +725,7 @@ The job calls the recorder after it has written the entitlement. When yours thro
 - It needs the store's own transaction id (`store_transaction_id`) on the purchase. One without it is logged as `unrecordable_transaction` and skipped, because RevenueCat's internal id would record the purchase twice.
 - Missed subscription renewals cannot be rebuilt: RevenueCat's subscriber read holds the latest period of a subscription and nothing before it.
 
-A recorder that throws during a sweep is reported through the exception handler and logged as `transaction_not_recorded`; the sweep goes on, and the next one tries again. An operator's **Sync now** in the admin panel records nothing.
+A recorder that throws during a sweep is reported through the exception handler and logged as `transaction_not_recorded`. What it wrote for that purchase is rolled back, the sweep goes on, and the next one tries again, as long as the billable is still on the store rail: one that has moved to Stripe since is not swept, and its purchase is then only in RevenueCat. An operator's **Sync now** in the admin panel records nothing.
 
 <a name="sandbox-allowlist"></a>
 ### Sandbox allowlist

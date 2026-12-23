@@ -35,7 +35,9 @@ use AnilcanCakir\MagicStarter\Support\StoreTransaction;
  *    bought a second time is the mistake to avoid.
  *  - A THROW IS RETRIED. The entitlement is already written when this is called
  *    and the job runs again, so let a failure propagate instead of catching it.
- *    In a sweep the failure is reported and the next sweep is the retry.
+ *    In a sweep the failure is reported, what the call wrote is rolled back and
+ *    the next sweep is the retry, for as long as the billable stays on the
+ *    store rail.
  *
  * ## Which RevenueCat events are recorded
  *

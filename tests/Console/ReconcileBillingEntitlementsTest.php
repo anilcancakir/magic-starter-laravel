@@ -18,6 +18,7 @@ use AnilcanCakir\MagicStarter\Models\BillingEvent;
 use AnilcanCakir\MagicStarter\Models\BillingTrial;
 use AnilcanCakir\MagicStarter\Models\Subscription;
 use AnilcanCakir\MagicStarter\Support\RevenueCatClient;
+use AnilcanCakir\MagicStarter\Support\StoreTransaction;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\Support\FeederInvariantWriter;
 use AnilcanCakir\MagicStarter\Tests\Support\StoreTransactionLedger;
@@ -27,10 +28,12 @@ use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -527,6 +530,38 @@ class ReconcileBillingEntitlementsTest extends TestCase
         $this->assertCount(1, $ledger->transactions);
         $this->assertSame('2', $ledger->transactions[0]->transactionId);
         Exceptions::assertReported(RuntimeException::class);
+    }
+
+    /**
+     * On PostgreSQL a failed statement ends the transaction around it, and the
+     * admin panel may hold one: only a savepoint of its own keeps the sweep
+     * going. SQLite shows it by what is left behind.
+     */
+    public function test_what_a_failing_recorder_wrote_is_rolled_back(): void
+    {
+        Exceptions::fake();
+        Schema::create('purchases', fn (Blueprint $table) => $table->string('transaction_id'));
+        $this->app->instance(RecordsStoreTransaction::class, new class implements RecordsStoreTransaction
+        {
+            public function record(StoreTransaction $transaction): void
+            {
+                DB::table('purchases')->insert(['transaction_id' => $transaction->transactionId]);
+
+                if ($transaction->transactionId === '1') {
+                    throw new RuntimeException('The balance is unreachable.');
+                }
+            }
+        });
+        $this->storeSubjectHolding([
+            '2100_tokens' => [
+                $this->oneOffPurchase(['store_transaction_id' => '1']),
+                $this->oneOffPurchase(['store_transaction_id' => '2']),
+            ],
+        ]);
+
+        DB::transaction(fn () => $this->artisan(ReconcileBillingEntitlements::NAME)->assertExitCode(0)->run());
+
+        $this->assertSame(['2'], DB::table('purchases')->pluck('transaction_id')->all());
     }
 
     // -------------------------------------------------------------------------

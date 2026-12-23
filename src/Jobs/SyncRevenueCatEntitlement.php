@@ -32,6 +32,7 @@ use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Foundation\Queue\Queueable as FoundationQueueable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Throwable;
 
@@ -484,7 +485,10 @@ class SyncRevenueCatEntitlement implements ShouldQueue
 
         foreach ($transactions as $transaction) {
             try {
-                $recorder->record($transaction);
+                // A caller may hold a transaction, the admin panel's own among
+                // them: PostgreSQL then refuses everything after a failed
+                // statement, unless a savepoint takes it back.
+                DB::transaction(fn () => $recorder->record($transaction));
             } catch (Throwable $failure) {
                 $this->reportUnrecorded($billable, $failure);
             }
@@ -506,7 +510,7 @@ class SyncRevenueCatEntitlement implements ShouldQueue
 
         $this->log(
             'transaction_not_recorded',
-            'A swept one-off purchase could not be recorded; the next sweep hands it over again.',
+            'A swept one-off purchase could not be recorded; the next sweep of this billable hands it over again.',
             ['billable_id' => $billable->getKey(), 'exception' => $failure::class],
         );
     }
