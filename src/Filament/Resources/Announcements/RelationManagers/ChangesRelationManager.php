@@ -31,22 +31,13 @@ class ChangesRelationManager extends RelationManager
         self::ANNOUNCEMENT_SAVED => '$refresh',
     ];
 
-    /**
-     * Fixed rather than read from the shared static property, as the resource base does: the panel
-     * is the gate.
-     */
-    public static function shouldSkipAuthorization(): bool
-    {
-        return true;
-    }
-
     public static function getTitle(Model $ownerRecord, string $pageClass): string
     {
         return (string) __('magic-starter::admin_misc.announcements.history.title');
     }
 
     /**
-     * Hidden until the history migration has run.
+     * Hidden until the history migration has run. No policy is asked: the panel is the gate.
      */
     public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
     {
