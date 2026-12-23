@@ -320,6 +320,8 @@ public function preview(Authenticatable $staff, string $key, string $text, strin
 
 Staff read the message as you wrote it. Nothing reaches your exception handler, the preview does not count against the hourly limit, and no run stays in the log. An exception of your own that extends `PromptPreviewRefused` works the same way.
 
+A `RecordsAiRuns` implementation of your own also implements `DiscardsAiRuns`, whose `discard()` removes the open run. Without it the run is closed as failed, with the class of the refusal.
+
 Throw it before the provider is called. A call that was made and failed is a failure: let its exception through, so the run keeps it and the preview counts.
 
 ---

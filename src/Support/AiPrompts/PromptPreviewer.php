@@ -2,11 +2,11 @@
 
 namespace AnilcanCakir\MagicStarter\Support\AiPrompts;
 
+use AnilcanCakir\MagicStarter\Contracts\DiscardsAiRuns;
 use AnilcanCakir\MagicStarter\Contracts\PreviewsPrompts;
 use AnilcanCakir\MagicStarter\Contracts\RecordsAiRuns;
 use AnilcanCakir\MagicStarter\Enums\AiPromptSource;
 use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
-use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunOutcome;
 use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunStart;
 use Closure;
@@ -188,7 +188,7 @@ final class PromptPreviewer
         try {
             $preview = $this->host->preview($staff, $key, $prompt->text, $sampleInput);
         } catch (PromptPreviewRefused $refusal) {
-            $this->withdraw($staff, $run);
+            $this->withdraw($staff, $run, $refusal, $began);
 
             throw ValidationException::withMessages(['sample_input' => $refusal->getMessage()]);
         } catch (Throwable $exception) {
@@ -217,13 +217,23 @@ final class PromptPreviewer
     }
 
     /**
-     * Undo what a preview the host refused has left: its place in the hour and its open run. A run log that
-     * cannot be written costs a report, as everywhere, and never the host's message.
+     * Undo what a preview the host refused has left: its open run and its place in the hour. A recorder of
+     * the host's own that cannot discard a run gets it closed, so it does not stay open for ever.
      */
-    private function withdraw(Authenticatable $staff, int|string|null $run): void
-    {
-        if ($run !== null) {
-            rescue(static fn () => AiRun::query()->whereKey($run)->delete());
+    private function withdraw(
+        Authenticatable $staff,
+        int|string|null $run,
+        PromptPreviewRefused $refusal,
+        int $began,
+    ): void {
+        if ($this->runs instanceof DiscardsAiRuns) {
+            $this->runs->discard($run);
+        } else {
+            $this->runs->finish($run, new AiRunOutcome(
+                status: AiRunStatus::FAILED,
+                errorClass: $refusal::class,
+                durationMs: $this->elapsedMs($began),
+            ));
         }
 
         $this->underLimiterLock($staff, $this->uncount(...));

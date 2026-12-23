@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Tests\Support\AiPrompts;
 
 use AnilcanCakir\MagicStarter\Actions\SaveAiPromptOverride;
 use AnilcanCakir\MagicStarter\Contracts\PreviewsPrompts;
+use AnilcanCakir\MagicStarter\Contracts\RecordsAiRuns;
 use AnilcanCakir\MagicStarter\Enums\AiCostSource;
 use AnilcanCakir\MagicStarter\Enums\AiPromptSource;
 use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
@@ -15,6 +16,8 @@ use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreviewFailed;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreviewRefused;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptRegistry;
 use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunAttemptData;
+use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunOutcome;
+use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunStart;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Closure;
@@ -23,6 +26,7 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Validation\ValidationException;
+use Mockery;
 use RuntimeException;
 
 /**
@@ -264,6 +268,26 @@ class PromptPreviewerTest extends TestCase
         $this->preview($this->staff('a'));
         $this->assertStringContainsString('limit', $this->assertRefused('sample_input', staff: $this->staff('a')));
         $this->assertCount(4, $this->calls);
+    }
+
+    /**
+     * A recorder of the host's own may answer the key of another store, which can name a run of this one.
+     */
+    public function test_a_refusal_under_a_recorder_that_cannot_discard_closes_the_run_through_it(): void
+    {
+        $unrelated = $this->app->make(RecordsAiRuns::class)->start(new AiRunStart('unrelated'));
+        $recorder = Mockery::mock(RecordsAiRuns::class);
+        $recorder->expects('start')->andReturn($unrelated);
+        $recorder->expects('finish')->withArgs(static fn (int|string|null $run, AiRunOutcome $outcome): bool => $run
+            === $unrelated
+            && $outcome->status === AiRunStatus::FAILED
+            && $outcome->errorClass === PromptPreviewRefused::class);
+        $this->app->instance(RecordsAiRuns::class, $recorder);
+        $this->failure = new PromptPreviewRefused('No key is configured.');
+
+        $this->assertSame('No key is configured.', $this->assertRefused('sample_input'));
+
+        $this->assertSame('unrelated', AiRun::query()->sole()->feature);
     }
 
     public function test_a_refusal_gives_back_its_own_place_only(): void

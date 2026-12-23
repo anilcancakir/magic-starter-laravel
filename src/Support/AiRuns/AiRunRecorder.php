@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Support\AiRuns;
 
+use AnilcanCakir\MagicStarter\Contracts\DiscardsAiRuns;
 use AnilcanCakir\MagicStarter\Contracts\RecordsAiRuns;
 use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
 use AnilcanCakir\MagicStarter\Features;
@@ -47,7 +48,7 @@ use Throwable;
  *
  * Bound as a singleton, so each table check costs one query per worker.
  */
-class AiRunRecorder implements RecordsAiRuns
+class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
 {
     /**
      * The cap when the published config leaves `max_body_bytes` out.
@@ -219,6 +220,17 @@ class AiRunRecorder implements RecordsAiRuns
                 ...AiRun::foldAttempts($attempts),
             ])->save();
         }, [
+            'run' => $run,
+        ]);
+    }
+
+    public function discard(int|string|null $run): void
+    {
+        if ($run === null) {
+            return;
+        }
+
+        $this->write(self::RUNS, static fn () => AiRun::query()->whereKey($run)->delete(), [
             'run' => $run,
         ]);
     }
