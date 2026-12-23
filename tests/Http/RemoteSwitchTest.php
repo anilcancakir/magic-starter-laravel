@@ -75,6 +75,27 @@ class RemoteSwitchTest extends TestCase
         ]);
     }
 
+    public function test_a_route_with_several_keys_names_the_first_one_that_is_off(): void
+    {
+        Route::post('/both', static fn () => response()->json(['stored' => true]))
+            ->middleware('remote-switch:photo_upload,comments');
+
+        $this->postJson('/both')->assertOk();
+
+        $this->store(['key' => 'comments', 'state' => RemoteSwitchState::OFF]);
+        $this->postJson('/both')->assertStatus(503)->assertJsonPath('switch', 'comments');
+
+        $this->store(['state' => RemoteSwitchState::OFF]);
+        $this->postJson('/both')->assertStatus(503)->assertJsonPath('switch', 'photo_upload');
+    }
+
+    public function test_the_middleware_without_a_key_fails_instead_of_passing(): void
+    {
+        Route::post('/unnamed', static fn () => response()->json(['stored' => true]))->middleware('remote-switch');
+
+        $this->postJson('/unnamed')->assertStatus(500);
+    }
+
     public function test_a_forged_platform_does_not_escape_the_all_clients_rule(): void
     {
         $this->store(['state' => RemoteSwitchState::OFF]);

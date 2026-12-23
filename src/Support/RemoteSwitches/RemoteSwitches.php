@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use Throwable;
+use TypeError;
+use ValueError;
 
 /**
  * Answers whether a registered capability is on for a caller.
@@ -18,20 +20,25 @@ use Throwable;
  * ignored, and asking for an unregistered key throws. A registered switch without a row is on.
  * With the remote-switches feature off every switch is on and nothing is read.
  *
- * The rows are read as one map through the shared cache under {@see RemoteSwitch::CACHE_KEY},
- * which the model forgets on every save once the write has committed. There is deliberately no
+ * The rows of the registered keys are read as one map through the shared cache under
+ * {@see RemoteSwitch::CACHE_KEY}, which the model forgets on every save once the write has
+ * committed. A map that lacks a registered key was cached by an older release and is read again.
+ * There is deliberately no
  * instance or static memo on top: an Octane or queue worker would keep serving a switch as on
  * after staff turned it off. The map expires after {@see self::CACHE_TTL_SECONDS} as well: a
  * reader that read the rows before a commit can cache them just after the commit's forget, and
  * the expiry bounds how long that lost race can serve the old state.
  *
  * The read runs in its own transaction, a savepoint when the host already has one open, so a
- * failed read on PostgreSQL does not abort the host's transaction.
+ * failed read on PostgreSQL does not abort the host's transaction. While the host has one open the
+ * cache is neither read nor written: the database store queries on the same connection, so its
+ * failure would abort the transaction, and rows of a save that rolls back would stay cached.
  *
  * Failure mode: when the read fails for any reason (a missing table, a lost connection, a cache
  * store that is down), each switch answers its own `failClosed` and one warning is logged per
  * process. Unlike the AI prompt overrides this is not limited to database failures, because
- * `failClosed` is the host's answer to exactly that question.
+ * `failClosed` is the host's answer to exactly that question. A single row that cannot be judged,
+ * such as one with an unknown state, answers its own `failClosed` and leaves the others alone.
  */
 final class RemoteSwitches
 {
@@ -104,7 +111,7 @@ final class RemoteSwitches
     }
 
     /**
-     * @param  array<string, array<string, mixed>>|null  $rules  Null when the read failed.
+     * @param  array<array-key, array<string, mixed>|null>|null  $rules  Null when the read failed.
      */
     private function judge(RemoteSwitchDefinition $definition, ?array $rules, ?ClientContext $client): ?SwitchedOff
     {
@@ -116,42 +123,86 @@ final class RemoteSwitches
             return null;
         }
 
-        $rule = RemoteSwitchRule::fromArray($rules[$definition->key]);
+        try {
+            $rule = RemoteSwitchRule::fromArray($rules[$definition->key]);
 
-        return $rule->isOffFor($client)
-            ? new SwitchedOff($definition->key, $rule->message(App::getLocale()))
-            : null;
+            return $rule->isOffFor($client)
+                ? new SwitchedOff($definition->key, $rule->message(App::getLocale()))
+                : null;
+        } catch (ValueError|TypeError $error) {
+            $this->warnUnreadable($error);
+
+            return $this->judge($definition, null, $client);
+        }
     }
 
     /**
-     * Every stored rule keyed by switch, or null when it cannot be read.
+     * What is stored for every registered switch, null for one without a row, or null when the read failed.
      *
-     * @return array<string, array<string, mixed>>|null
+     * @return array<array-key, array<string, mixed>|null>|null
      */
     private function rules(): ?array
     {
         try {
-            return Cache::remember(
-                RemoteSwitch::CACHE_KEY,
-                self::CACHE_TTL_SECONDS,
-                static fn (): array => DB::transaction(static fn (): array => RemoteSwitch::query()
-                    ->get()
-                    ->mapWithKeys(static fn (RemoteSwitch $switch): array => [
-                        $switch->key => $switch->rule()->toArray(),
-                    ])
-                    ->all()),
-            );
-        } catch (Throwable $exception) {
-            if (! self::$warnedUnreadable) {
-                self::$warnedUnreadable = true;
-
-                Log::warning('The remote switches could not be read; each answers its registered default.', [
-                    'reason' => 'remote_switches_unreadable',
-                    'exception' => $exception->getMessage(),
-                ]);
+            if (DB::transactionLevel() > 0) {
+                return $this->readRules();
             }
+
+            $rules = Cache::get(RemoteSwitch::CACHE_KEY);
+
+            if (is_array($rules) && array_diff_key($this->registry->all(), $rules) === []) {
+                return $rules;
+            }
+
+            $rules = $this->readRules();
+            Cache::put(RemoteSwitch::CACHE_KEY, $rules, self::CACHE_TTL_SECONDS);
+
+            return $rules;
+        } catch (Throwable $exception) {
+            $this->warnUnreadable($exception);
 
             return null;
         }
+    }
+
+    /**
+     * The state is left as the row has it, so an unknown one is refused where its switch is judged.
+     *
+     * @return array<array-key, array<string, mixed>|null>
+     */
+    private function readRules(): array
+    {
+        $keys = array_keys($this->registry->all());
+
+        // PHP turns a numeric key into an integer, which PostgreSQL does not compare with text.
+        $rows = DB::transaction(static fn () => RemoteSwitch::query()
+            ->whereIn('key', array_map(strval(...), $keys))
+            ->get());
+
+        $stored = $rows->mapWithKeys(static fn (RemoteSwitch $switch): array => [
+            $switch->key => [
+                'state' => $switch->getRawOriginal('state'),
+                'platforms' => $switch->platforms,
+                'min_build' => $switch->min_build,
+                'max_build' => $switch->max_build,
+                'reason' => $switch->reason,
+            ],
+        ])->all();
+
+        return array_replace(array_fill_keys($keys, null), $stored);
+    }
+
+    private function warnUnreadable(Throwable $exception): void
+    {
+        if (self::$warnedUnreadable) {
+            return;
+        }
+
+        self::$warnedUnreadable = true;
+
+        Log::warning('The remote switches could not be read; each unread one answers its registered default.', [
+            'reason' => 'remote_switches_unreadable',
+            'exception' => $exception->getMessage(),
+        ]);
     }
 }

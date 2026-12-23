@@ -10,7 +10,9 @@ use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Refuses a route while the switch it names is off for the caller: `remote-switch:<key>`.
+ * Refuses a route while a switch it names is off for the caller: `remote-switch:<key>`, or
+ * `remote-switch:<key>,<key>` for a route that needs several. The answer names the first one, in
+ * the order written, that is off.
  *
  * The reason is written in the locale the application has when this runs, so a locale middleware
  * has to run first. No `Retry-After` is sent, because nobody knows when staff turn a switch on.
@@ -27,20 +29,28 @@ final class EnforceRemoteSwitch
     /**
      * @param  Closure(Request): Response  $next
      *
-     * @throws InvalidArgumentException When no switch is defined under the key.
+     * @throws InvalidArgumentException When no key is given or no switch is defined under one.
      */
-    public function handle(Request $request, Closure $next, string $key): Response
+    public function handle(Request $request, Closure $next, string ...$keys): Response
     {
-        $off = $this->switches->off($key, ClientContext::fromRequest($request));
-
-        if ($off === null) {
-            return $next($request);
+        if ($keys === []) {
+            throw new InvalidArgumentException('The remote-switch middleware needs at least one switch key.');
         }
 
-        return response()->json([
-            'code' => 'feature_switched_off',
-            'switch' => $off->key,
-            'message' => $off->message,
-        ], Response::HTTP_SERVICE_UNAVAILABLE);
+        $client = ClientContext::fromRequest($request);
+
+        foreach ($keys as $key) {
+            $off = $this->switches->off($key, $client);
+
+            if ($off !== null) {
+                return response()->json([
+                    'code' => 'feature_switched_off',
+                    'switch' => $off->key,
+                    'message' => $off->message,
+                ], Response::HTTP_SERVICE_UNAVAILABLE);
+            }
+        }
+
+        return $next($request);
     }
 }

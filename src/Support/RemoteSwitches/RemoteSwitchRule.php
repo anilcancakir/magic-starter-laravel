@@ -68,6 +68,14 @@ final readonly class RemoteSwitchRule
     }
 
     /**
+     * The same for two rules that mean the same, so an editor can tell whether the stored one changed.
+     */
+    public function hash(): string
+    {
+        return hash('sha256', json_encode($this->toArray(), JSON_THROW_ON_ERROR));
+    }
+
+    /**
      * Whether the switch is off for the caller. What the caller claims only ever narrows a platform rule.
      */
     public function isOffFor(?ClientContext $client): bool

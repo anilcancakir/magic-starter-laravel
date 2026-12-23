@@ -235,7 +235,7 @@ class RemoteSwitchesTest extends TestCase
     public function test_a_cache_store_that_is_down_answers_each_registered_default(): void
     {
         Log::spy();
-        Cache::shouldReceive('remember')->andThrow(new RuntimeException('Cache store down.'));
+        Cache::shouldReceive('get')->andThrow(new RuntimeException('Cache store down.'));
 
         $this->assertFalse($this->isOn(null));
         $this->assertTrue($this->switches()->isOn('comments', null));
@@ -263,6 +263,71 @@ class RemoteSwitchesTest extends TestCase
             $this->assertSame(1, DB::transactionLevel());
             $this->assertSame(1, DB::selectOne('select 1 as one')->one);
         });
+    }
+
+    /**
+     * The database cache store queries on the host's connection, so inside its transaction a failed
+     * cache statement would abort it, and rows of a save that rolls back would stay cached.
+     */
+    public function test_inside_a_transaction_the_rows_are_read_and_the_cache_is_left_alone(): void
+    {
+        $switch = $this->store(['state' => RemoteSwitchState::ON]);
+        $this->assertTrue($this->isOn(null));
+
+        DB::beginTransaction();
+        $switch->update(['state' => RemoteSwitchState::OFF]);
+        $this->assertFalse($this->isOn(null));
+        DB::rollBack();
+
+        $this->assertTrue($this->isOn(null));
+    }
+
+    public function test_inside_a_transaction_nothing_is_cached(): void
+    {
+        DB::transaction(fn () => $this->assertTrue($this->isOn(null)));
+
+        $this->assertFalse(Cache::has(RemoteSwitch::CACHE_KEY));
+    }
+
+    public function test_a_row_with_an_unknown_state_answers_its_own_default_and_no_other(): void
+    {
+        $this->store(['state' => RemoteSwitchState::ON]);
+        $this->store(['key' => 'comments', 'state' => RemoteSwitchState::OFF]);
+        DB::table('remote_switches')->where('key', 'photo_upload')->update(['state' => 'paused']);
+        Log::spy();
+
+        // Judged the same from the rows and from the cache.
+        foreach (['rows', 'cache'] as $source) {
+            $this->assertFalse($this->isOn(null), $source);
+            $this->assertFalse($this->switches()->isOn('comments', null), $source);
+        }
+
+        DB::table('remote_switches')->where('key', 'comments')->update(['state' => 'paused']);
+        Cache::forget(RemoteSwitch::CACHE_KEY);
+        $this->assertTrue($this->switches()->isOn('comments', null));
+
+        Log::shouldHaveReceived('warning')->once();
+    }
+
+    public function test_an_orphaned_row_is_not_read(): void
+    {
+        $this->store(['key' => 'retired', 'state' => RemoteSwitchState::OFF]);
+        $this->isOn(null);
+
+        $this->assertSame(['photo_upload', 'comments'], array_keys(Cache::get(RemoteSwitch::CACHE_KEY)));
+    }
+
+    /**
+     * A deploy that registers one more key meets the map the previous release cached.
+     */
+    public function test_a_key_the_cached_map_does_not_know_is_read(): void
+    {
+        $this->store(['key' => 'exports', 'state' => RemoteSwitchState::OFF]);
+        $this->isOn(null);
+
+        $this->app->make(RemoteSwitchRegistry::class)->define('exports', 'Exports', false);
+
+        $this->assertFalse($this->switches()->isOn('exports', null));
     }
 
     public function test_with_the_feature_off_every_switch_is_on_and_nothing_is_read(): void

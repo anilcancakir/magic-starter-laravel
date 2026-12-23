@@ -82,6 +82,18 @@ class ClientContextTest extends TestCase
         $this->assertNull($client->build);
     }
 
+    public function test_a_header_sent_twice_counts_as_absent(): void
+    {
+        $request = Request::create('/');
+        $request->headers->set('X-Client-Platform', ['ios', 'android']);
+        $request->headers->set('X-Client-Build', ['10', '20']);
+
+        $client = ClientContext::fromRequest($request);
+
+        $this->assertNull($client->platform);
+        $this->assertNull($client->build);
+    }
+
     private function client(string $platform, string $build): ClientContext
     {
         return ClientContext::fromRequest(Request::create('/', server: [

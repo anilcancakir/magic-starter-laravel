@@ -10,7 +10,8 @@ use Illuminate\Http\Request;
  *
  * Both come from request headers and are untrusted. A caller can send any value, so a rule that
  * reads them is a rollout tool, never a security boundary. A header that is missing, unknown or
- * malformed is null here, and only a rule for all clients applies to such a caller.
+ * malformed, or sent more than once, is null here, and only a rule for all clients applies to such
+ * a caller.
  */
 final readonly class ClientContext
 {
@@ -31,9 +32,19 @@ final readonly class ClientContext
     public static function fromRequest(Request $request): self
     {
         return new self(
-            platform: ClientPlatform::tryFrom((string) $request->header(self::PLATFORM_HEADER)),
-            build: self::parseBuild((string) $request->header(self::BUILD_HEADER)),
+            platform: ClientPlatform::tryFrom(self::soleValue($request, self::PLATFORM_HEADER)),
+            build: self::parseBuild(self::soleValue($request, self::BUILD_HEADER)),
         );
+    }
+
+    /**
+     * The header's value, or an empty string unless it was sent exactly once.
+     */
+    private static function soleValue(Request $request, string $header): string
+    {
+        $values = $request->headers->all($header);
+
+        return count($values) === 1 ? (string) $values[0] : '';
     }
 
     /**
