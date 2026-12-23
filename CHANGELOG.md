@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-23
+
 ### Added
 
 - **An application can refuse an immediate account deletion.** `account_deletion.allow_immediate` (env `MAGIC_STARTER_ACCOUNT_DELETION_ALLOW_IMMEDIATE`, default `true`) set to `false` answers a `DELETE user` with `immediately: true` with 422 on `immediately` and writes nothing. The identity proof is not checked, so a right and a wrong one answer alike and a one-time confirmation token stays usable. A request without the flag, a guest without a password and the admin panel's schedule action are unaffected, and `grace_days` `0` does not bring the choice back. `GET settings` reports `features.immediate_account_deletion`. A `config/magic-starter.php` published before this release replaces the whole `account_deletion` block, so the env variable alone does nothing there: add `'allow_immediate' => filter_var(env('MAGIC_STARTER_ACCOUNT_DELETION_ALLOW_IMMEDIATE', true), FILTER_VALIDATE_BOOL),` to that block, and check `features.immediate_account_deletion` to see that it took effect. (`src/Features.php`, `src/Http/Requests/DeleteAccountRequest.php`, `src/Http/Controllers/SettingsController.php`, `config/magic-starter.php`, `doc/basics/account-deletion.md`)
