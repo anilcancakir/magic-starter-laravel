@@ -1,0 +1,355 @@
+<?php
+
+namespace AnilcanCakir\MagicStarter\Tests\Filament;
+
+use AnilcanCakir\MagicStarter\Contracts\PreviewsPrompts;
+use AnilcanCakir\MagicStarter\Contracts\SavesAiPromptOverrides;
+use AnilcanCakir\MagicStarter\Events\AdminActionPerformed;
+use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\AiPromptOverrideResource;
+use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\Pages\CreateAiPromptOverride;
+use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\Pages\EditAiPromptOverride;
+use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\RelationManagers\VersionsRelationManager;
+use AnilcanCakir\MagicStarter\Models\AiPromptOverride;
+use AnilcanCakir\MagicStarter\Models\AiPromptOverrideVersion;
+use AnilcanCakir\MagicStarter\Models\AiRun;
+use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreview;
+use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreviewer;
+use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptRegistry;
+use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
+use Filament\Notifications\Notification as FilamentNotification;
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Schema;
+use Livewire\Features\SupportTesting\Testable;
+use Livewire\Livewire;
+use RuntimeException;
+
+/**
+ * The two judgement aids of the prompt workbench: the versions of a key with their diff and
+ * restore, and the preview of an unsaved body through the binding the host supplies.
+ */
+class AiPromptWorkbenchTest extends FilamentTestCase
+{
+    private const KEY = 'incident.analysis';
+
+    private string $default = 'Analyse the incident carefully.';
+
+    /** @var list<string> */
+    private array $phrases = ['incident'];
+
+    protected function defineEnvironment($app): void
+    {
+        parent::defineEnvironment($app);
+
+        $app['config']->set('magic-starter.features', [Features::aiPrompts(), Features::aiRuns()]);
+    }
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->define($this->phrases);
+    }
+
+    public function test_the_edit_page_lists_only_the_versions_of_its_key(): void
+    {
+        $override = $this->save('First incident wording.');
+        $this->save('Second incident wording.');
+        $other = AiPromptOverrideVersion::query()->create([
+            'key' => 'status.summary',
+            'body' => 'Other.',
+            'default_hash' => str_repeat('a', 64),
+        ]);
+
+        $this->versions($override)
+            ->assertCanSeeTableRecords($override->versions, inOrder: true)
+            ->assertCanNotSeeTableRecords([$other])
+            ->assertSee('staff@example.com');
+    }
+
+    public function test_the_restore_modal_shows_an_escaped_diff_against_the_current_body(): void
+    {
+        $this->save('First <b>incident</b> wording.');
+        $override = $this->save('Second incident wording.');
+
+        $this->versions($override)
+            ->mountTableAction('restore', $this->version('First <b>incident</b> wording.'))
+            ->assertMountedActionModalSee('-Second incident wording.')
+            ->assertMountedActionModalSeeHtml('+First &lt;b&gt;incident&lt;/b&gt; wording.')
+            ->assertMountedActionModalDontSeeHtml('<b>incident</b>');
+    }
+
+    public function test_restoring_saves_the_version_as_a_new_one(): void
+    {
+        Event::fake([AdminActionPerformed::class]);
+
+        $this->save('First incident wording.');
+        $override = $this->save('Second incident wording.');
+        $first = $this->version('First incident wording.');
+
+        $this->versions($override)
+            ->callTableAction('restore', $first)
+            ->assertHasNoTableActionErrors()
+            ->assertRedirect(AiPromptOverrideResource::getUrl('edit', ['record' => $override]));
+
+        $this->assertSame('First incident wording.', $override->refresh()->body);
+
+        $versions = $override->versions;
+        $this->assertCount(3, $versions);
+        $this->assertSame($first->body, $versions[0]->body);
+        $this->assertSame($first->default_hash, $versions[0]->default_hash);
+        $this->assertFalse($versions[0]->is($first));
+
+        Event::assertDispatched(
+            AdminActionPerformed::class,
+            static fn (AdminActionPerformed $event): bool => $event->action === 'ai_prompt.restored'
+                && $event->context === ['version' => $first->getKey()],
+        );
+    }
+
+    public function test_the_version_in_use_offers_no_restore(): void
+    {
+        $this->save('First incident wording.');
+        $override = $this->save('Second incident wording.');
+
+        $this->versions($override)
+            ->assertTableActionHidden('restore', $this->version('Second incident wording.'))
+            ->assertTableActionVisible('restore', $this->version('First incident wording.'));
+    }
+
+    public function test_a_version_missing_a_phrase_required_since_is_refused_with_the_reason(): void
+    {
+        $this->save('First incident wording.');
+        $override = $this->save('Second incident wording. VERDICT:');
+
+        $this->app->forgetInstance(PromptRegistry::class);
+        $this->define(['VERDICT:'], 'Analyse the incident. VERDICT:');
+
+        $this->versions($override)
+            ->callTableAction('restore', $this->version('First incident wording.'), data: ['reviewed' => true]);
+
+        FilamentNotification::assertNotified(FilamentNotification::make()->danger()->title(
+            (string) __('magic-starter::admin_ai.refusals.missing_phrases', ['phrases' => '[VERDICT:]']),
+        ));
+        $this->assertSame('Second incident wording. VERDICT:', $override->refresh()->body);
+        $this->assertSame(2, AiPromptOverrideVersion::query()->count());
+    }
+
+    public function test_a_version_written_against_an_older_default_asks_for_the_review_tick(): void
+    {
+        $this->save('First incident wording.');
+        $override = $this->save('Second incident wording.');
+        $first = $this->version('First incident wording.');
+        $this->default = 'Analyse the incident, newer wording.';
+
+        $this->versions($override)
+            ->callTableAction('restore', $first)
+            ->assertHasTableActionErrors(['reviewed']);
+        $this->assertSame('Second incident wording.', $override->refresh()->body);
+
+        $this->versions($override)
+            ->callTableAction('restore', $first, data: ['reviewed' => true])
+            ->assertHasNoTableActionErrors();
+        $this->assertSame('First incident wording.', $override->refresh()->body);
+        $this->assertSame(hash('sha256', $this->default), $override->default_hash);
+    }
+
+    public function test_without_the_versions_table_the_list_is_hidden_and_the_page_still_saves(): void
+    {
+        $override = $this->save('First incident wording.');
+        $this->assertTrue(VersionsRelationManager::canViewForRecord($override, EditAiPromptOverride::class));
+
+        Schema::drop('ai_prompt_override_versions');
+        $this->assertFalse(VersionsRelationManager::canViewForRecord($override, EditAiPromptOverride::class));
+
+        $this->edit($override)
+            ->assertDontSeeLivewire(VersionsRelationManager::class)
+            ->fillForm(['body' => 'Second incident wording.'])
+            ->call('save')
+            ->assertHasNoFormErrors()
+            ->assertDispatched(VersionsRelationManager::OVERRIDE_SAVED);
+
+        $this->assertSame('Second incident wording.', $override->refresh()->body);
+    }
+
+    public function test_without_a_binding_the_preview_action_does_not_exist(): void
+    {
+        $override = $this->save('First incident wording.');
+
+        $this->edit($override)->assertActionDoesNotExist('preview');
+        Livewire::actingAs($this->staff())->test(CreateAiPromptOverride::class)
+            ->set('data.key', self::KEY)
+            ->assertActionDoesNotExist('preview');
+    }
+
+    public function test_the_edit_page_previews_the_unsaved_body_and_shows_the_answer_escaped(): void
+    {
+        Event::fake([AdminActionPerformed::class]);
+        $host = $this->bindHost('<b>All</b> good.');
+        $override = $this->save('First incident wording.');
+
+        $page = $this->edit($override)
+            ->fillForm(['body' => 'Unsaved incident wording.'])
+            ->callAction('preview', ['sample_input' => 'The api is down.']);
+
+        $page->assertMountedActionModalSeeHtml('&lt;b&gt;All&lt;/b&gt; good.')
+            ->assertMountedActionModalDontSeeHtml('<b>All</b>')
+            ->assertMountedActionModalSee((string) AiRun::query()->sole()->getKey());
+
+        $this->assertSame([
+            [self::KEY, "Unsaved incident wording.\n\nBoundary.", 'The api is down.'],
+        ], $host->calls);
+        $this->assertSame('First incident wording.', $override->refresh()->body);
+
+        // What staff typed goes to the run log alone, never into the audit trail.
+        Event::assertDispatched(
+            AdminActionPerformed::class,
+            static fn (AdminActionPerformed $event): bool => $event->action === 'ai_prompt.previewed'
+                && $event->context === ['key' => self::KEY],
+        );
+    }
+
+    public function test_the_create_page_previews_the_chosen_prompt(): void
+    {
+        $host = $this->bindHost('Fine.');
+
+        Livewire::actingAs($this->staff())->test(CreateAiPromptOverride::class)
+            ->assertActionHidden('preview')
+            ->set('data.key', self::KEY)
+            ->fillForm(['body' => 'A new incident wording.'])
+            ->callAction('preview', ['sample_input' => 'The api is down.'])
+            ->assertMountedActionModalSee('Fine.');
+
+        $this->assertSame("A new incident wording.\n\nBoundary.", $host->calls[0][1]);
+        $this->assertSame(0, AiPromptOverride::query()->count());
+    }
+
+    public function test_a_body_missing_a_required_phrase_is_not_previewed(): void
+    {
+        $host = $this->bindHost('Fine.');
+
+        $this->edit($this->save('First incident wording.'))
+            ->fillForm(['body' => 'Something else.'])
+            ->callAction('preview', ['sample_input' => 'The api is down.']);
+
+        FilamentNotification::assertNotified(FilamentNotification::make()->danger()->title(
+            (string) __('magic-starter::admin_ai.refusals.missing_phrases', ['phrases' => '[incident]']),
+        ));
+        $this->assertSame([], $host->calls);
+    }
+
+    public function test_the_sample_input_field_carries_the_length_limit(): void
+    {
+        $host = $this->bindHost('Fine.');
+
+        $this->edit($this->save('First incident wording.'))
+            ->callAction('preview', ['sample_input' => str_repeat('a', PromptPreviewer::MAX_SAMPLE_LENGTH + 1)])
+            ->assertHasActionErrors(['sample_input' => 'max']);
+
+        $this->assertSame([], $host->calls);
+    }
+
+    public function test_a_throwing_preview_shows_a_neutral_failure(): void
+    {
+        Exceptions::fake();
+        $this->bindHost(new RuntimeException('Provider said: key sk-secret is invalid.'));
+
+        $this->edit($this->save('First incident wording.'))
+            ->callAction('preview', ['sample_input' => 'The api is down.'])
+            ->assertMountedActionModalDontSee('sk-secret')
+            ->assertDontSee('sk-secret');
+
+        FilamentNotification::assertNotified(FilamentNotification::make()->danger()->title(
+            (string) __('magic-starter::admin_ai.refusals.preview_failed'),
+        ));
+        Exceptions::assertReported(RuntimeException::class);
+    }
+
+    /**
+     * @param  list<string>  $phrases
+     */
+    private function define(array $phrases, ?string $default = null): void
+    {
+        $this->default = $default ?? $this->default;
+
+        app(PromptRegistry::class)->define(
+            self::KEY,
+            'Incident analysis',
+            fn (): string => $this->default,
+            static fn (): string => 'Boundary.',
+            $phrases,
+        );
+    }
+
+    private function save(string $body): AiPromptOverride
+    {
+        return app(SavesAiPromptOverrides::class)->save($this->staff(), [
+            'key' => self::KEY,
+            'body' => $body,
+            'loaded_default_hash' => hash('sha256', $this->default),
+        ]);
+    }
+
+    private function version(string $body): AiPromptOverrideVersion
+    {
+        return AiPromptOverrideVersion::query()->where('body', $body)->firstOrFail();
+    }
+
+    private function versions(AiPromptOverride $override): Testable
+    {
+        return Livewire::actingAs($this->staff())->test(VersionsRelationManager::class, [
+            'ownerRecord' => $override,
+            'pageClass' => EditAiPromptOverride::class,
+        ]);
+    }
+
+    private function edit(AiPromptOverride $override): Testable
+    {
+        return Livewire::actingAs($this->staff())->test(EditAiPromptOverride::class, [
+            'record' => $override->getKey(),
+        ]);
+    }
+
+    /**
+     * Binds a host that answers the text, or throws the exception, and keeps what it was asked.
+     *
+     * @return PreviewsPrompts&object{calls: list<array{string, string, string}>}
+     */
+    private function bindHost(string|RuntimeException $answer): PreviewsPrompts
+    {
+        return $this->app->instance(PreviewsPrompts::class, new class($answer) implements PreviewsPrompts
+        {
+            /** @var list<array{string, string, string}> */
+            public array $calls = [];
+
+            public function __construct(
+                private readonly string|RuntimeException $answer,
+            ) {}
+
+            public function preview(
+                Authenticatable $staff,
+                string $key,
+                string $text,
+                string $sampleInput,
+            ): PromptPreview {
+                $this->calls[] = [$key, $text, $sampleInput];
+
+                return is_string($this->answer) ? new PromptPreview($this->answer) : throw $this->answer;
+            }
+        });
+    }
+
+    private function staff(): ConcreteAdminUser
+    {
+        config()->set('magic-starter.admin.emails', ['staff@example.com']);
+
+        return ConcreteAdminUser::query()->firstOrCreate(['email' => 'staff@example.com'], [
+            'name' => 'Staff',
+            'password' => 'secret',
+            'email_verified_at' => Carbon::now(),
+        ]);
+    }
+}

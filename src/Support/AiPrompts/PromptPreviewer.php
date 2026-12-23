@@ -1,0 +1,165 @@
+<?php
+
+namespace AnilcanCakir\MagicStarter\Support\AiPrompts;
+
+use AnilcanCakir\MagicStarter\Contracts\PreviewsPrompts;
+use AnilcanCakir\MagicStarter\Contracts\RecordsAiRuns;
+use AnilcanCakir\MagicStarter\Enums\AiPromptSource;
+use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
+use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunOutcome;
+use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunStart;
+use Illuminate\Cache\RateLimiter;
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Validation\ValidationException;
+use Throwable;
+
+/**
+ * Tries an unsaved prompt body through the host's {@see PreviewsPrompts}, around which it puts
+ * what the package owes: the checks of a save, a limit per staff member, and one run in the log.
+ *
+ * The sample input reaches the host and, while ai-runs is on, that run; it is stored nowhere else.
+ */
+final class PromptPreviewer
+{
+    /**
+     * The longest sample input a preview accepts, in characters.
+     */
+    public const MAX_SAMPLE_LENGTH = 8000;
+
+    /**
+     * The hourly limit when a published config leaves `ai_prompts.previews_per_hour` out.
+     */
+    public const DEFAULT_PREVIEWS_PER_HOUR = 20;
+
+    private const WINDOW_SECONDS = 3600;
+
+    public function __construct(
+        private readonly PromptRegistry $registry,
+        private readonly PreviewsPrompts $host,
+        private readonly RecordsAiRuns $runs,
+        private readonly RateLimiter $limiter,
+    ) {}
+
+    /**
+     * @param  array<string, mixed>  $input  What a save takes (`key`, `body`, `loaded_default_hash`) and the
+     *                                       `sample_input`.
+     *
+     * @throws ValidationException When the save would refuse the body, the sample input is blank or too long, the
+     *                             staff member's hour is used up, or the host's call failed.
+     */
+    public function preview(Authenticatable $staff, array $input): PromptPreview
+    {
+        // 1. Refuse before the limit is touched: a body nobody could save costs nothing.
+        $definition = PromptOverrideInput::validate($this->registry, $input);
+        $sampleInput = $this->sampleInput($input);
+
+        // 2. Every accepted preview counts, a failed one too: the provider may have charged for it.
+        $this->countAgainstLimit($staff);
+
+        // 3. The text a saved body would send.
+        $prompt = new ResolvedPrompt(
+            text: $input['body'] . "\n\n" . $definition->boundary(),
+            source: AiPromptSource::PREVIEW,
+            defaultHash: $definition->defaultHash(),
+        );
+
+        return $this->record($staff, $definition->key, $prompt, $sampleInput);
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     *
+     * @throws ValidationException
+     */
+    private function sampleInput(array $input): string
+    {
+        $sampleInput = (string) ($input['sample_input'] ?? '');
+
+        if (trim($sampleInput) === '') {
+            throw PromptOverrideInput::refusal('sample_input', 'blank_sample');
+        }
+
+        if (mb_strlen($sampleInput) > self::MAX_SAMPLE_LENGTH) {
+            throw PromptOverrideInput::refusal('sample_input', 'sample_too_long', [
+                'max' => (string) self::MAX_SAMPLE_LENGTH,
+            ]);
+        }
+
+        return $sampleInput;
+    }
+
+    /**
+     * Decides on the count after its own increment, so two requests racing the last one cannot both win.
+     *
+     * @throws ValidationException
+     */
+    private function countAgainstLimit(Authenticatable $staff): void
+    {
+        $limit = (int) config('magic-starter.ai_prompts.previews_per_hour', self::DEFAULT_PREVIEWS_PER_HOUR);
+        $key = 'magic-starter:ai-prompt-previews:' . $staff->getAuthIdentifier();
+
+        if ($this->limiter->hit($key, self::WINDOW_SECONDS) <= $limit) {
+            return;
+        }
+
+        throw PromptOverrideInput::refusal('sample_input', 'preview_limit', [
+            'limit' => (string) $limit,
+            'minutes' => (string) max(1, (int) ceil($this->limiter->availableIn($key) / 60)),
+        ]);
+    }
+
+    /**
+     * Call the host inside one run of the log. The recorder writes nothing while ai-runs is off.
+     *
+     * A failure keeps its class on the run but not its message, which the panel's run view would show.
+     *
+     * @throws ValidationException
+     */
+    private function record(
+        Authenticatable $staff,
+        string $key,
+        ResolvedPrompt $prompt,
+        string $sampleInput,
+    ): PromptPreview {
+        $began = hrtime(true);
+
+        $run = $this->runs->start(new AiRunStart(
+            feature: $key,
+            source: $prompt->source,
+            promptHash: $prompt->hash,
+            instructions: $prompt->text,
+            input: $sampleInput,
+        ));
+
+        try {
+            $preview = $this->host->preview($staff, $key, $prompt->text, $sampleInput);
+        } catch (Throwable $exception) {
+            report($exception);
+
+            $this->runs->finish($run, new AiRunOutcome(
+                status: AiRunStatus::FAILED,
+                errorClass: $exception::class,
+                durationMs: $this->elapsedMs($began),
+            ));
+
+            throw PromptOverrideInput::refusal('sample_input', 'preview_failed');
+        }
+
+        foreach ($preview->attempts as $attempt) {
+            $this->runs->attempt($run, $attempt);
+        }
+
+        $this->runs->finish($run, new AiRunOutcome(
+            status: AiRunStatus::SUCCEEDED,
+            output: $preview->text,
+            durationMs: $this->elapsedMs($began),
+        ));
+
+        return $preview->recordedAs($run);
+    }
+
+    private function elapsedMs(int $began): int
+    {
+        return intdiv(hrtime(true) - $began, 1_000_000);
+    }
+}

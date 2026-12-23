@@ -5,6 +5,8 @@ namespace AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\Pages;
 use AnilcanCakir\MagicStarter\Contracts\DeletesAiPromptOverrides;
 use AnilcanCakir\MagicStarter\Filament\Concerns\WritesThroughContracts;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\AiPromptOverrideResource;
+use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\Concerns\PreviewsPromptBody;
+use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\RelationManagers\VersionsRelationManager;
 use AnilcanCakir\MagicStarter\Filament\Support\ContractAction;
 use AnilcanCakir\MagicStarter\Models\AiPromptOverride;
 use Filament\Actions\Action;
@@ -15,6 +17,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class EditAiPromptOverride extends EditRecord
 {
+    use PreviewsPromptBody;
     use WritesThroughContracts;
 
     protected static string $resource = AiPromptOverrideResource::class;
@@ -44,6 +47,8 @@ class EditAiPromptOverride extends EditRecord
         $this->getRecord()->refresh();
 
         $this->data['reviewed'] = false;
+
+        $this->dispatch(VersionsRelationManager::OVERRIDE_SAVED);
     }
 
     /**
@@ -53,6 +58,7 @@ class EditAiPromptOverride extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
+            ...$this->previewActions(),
             Action::make('download')
                 ->label(__('magic-starter::admin_ai.prompts.actions.download'))
                 ->icon(Heroicon::OutlinedArrowDownTray)

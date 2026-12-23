@@ -4,10 +4,11 @@ namespace AnilcanCakir\MagicStarter\Actions;
 
 use AnilcanCakir\MagicStarter\Contracts\SavesAiPromptOverrides;
 use AnilcanCakir\MagicStarter\Models\AiPromptOverride;
+use AnilcanCakir\MagicStarter\Models\AiPromptOverrideVersion;
+use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptOverrideInput;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptRegistry;
-use AnilcanCakir\MagicStarter\Support\AiPrompts\RequiredPhrases;
 use Illuminate\Contracts\Auth\Authenticatable;
-use Illuminate\Support\Facades\Lang;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -22,6 +23,9 @@ use Illuminate\Validation\ValidationException;
  *
  * A body longer than {@see MAX_BODY_LENGTH} characters is refused: a prompt is sent with every call,
  * so an unbounded one is an unbounded bill.
+ *
+ * The save and its {@see AiPromptOverrideVersion} commit together or not at all. An application
+ * that upgraded without the versions migration saves without a version.
  */
 class SaveAiPromptOverride implements SavesAiPromptOverrides
 {
@@ -45,58 +49,63 @@ class SaveAiPromptOverride implements SavesAiPromptOverrides
      */
     public function save(Authenticatable $actor, array $input): AiPromptOverride
     {
-        // 1. A key nobody registered has no default to override.
-        $key = (string) ($input['key'] ?? '');
+        // 1. Refuse what the resolver could not apply.
+        $definition = PromptOverrideInput::validate($this->registry, $input);
 
-        $definition = $this->registry->find($key);
+        $content = [
+            'body' => (string) $input['body'],
+            'default_hash' => $definition->defaultHash(),
+        ];
 
-        if ($definition === null) {
-            throw $this->refusal('key', 'unknown_key', ['key' => $key]);
-        }
+        $keepsVersions = AiPromptOverrideVersion::tableExists();
 
-        $body = (string) ($input['body'] ?? '');
+        return DB::transaction(function () use ($actor, $definition, $content, $keepsVersions): AiPromptOverride {
+            // 2. Keep the replaced body when no version holds it, before it is gone.
+            if ($keepsVersions) {
+                $this->keepUnversionedBody($definition->key);
+            }
 
-        // 2. A blank body would send the model an empty prompt.
-        if (trim($body) === '') {
-            throw $this->refusal('body', 'blank_body');
-        }
+            // 3. One row per key, with the hash computed here and never taken from the client.
+            $override = AiPromptOverride::query()->updateOrCreate(['key' => $definition->key], $content);
 
-        // 3. A body past the limit is refused whole, never cut.
-        if (mb_strlen($body) > self::MAX_BODY_LENGTH) {
-            throw $this->refusal('body', 'body_too_long', ['max' => (string) self::MAX_BODY_LENGTH]);
-        }
+            // 4. The version of this save, under its author.
+            if ($keepsVersions) {
+                AiPromptOverrideVersion::query()->create([
+                    ...$content,
+                    'key' => $definition->key,
+                    'saved_by' => $actor->getAuthIdentifier(),
+                ]);
+            }
 
-        // 4. The editor opened on a code default that has since changed.
-        if (($input['loaded_default_hash'] ?? null) !== $definition->defaultHash()) {
-            throw $this->refusal('body', 'default_changed');
-        }
-
-        // 5. The body must keep every phrase the host's parser or fence depends on.
-        $missing = RequiredPhrases::missing($body, $definition->requiredPhrases);
-
-        if ($missing !== []) {
-            throw $this->refusal('body', 'missing_phrases', [
-                'phrases' => RequiredPhrases::describe($missing),
-            ]);
-        }
-
-        // 6. One row per key, with the hash computed here and never taken from the client.
-        return AiPromptOverride::query()->updateOrCreate(
-            ['key' => $key],
-            [
-                'body' => $body,
-                'default_hash' => $definition->defaultHash(),
-            ],
-        );
+            return $override;
+        });
     }
 
     /**
-     * @param  array<string, string>  $replace
+     * Record the stored body as a version with an unknown author, dated when it was saved, unless the
+     * newest version already is that body. It is missing for an override saved before versions were kept.
+     *
+     * The row stays locked until the save commits, so two saves at once cannot both record it.
      */
-    private function refusal(string $field, string $code, array $replace = []): ValidationException
+    private function keepUnversionedBody(string $key): void
     {
-        return ValidationException::withMessages([
-            $field => Lang::get('magic-starter::admin_ai.refusals.' . $code, $replace),
+        $stored = AiPromptOverride::query()->where('key', $key)->lockForUpdate()->first();
+
+        if ($stored === null) {
+            return;
+        }
+
+        $newest = $stored->versions()->first();
+
+        if ($newest?->body === $stored->body && $newest->default_hash === $stored->default_hash) {
+            return;
+        }
+
+        AiPromptOverrideVersion::query()->create([
+            'key' => $key,
+            'body' => $stored->body,
+            'default_hash' => $stored->default_hash,
+            'created_at' => $stored->updated_at,
         ]);
     }
 }

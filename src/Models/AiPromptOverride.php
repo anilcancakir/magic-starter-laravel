@@ -3,7 +3,9 @@
 namespace AnilcanCakir\MagicStarter\Models;
 
 use AnilcanCakir\MagicStarter\Support\ConditionallyUsesUuids;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +30,7 @@ use Illuminate\Support\Facades\DB;
  * @property string $default_hash
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
+ * @property-read Collection<int, AiPromptOverrideVersion> $versions
  */
 class AiPromptOverride extends Model
 {
@@ -54,5 +57,19 @@ class AiPromptOverride extends Model
         static::deleted(static function (): void {
             DB::afterCommit(static fn () => Cache::forget(self::CACHE_KEY));
         });
+    }
+
+    /**
+     * Every body saved under this key, newest first, those of an earlier, deleted override included.
+     *
+     * The id decides between two rows of one second: both kinds of key grow with time.
+     *
+     * @return HasMany<AiPromptOverrideVersion, $this>
+     */
+    public function versions(): HasMany
+    {
+        return $this->hasMany(AiPromptOverrideVersion::class, 'key', 'key')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
     }
 }

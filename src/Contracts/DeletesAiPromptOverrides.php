@@ -7,6 +7,8 @@ use Illuminate\Contracts\Auth\Authenticatable;
 
 /**
  * Contract for removing a prompt override, which returns the prompt to its code default.
+ *
+ * The versions of the key stay, so an override created again under it can restore one.
  */
 interface DeletesAiPromptOverrides
 {

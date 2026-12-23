@@ -318,7 +318,7 @@ class AiRunTest extends TestCase
             array_map(static fn (AiCostSource $source): string => $source->value, AiCostSource::cases()),
         );
         $this->assertSame(
-            ['code', 'override'],
+            ['code', 'override', 'preview'],
             array_map(static fn (AiPromptSource $source): string => $source->value, AiPromptSource::cases()),
         );
     }

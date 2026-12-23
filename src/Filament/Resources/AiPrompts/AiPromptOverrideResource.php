@@ -8,6 +8,7 @@ use AnilcanCakir\MagicStarter\Filament\AdminNavigationGroup;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\Pages\CreateAiPromptOverride;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\Pages\EditAiPromptOverride;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\Pages\ListAiPromptOverrides;
+use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\RelationManagers\VersionsRelationManager;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\Schemas\AiPromptOverrideForm;
 use AnilcanCakir\MagicStarter\Filament\Resources\MagicStarterResource;
 use AnilcanCakir\MagicStarter\Filament\Support\ContractAction;
@@ -104,6 +105,13 @@ class AiPromptOverrideResource extends MagicStarterResource
                     ->sortable(),
             ])
             ->defaultSort('key');
+    }
+
+    public static function getRelations(): array
+    {
+        return [
+            VersionsRelationManager::class,
+        ];
     }
 
     public static function getPages(): array

@@ -8,6 +8,10 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Contract for saving the body staff chose for one registered prompt.
+ *
+ * Restoring an earlier version is a save of that version's body, so every way a body changes comes
+ * through here. An implementation of your own leaves one `AiPromptOverrideVersion` per save, in the
+ * save's transaction; without it the workbench has nothing to list or restore.
  */
 interface SavesAiPromptOverrides
 {
@@ -19,8 +23,8 @@ interface SavesAiPromptOverrides
      *                                       the editor opened, which proves the edit started on the current default.
      * @return AiPromptOverride The saved override.
      *
-     * @throws ValidationException On an unknown key, a blank body, a code default that changed since the
-     *                             editor opened, or a body that lacks a required phrase; all keyed on the field.
+     * @throws ValidationException On an unknown key, a blank or an over-long body, a code default that changed since
+     *                             the editor opened, or a body that lacks a required phrase; all keyed on the field.
      */
     public function save(Authenticatable $actor, array $input): AiPromptOverride;
 }

@@ -221,6 +221,7 @@ class InstallCommand extends Command
         ],
         'ai-prompts' => [
             'create_ai_prompt_overrides_table.php',
+            'create_ai_prompt_override_versions_table.php',
         ],
         // Entitlement provenance lands on whichever table
         // `magic-starter.billing.billable` names, which is `users` by default

@@ -14,4 +14,7 @@ enum AiPromptSource: string
 
     /** A prompt someone replaced at runtime, so the run is not the code's own behaviour. */
     case OVERRIDE = 'override';
+
+    /** An unsaved body staff tried from the prompt workbench: no user received its answer. */
+    case PREVIEW = 'preview';
 }

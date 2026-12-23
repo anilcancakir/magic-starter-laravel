@@ -112,7 +112,7 @@ class AiPromptOverrideForm
      * Larastan boots no package provider, so a literal at the call site is rejected as a `view-string`
      * it cannot resolve; the namespace is real at runtime.
      */
-    protected static function diffView(): string
+    public static function diffView(): string
     {
         return 'magic-starter::filament.ai-prompt-diff';
     }
@@ -183,16 +183,33 @@ class AiPromptOverrideForm
 
         $default = AiPromptOverrideResource::definition($record->key)?->body();
 
-        if ($default === null || $default === $record->body) {
+        if ($default === null) {
+            return '';
+        }
+
+        return static::unifiedDiff(
+            $default,
+            $record->body,
+            (string) __('magic-starter::admin_ai.prompts.diff.from'),
+            (string) __('magic-starter::admin_ai.prompts.diff.to'),
+        );
+    }
+
+    /**
+     * The unified diff between two bodies, empty when they are the same text.
+     */
+    public static function unifiedDiff(string $from, string $to, string $fromLabel, string $toLabel): string
+    {
+        if ($from === $to) {
             return '';
         }
 
         // The strict builder is the one every supported sebastian/diff major ships; 9.0 removed the lenient one.
         $builder = new StrictUnifiedDiffOutputBuilder([
-            'fromFile' => __('magic-starter::admin_ai.prompts.diff.from'),
-            'toFile' => __('magic-starter::admin_ai.prompts.diff.to'),
+            'fromFile' => $fromLabel,
+            'toFile' => $toLabel,
         ]);
 
-        return (new Differ($builder))->diff($default, $record->body);
+        return (new Differ($builder))->diff($from, $to);
     }
 }

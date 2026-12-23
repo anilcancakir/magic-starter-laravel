@@ -9,6 +9,7 @@ use AnilcanCakir\MagicStarter\Enums\BillingEventType;
 use AnilcanCakir\MagicStarter\Enums\BillingSource;
 use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Models\AiPromptOverrideVersion;
 use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Models\AiRunAttempt;
 use AnilcanCakir\MagicStarter\Models\BillingEvent;
@@ -320,6 +321,20 @@ final class ModelAuditListenerTest extends TestCase
             'status' => 'succeeded',
         ]);
         $run->update(['status' => AiRunStatus::SUCCEEDED, 'attempts_count' => 1]);
+
+        $this->assertSame(0, Audit::query()->count());
+    }
+
+    public function test_a_prompt_override_version_is_a_history_of_its_own_and_is_never_audited(): void
+    {
+        $this->migrate(true);
+        (require __DIR__ . '/../../database/migrations/create_ai_prompt_override_versions_table.php')->up();
+
+        AiPromptOverrideVersion::query()->create([
+            'key' => 'incident.analysis',
+            'body' => 'Analyse the incident.',
+            'default_hash' => str_repeat('a', 64),
+        ]);
 
         $this->assertSame(0, Audit::query()->count());
     }

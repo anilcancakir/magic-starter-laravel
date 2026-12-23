@@ -1,0 +1,35 @@
+<?php
+
+namespace AnilcanCakir\MagicStarter\Contracts;
+
+use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreview;
+use Illuminate\Contracts\Auth\Authenticatable;
+use Throwable;
+
+/**
+ * Contract for trying an unsaved prompt body on a sample input from the prompt workbench.
+ *
+ * DELIBERATELY SHIPPED WITH NO DEFAULT IMPLEMENTATION AND NO BINDING, like
+ * {@see RespondsToSupport}: the package calls no model, and with nothing bound
+ * the workbench has no preview action.
+ *
+ * The package validates the body, counts the call against the staff member's
+ * hourly limit and records the run, so an implementation does none of that: one
+ * that also writes to {@see RecordsAiRuns} records every preview twice.
+ *
+ * Failure mode: any throw is reported to the exception handler, and staff see
+ * that the preview failed without the exception's message.
+ */
+interface PreviewsPrompts
+{
+    /**
+     * Run the body against the sample input through the host's own gateway and answer the text.
+     *
+     * @param  string  $key  The registered prompt the body belongs to.
+     * @param  string  $text  The unsaved body followed by the code boundary: what a saved body would send.
+     * @param  string  $sampleInput  Free text staff typed; treat it as untrusted user input.
+     *
+     * @throws Throwable on any provider failure
+     */
+    public function preview(Authenticatable $staff, string $key, string $text, string $sampleInput): PromptPreview;
+}
