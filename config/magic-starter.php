@@ -61,6 +61,7 @@ return [
         // \AnilcanCakir\MagicStarter\Features::aiRuns(),
         // \AnilcanCakir\MagicStarter\Features::aiPrompts(),
         // \AnilcanCakir\MagicStarter\Features::campaigns(),
+        // \AnilcanCakir\MagicStarter\Features::announcements(),
     ],
 
     /*
@@ -1636,6 +1637,28 @@ return [
             'ios' => env('MAGIC_STARTER_RELEASES_MINIMUM_IOS_BUILD'),
             'android' => env('MAGIC_STARTER_RELEASES_MINIMUM_ANDROID_BUILD'),
         ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Announcements
+    |--------------------------------------------------------------------------
+    |
+    | With the announcements feature on, staff publish time-boxed notices and
+    | clients read the ones live for them from the public announcements
+    | endpoint.
+    |
+    | `audiences` lists the audiences only your app knows, beside the built-in
+    | `everyone`, `guests` and `signed_in`: a key of at most 64 characters
+    | mapped to the name staff read, which may be a translation key, such as
+    | `'paid' => 'Paid members'`. Bind
+    | `Contracts\ResolvesAnnouncementAudience` to decide who belongs to them;
+    | without that binding they cannot be picked and their notices are hidden.
+    |
+    */
+
+    'announcements' => [
+        'audiences' => [],
     ],
 
     /*

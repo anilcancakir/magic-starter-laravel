@@ -255,6 +255,66 @@ return [
         ],
     ],
 
+    /*
+     * Announcements: time-boxed notices the app shows its users. Deleting one
+     * withdraws it and keeps the row.
+     */
+    'announcements' => [
+        'navigation_label' => 'Announcements',
+        'model_label' => 'announcement',
+        'plural_model_label' => 'announcements',
+        'all_platforms' => 'All',
+        'columns' => [
+            'title' => 'Title',
+            'severity' => 'Severity',
+            'audience' => 'Audience',
+            'platforms' => 'Platforms',
+            'starts_at' => 'Starts at',
+            'ends_at' => 'Ends at',
+            'updated_by' => 'Changed by',
+            'updated_at' => 'Changed at',
+        ],
+        'fields' => [
+            'title' => 'Title (:locale)',
+            'body' => 'Body (:locale)',
+            'severity' => 'Severity',
+            'audience' => 'Audience',
+            'platforms' => 'Platforms',
+            'platforms_help' => 'Leave empty to show it on every platform.',
+            'dismissible' => 'Users can dismiss it',
+            'starts_at' => 'Starts at',
+            'ends_at' => 'Ends at',
+            'created_by' => 'Created by',
+            'created_at' => 'Created at',
+            'updated_by' => 'Changed by',
+            'updated_at' => 'Changed at',
+        ],
+        'severities' => [
+            'info' => 'Info',
+            'warning' => 'Warning',
+        ],
+        'audiences' => [
+            'everyone' => 'Everyone',
+            'guests' => 'Guests',
+            'signed_in' => 'Signed-in users',
+        ],
+        'platforms' => [
+            'ios' => 'iOS',
+            'android' => 'Android',
+            'web' => 'Web',
+        ],
+        'actions' => [
+            'create' => 'New announcement',
+            'delete' => [
+                'label' => 'Delete announcement',
+                'heading' => 'Delete this announcement?',
+                'description' => 'Users stop seeing it. It stays in the list of deleted records and cannot be'
+                    . ' published again.',
+                'success' => 'Announcement deleted',
+            ],
+        ],
+    ],
+
     'dashboard' => [
         'stats' => [
             'users' => 'Users',

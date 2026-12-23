@@ -257,6 +257,66 @@ return [
         ],
     ],
 
+    /*
+     * Announcements: time-boxed notices the app shows its users. Deleting one
+     * withdraws it and keeps the row.
+     */
+    'announcements' => [
+        'navigation_label' => 'Duyurular',
+        'model_label' => 'duyuru',
+        'plural_model_label' => 'duyurular',
+        'all_platforms' => 'Tümü',
+        'columns' => [
+            'title' => 'Başlık',
+            'severity' => 'Önem',
+            'audience' => 'Hedef kitle',
+            'platforms' => 'Platformlar',
+            'starts_at' => 'Başlangıç',
+            'ends_at' => 'Bitiş',
+            'updated_by' => 'Değiştiren',
+            'updated_at' => 'Değiştirilme tarihi',
+        ],
+        'fields' => [
+            'title' => 'Başlık (:locale)',
+            'body' => 'Metin (:locale)',
+            'severity' => 'Önem',
+            'audience' => 'Hedef kitle',
+            'platforms' => 'Platformlar',
+            'platforms_help' => 'Tüm platformlarda göstermek için boş bırakın.',
+            'dismissible' => 'Kullanıcılar kapatabilir',
+            'starts_at' => 'Başlangıç',
+            'ends_at' => 'Bitiş',
+            'created_by' => 'Oluşturan',
+            'created_at' => 'Oluşturulma tarihi',
+            'updated_by' => 'Değiştiren',
+            'updated_at' => 'Değiştirilme tarihi',
+        ],
+        'severities' => [
+            'info' => 'Bilgi',
+            'warning' => 'Uyarı',
+        ],
+        'audiences' => [
+            'everyone' => 'Herkes',
+            'guests' => 'Misafirler',
+            'signed_in' => 'Giriş yapmış kullanıcılar',
+        ],
+        'platforms' => [
+            'ios' => 'iOS',
+            'android' => 'Android',
+            'web' => 'Web',
+        ],
+        'actions' => [
+            'create' => 'Yeni duyuru',
+            'delete' => [
+                'label' => 'Duyuruyu sil',
+                'heading' => 'Bu duyuru silinsin mi?',
+                'description' => 'Kullanıcılar bu duyuruyu artık görmez. Silinen kayıtlar listesinde kalır ve'
+                    . ' yeniden yayımlanamaz.',
+                'success' => 'Duyuru silindi',
+            ],
+        ],
+    ],
+
     'dashboard' => [
         'stats' => [
             'users' => 'Kullanıcılar',
