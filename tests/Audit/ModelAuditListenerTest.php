@@ -9,6 +9,7 @@ use AnilcanCakir\MagicStarter\Enums\BillingEventType;
 use AnilcanCakir\MagicStarter\Enums\BillingSource;
 use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Models\AiModelOverride;
 use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Models\AiRunAttempt;
 use AnilcanCakir\MagicStarter\Models\BillingEvent;
@@ -322,6 +323,19 @@ final class ModelAuditListenerTest extends TestCase
         $run->update(['status' => AiRunStatus::SUCCEEDED, 'attempts_count' => 1]);
 
         $this->assertSame(0, Audit::query()->count());
+    }
+
+    public function test_a_model_settings_version_is_a_history_of_its_own_and_is_never_audited(): void
+    {
+        $this->migrate(true);
+        (require __DIR__ . '/../../database/migrations/create_users_table.php')->up();
+        (require __DIR__ . '/../../database/migrations/create_ai_model_overrides_table.php')->up();
+        (require __DIR__ . '/../../database/migrations/create_ai_model_settings_versions_table.php')->up();
+
+        $override = AiModelOverride::query()->create(['key' => 'photo.estimate']);
+        $override->versions()->create(['version' => 1, 'change' => 'reset']);
+
+        $this->assertSame([AiModelOverride::class], Audit::query()->pluck('auditable_type')->all());
     }
 
     public function test_a_device_code_is_a_credential_and_is_never_audited(): void

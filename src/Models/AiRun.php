@@ -32,6 +32,7 @@ use Illuminate\Support\Carbon;
  * @property string $feature
  * @property AiPromptSource $source
  * @property string|null $prompt_hash
+ * @property string|null $settings_hash
  * @property AiRunStatus $status
  * @property string|int|null $source_run_id
  * @property string|null $provider
@@ -77,6 +78,7 @@ class AiRun extends Model
         'feature',
         'source',
         'prompt_hash',
+        'settings_hash',
         'status',
         'source_run_id',
         'provider',

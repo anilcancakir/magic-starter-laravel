@@ -60,6 +60,7 @@ return [
         // \AnilcanCakir\MagicStarter\Features::releases(),
         // \AnilcanCakir\MagicStarter\Features::aiRuns(),
         // \AnilcanCakir\MagicStarter\Features::aiPrompts(),
+        // \AnilcanCakir\MagicStarter\Features::aiModels(),
         // \AnilcanCakir\MagicStarter\Features::remoteSwitches(),
         // \AnilcanCakir\MagicStarter\Features::campaigns(),
         // \AnilcanCakir\MagicStarter\Features::announcements(),
@@ -1798,6 +1799,23 @@ return [
             'extra_patterns' => [],
             'extra_keys' => [],
         ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | AI Model Settings
+    |--------------------------------------------------------------------------
+    |
+    | `max_tokens_cap` is the highest max tokens any registered AI task may be
+    | given, by its code defaults or from the admin panel, because an answer's
+    | length is what a call costs. A code default above it stops the application
+    | from booting, and a stored override above it is ignored. Read with this
+    | same value as a code default.
+    |
+    */
+
+    'ai_models' => [
+        'max_tokens_cap' => 32768,
     ],
 
     /*

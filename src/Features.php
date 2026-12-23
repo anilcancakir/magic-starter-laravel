@@ -242,6 +242,14 @@ class Features
     }
 
     /**
+     * Enable the AI model settings: staff choose a registered task's model, fallback and limits.
+     */
+    public static function aiModels(): string
+    {
+        return 'ai-models';
+    }
+
+    /**
      * Enable the remote switches: staff turn a registered capability off, and the server refuses its routes.
      */
     public static function remoteSwitches(): string
@@ -527,6 +535,14 @@ class Features
     public static function hasAiPromptFeatures(): bool
     {
         return static::enabled(static::aiPrompts());
+    }
+
+    /**
+     * Determine whether the AI model settings feature is enabled.
+     */
+    public static function hasAiModelFeatures(): bool
+    {
+        return static::enabled(static::aiModels());
     }
 
     /**

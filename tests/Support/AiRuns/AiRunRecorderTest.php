@@ -202,6 +202,113 @@ class AiRunRecorderTest extends TestCase
         $this->assertNull($this->recorder()->hit(new AiRunStart(feature: 'incident.analysis'), 1));
     }
 
+    public function test_the_settings_hash_is_stored_by_start_and_hit(): void
+    {
+        $this->migrateAiRuns();
+        $this->migrate('add_settings_hash_to_ai_runs_table.php');
+        $start = new AiRunStart(feature: 'incident.analysis', settingsHash: str_repeat('b', 64));
+
+        $run = $this->recorder()->start($start);
+        $hit = $this->recorder()->hit($start, $run);
+        $without = $this->recorder()->start(new AiRunStart(feature: 'incident.analysis'));
+
+        $this->assertSame(str_repeat('b', 64), AiRun::query()->findOrFail($run)->settings_hash);
+        $this->assertSame(str_repeat('b', 64), AiRun::query()->findOrFail($hit)->settings_hash);
+        $this->assertNull(AiRun::query()->findOrFail($without)->settings_hash);
+    }
+
+    public function test_an_app_without_the_settings_hash_column_keeps_recording_with_one_warning(): void
+    {
+        $this->migrateAiRuns();
+        Log::spy();
+        $start = new AiRunStart(
+            feature: 'incident.analysis',
+            promptHash: str_repeat('a', 64),
+            settingsHash: str_repeat('b', 64),
+        );
+
+        $run = $this->recorder()->start($start);
+        $hit = $this->recorder()->hit($start, $run);
+
+        $this->assertSame(str_repeat('a', 64), AiRun::query()->findOrFail($run)->prompt_hash);
+        $this->assertSame(AiRunStatus::CACHE_HIT, AiRun::query()->findOrFail($hit)->status);
+        Log::shouldNotHaveReceived('error');
+        Log::shouldHaveReceived('warning')
+            ->once()
+            ->withArgs(static fn (string $message, array $context): bool => $context['reason']
+                === 'ai_runs_settings_hash_missing');
+    }
+
+    public function test_a_run_with_a_hash_and_no_runs_table_warns_about_the_table_only(): void
+    {
+        Log::spy();
+
+        $this->assertNull($this->recorder()->start(new AiRunStart(
+            feature: 'incident.analysis',
+            settingsHash: str_repeat('b', 64),
+        )));
+
+        Log::shouldHaveReceived('warning')
+            ->once()
+            ->withArgs(static fn (string $message, array $context): bool => $context['reason']
+                === 'ai_runs_table_missing');
+    }
+
+    public function test_a_failed_hash_column_check_records_the_run_without_it_and_is_asked_again(): void
+    {
+        $this->migrateAiRuns();
+        $this->migrate('add_settings_hash_to_ai_runs_table.php');
+        Log::spy();
+        $checks = 0;
+        Schema::shouldReceive('hasTable')->andReturnTrue();
+        Schema::shouldReceive('hasColumn')->twice()->andReturnUsing(static function () use (&$checks): bool {
+            return ++$checks > 1
+                ? true
+                : throw new PDOException('server closed the connection');
+        });
+        $start = new AiRunStart(feature: 'incident.analysis', settingsHash: str_repeat('b', 64));
+
+        $unchecked = $this->recorder()->start($start);
+        $checked = $this->recorder()->start($start);
+
+        $this->assertNull(AiRun::query()->findOrFail($unchecked)->settings_hash);
+        $this->assertSame(str_repeat('b', 64), AiRun::query()->findOrFail($checked)->settings_hash);
+        Log::shouldHaveReceived('error')
+            ->once()
+            ->withArgs(static fn (string $message, array $context): bool => $context['table'] === 'ai_runs'
+                && $context['exception'] === 'server closed the connection');
+    }
+
+    public function test_a_worker_started_before_the_migration_stores_the_hash_once_it_has_run(): void
+    {
+        $this->migrateAiRuns();
+        $recorder = $this->recorder();
+        $start = new AiRunStart(feature: 'incident.analysis', settingsHash: str_repeat('b', 64));
+        $recorder->start($start);
+
+        $this->migrate('add_settings_hash_to_ai_runs_table.php');
+
+        $this->assertSame(
+            str_repeat('b', 64),
+            AiRun::query()->findOrFail($recorder->start($start))->settings_hash,
+        );
+    }
+
+    public function test_the_settings_hash_migration_runs_twice_and_rolls_back(): void
+    {
+        $this->migrateAiRuns();
+        $this->migrate('add_settings_hash_to_ai_runs_table.php');
+        $this->migrate('add_settings_hash_to_ai_runs_table.php');
+
+        $this->assertTrue(Schema::hasColumn('ai_runs', 'settings_hash'));
+        // Nothing filters runs by the hash, and building an index blocks inserts on a large table.
+        $this->assertFalse(Schema::hasIndex('ai_runs', ['settings_hash']));
+
+        (require __DIR__ . '/../../../database/migrations/add_settings_hash_to_ai_runs_table.php')->down();
+
+        $this->assertFalse(Schema::hasColumn('ai_runs', 'settings_hash'));
+    }
+
     public function test_a_failed_then_succeeded_run_folds_its_attempts_on_finish(): void
     {
         $this->migrateAiRuns();
