@@ -6,8 +6,11 @@ use AnilcanCakir\MagicStarter\Http\Requests\ReleasePushDeviceRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\StorePushDeviceStateRequest;
 use AnilcanCakir\MagicStarter\Models\PushDevice;
 use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Receives what a client's device knows about its own push delivery state.
@@ -33,6 +36,10 @@ class PushDeviceController
      * subscription belongs to one person at a time, and a shared or reissued id
      * must not go on vouching for whoever held it before. Answers 204: the client posts this as a side
      * effect of a lifecycle event and reads nothing back.
+     *
+     * The row is tied to the access token of the request, and goes with it.
+     *
+     * @throws AuthenticationException When the session ended while the request ran.
      */
     public function store(StorePushDeviceStateRequest $request): Response
     {
@@ -50,7 +57,13 @@ class PushDeviceController
 
         // A claim that lands while this runs deletes the account's devices, and
         // this one must not come back after it.
-        SignInStamp::guard($request->user(), function (Model $user) use ($attributes, $subscriptionId): void {
+        SignInStamp::guard($request->user(), function (Model $user) use (
+            $request,
+            $attributes,
+            $subscriptionId,
+        ): void {
+            $tokenId = $this->lockedTokenId($request);
+
             PushDevice::query()->updateOrCreate(
                 [
                     'user_id' => $user->getKey(),
@@ -66,6 +79,10 @@ class PushDeviceController
                     // the device's claim and a wrong device clock must not decide
                     // how long the row stays trusted.
                     'reported_at' => now(),
+                    // An application that has not run the migration yet has no such column.
+                    ...(Schema::hasColumn('push_devices', 'personal_access_token_id')
+                        ? ['personal_access_token_id' => $tokenId]
+                        : []),
                 ],
             );
         });
@@ -101,6 +118,31 @@ class PushDeviceController
         PushDevice::release($request->user(), $validated['subscription_id']);
 
         return response()->noContent();
+    }
+
+    /**
+     * The key of the access token the request came with, held until the row is
+     * written; null for a session that has none, such as Sanctum's cookie one.
+     *
+     * A session ended since the guard let the request in has deleted its
+     * devices already, and this one must not come back after it.
+     *
+     * @throws AuthenticationException When the token is gone.
+     */
+    private function lockedTokenId(Request $request): string|int|null
+    {
+        $user = $request->user();
+        $token = method_exists($user, 'currentAccessToken') ? $user->currentAccessToken() : null;
+
+        if (! $token instanceof Model || ! $token->exists) {
+            return null;
+        }
+
+        if ($token->newQuery()->whereKey($token->getKey())->sharedLock()->first() === null) {
+            throw new AuthenticationException;
+        }
+
+        return $token->getKey();
     }
 
     /**

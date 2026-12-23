@@ -200,8 +200,9 @@ jobs:
       # RemoteSwitch rides along: only PostgreSQL aborts the host's transaction on a failed statement.
       # MinimumBuild rides along: only PostgreSQL aborts a transaction on the read of a table not migrated yet.
       # AiModel rides along: its first-save race commits from a second connection, which SQLite cannot show.
+      # PushDevice rides along: a report locks its access token, and a second connection tries to delete it.
       - name: Run support tests
-        run: vendor/bin/phpunit --filter 'Support|AiRunResource|RewriteStoredClassNames|DeviceCode|MinimumBuild|RemoteSwitch|AiModel'
+        run: vendor/bin/phpunit --filter 'Support|AiRunResource|RewriteStoredClassNames|DeviceCode|MinimumBuild|RemoteSwitch|AiModel|PushDevice'
 
   lint:
     runs-on: ubuntu-latest

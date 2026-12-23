@@ -143,9 +143,10 @@ class PushTestController
         //    value, and a zero-recipient send is an HTTP 200 with an empty
         //    notification id that the channel reports without throwing
         //    (`OneSignalChannel::send()`), deliberately, since it is not
-        //    retryable. Somebody with no registered device is exactly the person
-        //    this endpoint is for, and telling them their push was delivered is
-        //    the one answer that sends them looking in the wrong place.
+        //    retryable. For somebody with no registered device the channel sends
+        //    nothing at all. That is exactly the person this endpoint is for, and
+        //    telling them their push was delivered is the one answer that sends
+        //    them looking in the wrong place.
         return response()->json(['accepted' => true], 202);
     }
 
@@ -183,9 +184,9 @@ class PushTestController
             /**
              * Build the OneSignal payload.
              *
-             * The channel forces `app_id` and applies the notifiable's
-             * `external_id` alias, so this carries only what to show and what to
-             * hand the app. The text is caller-authored in whatever language the
+             * The channel forces `app_id` and addresses the caller's registered
+             * devices, so this carries only what to show and what to hand the
+             * app. The text is caller-authored in whatever language the
              * caller wrote it, so it is not translated; it goes in the `en` slot
              * because OneSignal requires that entry as the fallback.
              *

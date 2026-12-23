@@ -10,10 +10,11 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Default action for revoking a user's Sanctum tokens.
  *
- * Revoking every token also drops the account's `push_devices` rows: a device
- * that is signed out can no longer withdraw its own, and a row left behind
- * counts as reachable for a day. Revoking one token keeps them, because a row
- * does not say which token its device holds.
+ * A `push_devices` row goes with the token its device reported on, by the
+ * foreign key between them. Revoking every token also drops the rows tied to
+ * none: a device that is signed out can no longer withdraw its own, and a row
+ * left behind is still sent to. Revoking one token leaves those, because
+ * nothing says which device holds it.
  */
 class RevokeApiTokens implements RevokesApiTokens
 {
