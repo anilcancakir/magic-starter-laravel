@@ -94,7 +94,7 @@ class AnnouncementForm
     }
 
     /**
-     * One input per supported locale, the default locale required.
+     * One input per locale a notice may carry, the default locale required.
      *
      * @param  Closure(string): (TextInput|Textarea)  $input  Builds the bare input for a state path.
      * @return list<TextInput|Textarea>
@@ -103,7 +103,7 @@ class AnnouncementForm
     {
         $defaultLocale = (string) config('magic-starter.defaults.locale');
 
-        return collect((array) config('magic-starter.supported_locales'))
+        return collect(Announcement::locales())
             ->map(static fn (string $locale): TextInput|Textarea => $input($field . '.' . $locale)
                 ->label(__('magic-starter::admin_misc.announcements.fields.' . $field, [
                     'locale' => mb_strtoupper($locale),

@@ -25,7 +25,7 @@ class UpdateAnnouncement implements UpdatesAnnouncements
      * @param  Model  $announcement  The announcement to update.
      * @param  array<string, mixed>  $input  The announcement data.
      *
-     * @throws ValidationException
+     * @throws ValidationException Also when a model event of the app stopped the write.
      */
     public function update(Authenticatable $user, Model $announcement, array $input): void
     {
@@ -44,7 +44,12 @@ class UpdateAnnouncement implements UpdatesAnnouncements
                 ]);
             }
 
-            $stored->update($attributes);
+            if (! $stored->update($attributes)) {
+                throw ValidationException::withMessages([
+                    'announcement' => __('magic-starter::admin_misc.announcements.stopped'),
+                ]);
+            }
+
             $announcement->setRawAttributes($stored->getAttributes(), true);
         });
     }

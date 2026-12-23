@@ -27,17 +27,25 @@ class CreateAnnouncement implements CreatesAnnouncements
      * @param  array<string, mixed>  $input  The announcement data.
      * @return Model The created announcement.
      *
-     * @throws ValidationException
+     * @throws ValidationException Also when a model event of the app stopped the write.
      */
     public function create(Authenticatable $user, array $input): Model
     {
         $actor = Announcement::actorKey($user);
 
-        return Announcement::query()->create([
+        $announcement = Announcement::query()->create([
             ...$this->attributes($input),
             'created_by' => $actor,
             'updated_by' => $actor,
         ]);
+
+        if (! $announcement->exists) {
+            throw ValidationException::withMessages([
+                'announcement' => __('magic-starter::admin_misc.announcements.stopped'),
+            ]);
+        }
+
+        return $announcement;
     }
 
     /**
@@ -55,10 +63,7 @@ class CreateAnnouncement implements CreatesAnnouncements
     {
         // 1. The default locale is required, the other supported ones are optional, any other is refused.
         $defaultLocale = (string) config('magic-starter.defaults.locale');
-        $locales = array_values(array_unique([
-            $defaultLocale,
-            ...(array) config('magic-starter.supported_locales'),
-        ]));
+        $locales = Announcement::locales();
         $textRules = [];
 
         foreach ($locales as $locale) {

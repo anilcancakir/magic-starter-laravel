@@ -35,7 +35,7 @@ final class AnnouncementFeed
         // 2. Each audience is decided once, however many notices share it: a host resolver may query.
         $included = [];
 
-        foreach ($live->pluck('audience')->unique() as $audience) {
+        foreach ($live->pluck('audience')->uniqueStrict() as $audience) {
             $included[$audience] = AnnouncementAudiences::includes($audience, $user);
         }
 

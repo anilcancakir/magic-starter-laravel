@@ -12,6 +12,8 @@ use AnilcanCakir\MagicStarter\Models\Announcement;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteTeam;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
+use DateTime;
+use DateTimeImmutable;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Schema\Blueprint;
@@ -231,6 +233,68 @@ class AnnouncementActionsTest extends TestCase
         app(UpdatesAnnouncements::class)->update($this->staff(), $stale, $this->input());
 
         $this->assertSame(['en' => 'Maintenance'], Announcement::query()->sole()->title);
+    }
+
+    public function test_the_window_accepts_native_date_objects(): void
+    {
+        $announcement = $this->create($this->staff(), [
+            'starts_at' => new DateTimeImmutable('2027-01-10T08:00:00+03:00'),
+            'ends_at' => new DateTime('2027-01-10T09:00:00+03:00'),
+        ])->fresh();
+
+        $this->assertSame('2027-01-10T05:00:00Z', $announcement->starts_at->toIso8601ZuluString());
+        $this->assertSame('2027-01-10T06:00:00Z', $announcement->ends_at->toIso8601ZuluString());
+    }
+
+    public function test_a_create_the_app_stops_is_refused(): void
+    {
+        Announcement::creating(static fn (): bool => false);
+
+        $this->assertRefused('announcement', fn () => $this->create($this->staff()));
+
+        $this->assertSame(0, Announcement::query()->count());
+    }
+
+    public function test_an_update_the_app_stops_is_refused_and_leaves_the_copy_alone(): void
+    {
+        $announcement = $this->create($this->staff());
+        Announcement::updating(static fn (): bool => false);
+
+        $this->assertRefused('announcement', fn () => app(UpdatesAnnouncements::class)->update(
+            $this->staff(),
+            $announcement,
+            $this->input(['title' => ['en' => 'Moved']]),
+        ));
+
+        $this->assertSame(['en' => 'Maintenance'], $announcement->title);
+        $this->assertSame(['en' => 'Maintenance'], $announcement->fresh()->title);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function withdrawalEvents(): array
+    {
+        return [
+            'recording who withdrew it' => ['updating'],
+            'the soft delete' => ['deleting'],
+        ];
+    }
+
+    #[DataProvider('withdrawalEvents')]
+    public function test_a_withdrawal_the_app_stops_is_refused_and_writes_nothing(string $event): void
+    {
+        $author = $this->staff();
+        $announcement = $this->create($author);
+        Announcement::{$event}(static fn (): bool => false);
+
+        $this->assertRefused(
+            'announcement',
+            fn () => app(DeletesAnnouncements::class)->delete($this->staff(), $announcement),
+        );
+
+        $this->assertFalse($announcement->trashed());
+        $this->assertSame($author->getKey(), Announcement::query()->sole()->updated_by);
     }
 
     /**

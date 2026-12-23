@@ -276,6 +276,7 @@ return [
         'model_label' => 'announcement',
         'plural_model_label' => 'announcements',
         'withdrawn' => 'This announcement was deleted, so it cannot be changed.',
+        'stopped' => 'The application stopped this change, so nothing was saved.',
         'all_platforms' => 'All',
         'columns' => [
             'title' => 'Title',

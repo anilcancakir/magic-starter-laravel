@@ -278,6 +278,7 @@ return [
         'model_label' => 'duyuru',
         'plural_model_label' => 'duyurular',
         'withdrawn' => 'Bu duyuru silindiği için değiştirilemez.',
+        'stopped' => 'Uygulama bu değişikliği durdurdu, hiçbir şey kaydedilmedi.',
         'all_platforms' => 'Tümü',
         'columns' => [
             'title' => 'Başlık',

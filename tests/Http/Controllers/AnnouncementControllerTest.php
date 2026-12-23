@@ -239,6 +239,21 @@ class AnnouncementControllerTest extends TestCase
         $this->assertSame(['everyone', 'guests'], $this->titles());
     }
 
+    /**
+     * Sanctum asks the session guard before it reads the header, so with a session on the
+     * route the caller is whoever that session signed in, as on the `auth:sanctum` routes.
+     */
+    public function test_a_first_party_session_is_signed_in_whatever_token_comes_with_it(): void
+    {
+        $this->announceForEachAudience();
+        $this->actingAs($this->user(), 'web');
+
+        $this->assertSame(['everyone', 'signed_in'], $this->titles());
+
+        $this->withToken('not-a-token');
+        $this->assertSame(['everyone', 'signed_in'], $this->titles());
+    }
+
     public function test_the_audience_cannot_be_asked_for(): void
     {
         $this->announceForEachAudience();
@@ -339,6 +354,16 @@ class AnnouncementControllerTest extends TestCase
 
         $this->assertCount(4, $this->titles());
         $this->assertSame(['paid'], $asked);
+    }
+
+    public function test_audiences_that_only_look_like_the_same_number_are_decided_apart(): void
+    {
+        config(['magic-starter.announcements.audiences' => ['01' => 'Padded', '1' => 'Plain']]);
+        $this->bindResolver(static fn (?Authenticatable $user, string $audience): bool => $audience === '01');
+        $this->announce(['title' => ['en' => 'padded'], 'audience' => '01']);
+        $this->announce(['title' => ['en' => 'plain'], 'audience' => '1']);
+
+        $this->assertSame(['padded'], $this->titles());
     }
 
     public function test_a_host_audience_is_hidden_without_a_resolver_or_once_it_is_no_longer_listed(): void

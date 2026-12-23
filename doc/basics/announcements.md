@@ -46,11 +46,15 @@ Announcements are opt-in:
 ],
 ```
 
-Run `php artisan magic-starter:install --features=announcements` to publish the migration, then `php artisan migrate`. To publish it by hand, use the `magic-starter-migrations` tag:
+Run `php artisan magic-starter:install --features=announcements` to publish the migration, then `php artisan migrate`. To add it by hand, copy the one file:
 
 ```bash
-php artisan vendor:publish --tag=magic-starter-migrations
+cp vendor/anilcancakir/magic-starter-laravel/database/migrations/create_announcements_table.php \
+    "database/migrations/$(date +%Y_%m_%d_%H%M%S)_create_announcements_table.php"
+php artisan migrate
 ```
+
+Do not publish the `magic-starter-migrations` tag for this, because that tag publishes the migrations of every feature.
 
 While the feature is off, the route is not registered and the panel shows no resource. The public settings endpoint reports `features.announcements`, so a client can tell whether to ask.
 
@@ -121,6 +125,7 @@ Returns the notices live now for the caller, newest first by `starts_at`. The ro
 
 - A notice is live from `starts_at` on and until just before `ends_at`.
 - The audience comes from the token and never from a parameter. A valid bearer token makes the caller signed in. No token, an invalid one, an expired one and one without the `required_ability` all read as a guest; none of them answers 401.
+- An app whose `magic-starter.route_middleware` starts a session (Sanctum's stateful middleware for a first-party web app) has its session user signed in here too, whatever token the request carries, as on every route behind `auth:sanctum`.
 - A [guest account](authentication.md) counts as a guest, although it holds a token.
 - With `platform` absent or not one of the three values, only notices without a platform filter are returned.
 - The text is in the request's locale (`app()->getLocale()`). A locale that is not in `magic-starter.supported_locales`, or that staff left empty, gets the `defaults.locale` text. The package sets no locale itself: put the middleware that does into `magic-starter.route_middleware`.
@@ -214,6 +219,8 @@ $this->app->bind(CreatesAnnouncements::class, \App\Actions\CreateAnnouncement::c
 ```
 
 Bind in `register()`, not `boot()`. The default update action validates through the default create action, so bind both when you change the rules. The actions do not check who calls them: the panel's gate does, so authorise the user yourself before you call one from your own code.
+
+A model event of your app that returns `false` stops the write. The default actions then store nothing and throw a `ValidationException`, which the panel shows as a notification.
 
 <a name="gotchas"></a>
 ## Gotchas

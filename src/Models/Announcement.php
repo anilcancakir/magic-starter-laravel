@@ -8,6 +8,7 @@ use AnilcanCakir\MagicStarter\Enums\AnnouncementSeverity;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Support\ConditionallyUsesUuids;
 use Carbon\CarbonInterface;
+use DateTimeInterface;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -87,7 +88,7 @@ class Announcement extends Model
     }
 
     /**
-     * @return Attribute<Carbon, CarbonInterface|string>
+     * @return Attribute<Carbon, DateTimeInterface|string>
      */
     protected function startsAt(): Attribute
     {
@@ -95,7 +96,7 @@ class Announcement extends Model
     }
 
     /**
-     * @return Attribute<Carbon, CarbonInterface|string>
+     * @return Attribute<Carbon, DateTimeInterface|string>
      */
     protected function endsAt(): Attribute
     {
@@ -156,6 +157,19 @@ class Announcement extends Model
     }
 
     /**
+     * The locales a notice may carry text in: the supported ones, and the default one listed there or not.
+     *
+     * @return list<string>
+     */
+    public static function locales(): array
+    {
+        return array_values(array_unique([
+            ...(array) config('magic-starter.supported_locales'),
+            (string) config('magic-starter.defaults.locale'),
+        ]));
+    }
+
+    /**
      * The key to record for an actor, or null when it is not of the user model the columns point at.
      */
     public static function actorKey(Authenticatable $actor): string|int|null
@@ -189,13 +203,15 @@ class Announcement extends Model
     /**
      * A `datetime` cast would drop the offset on write and read the column in `app.timezone`.
      *
-     * @return Attribute<Carbon, CarbonInterface|string>
+     * @return Attribute<Carbon, DateTimeInterface|string>
      */
     private function utcMoment(): Attribute
     {
         return Attribute::make(
             get: static fn (?string $value): ?Carbon => $value === null ? null : Carbon::parse($value, 'UTC'),
-            set: static fn (CarbonInterface|string $value): string => Carbon::parse($value)->utc()->toDateTimeString(),
+            set: static fn (DateTimeInterface|string $value): string => Carbon::parse($value)
+                ->utc()
+                ->toDateTimeString(),
         )->withoutObjectCaching();
     }
 }

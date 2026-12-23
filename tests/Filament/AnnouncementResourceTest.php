@@ -15,6 +15,7 @@ use AnilcanCakir\MagicStarter\Models\Announcement;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Panel;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Carbon;
@@ -136,6 +137,40 @@ class AnnouncementResourceTest extends FilamentTestCase
             ->assertHasFormErrors(['ends_at']);
 
         $this->assertSame(0, Announcement::query()->count());
+    }
+
+    public function test_the_default_locale_has_its_inputs_although_it_is_not_a_supported_one(): void
+    {
+        config()->set('magic-starter.defaults.locale', 'fr');
+        config()->set('magic-starter.supported_locales', ['en', 'tr']);
+
+        Livewire::actingAs($this->staff())->test(CreateAnnouncement::class)
+            ->assertFormFieldExists('title.fr', static fn (TextInput $input): bool => $input->isRequired())
+            ->assertFormFieldExists('title.tr', static fn (TextInput $input): bool => ! $input->isRequired())
+            ->fillForm([
+                'title' => ['fr' => 'Entretien'],
+                'body' => ['fr' => 'De retour bientôt.'],
+                'starts_at' => '2027-01-10 05:00:00',
+                'ends_at' => '2027-01-10 06:00:00',
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame(['fr' => 'Entretien'], Announcement::query()->sole()->title);
+    }
+
+    public function test_a_write_the_app_stops_is_not_audited_as_done(): void
+    {
+        Event::fake([AdminActionPerformed::class]);
+        $announcement = Announcement::factory()->create();
+        Announcement::updating(static fn (): bool => false);
+
+        Livewire::actingAs($this->staff())->test(EditAnnouncement::class, ['record' => $announcement->getKey()])
+            ->callAction('delete')
+            ->assertNotified(__('magic-starter::admin_misc.announcements.stopped'));
+
+        $this->assertNotSoftDeleted($announcement);
+        Event::assertNotDispatched(AdminActionPerformed::class);
     }
 
     /**
