@@ -127,6 +127,8 @@ Database notifications with listing, unread count, mark one or all as read and d
 
 Billing sells subscriptions on two rails and keeps one entitlement for both: the card rail is Stripe through Laravel Cashier, the store rail is the App Store and Google Play through RevenueCat. `magic-starter.billing.billable` names what you bill, `user` or `team`, and the entitlement columns, the Cashier customer columns and the `subscriptions` foreign key all land on that table, with keys that follow `use_uuids`. `billing:manifest` prints what Stripe, the stores and RevenueCat have to hold, and `billing:doctor` checks that they hold it; the package never changes a vendor's configuration.
 
+To keep a row per App Store or Google Play purchase and refund, consumables included, bind `Contracts\RecordsStoreTransaction`; the default discards them.
+
 > [!WARNING]
 > **Do not run `php artisan vendor:publish --tag=cashier-migrations`.** Cashier's migrations hard-code the `users` table and integer keys, so they put the customer columns on the wrong table under team billing and break `subscription_items` under UUID keys. `magic-starter:install` publishes the package's own three replacements in dependency order.
 

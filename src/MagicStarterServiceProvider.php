@@ -179,6 +179,11 @@ class MagicStarterServiceProvider extends ServiceProvider
         // writer before it decides to switch billing on.
         $this->app->bind(Contracts\WritesEntitlement::class, Actions\WriteEntitlement::class);
 
+        // Where a verified store purchase goes. The default discards it: the
+        // package ships no table for a purchase history, so a consumer that
+        // wants one binds its own.
+        $this->app->bind(Contracts\RecordsStoreTransaction::class, Actions\DiscardStoreTransaction::class);
+
         // The operator side of billing, bound beside the writer it writes
         // through and unconditionally for the same reason: a consumer binds its
         // own before switching the panel's billing actions on.
