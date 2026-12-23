@@ -188,6 +188,44 @@ class BillingManifestCommandTest extends TestCase
         $this->assertSame('CASHIER_PRICE_PRO_ANNUAL', $annual['env_key']);
     }
 
+    public function test_a_quarterly_product_is_spelt_for_every_vendor(): void
+    {
+        config(['magic-starter.billing.products.pro_quarterly' => [
+            'type' => 'subscription',
+            'tier' => 'pro',
+            'cycle' => 'quarterly',
+            'prices' => [
+                'web' => [
+                    'USD' => 7900,
+                ],
+            ],
+            'refs' => [
+                'stripe_price' => 'price_pro_quarterly',
+                'app_store' => 'com.example.pro.quarterly',
+                'play' => 'pro_sub:quarterly',
+            ],
+        ]]);
+
+        $manifest = $this->manifest();
+
+        $appStore = $this->entry($manifest['app_store']['products'], 'key', 'pro_quarterly');
+        $this->assertSame('THREE_MONTHS', $appStore['period']);
+        $this->assertSame('Pro Quarterly', $appStore['reference_name']);
+
+        $play = $this->entry($manifest['play']['subscriptions'], 'product_id', 'pro_sub');
+        $basePlan = $this->entry($play['base_plans'], 'key', 'pro_quarterly');
+        $this->assertSame('quarterly', $basePlan['base_plan_id']);
+        $this->assertSame('P3M', $basePlan['billing_period']);
+
+        $stripe = $this->entry($manifest['stripe']['products'], 'tier', 'pro');
+        $this->assertSame(
+            ['interval' => 'month', 'interval_count' => 3],
+            $this->entry($stripe['prices'], 'key', 'pro_quarterly')['recurring'],
+        );
+        // Monthly keeps its old shape: Stripe reads an absent count as 1.
+        $this->assertSame(['interval' => 'month'], $this->entry($stripe['prices'], 'key', 'pro_monthly')['recurring']);
+    }
+
     public function test_env_reports_presence_and_never_a_value(): void
     {
         config([

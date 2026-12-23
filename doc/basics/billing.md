@@ -124,7 +124,7 @@ A product entry:
 |-------|---------|
 | `type` | `subscription`, `consumable`, `non_consumable` or `physical`. Only subscriptions are sold today; the other types validate, and nothing sells them yet. |
 | `tier` | A `tier_order` id. Required for a subscription. |
-| `cycle` | `monthly` or `annual`. Required for a subscription. |
+| `cycle` | `monthly`, `quarterly` (every three months) or `annual`. Required for a subscription. |
 | `credits` | Optional integer a one-off purchase grants. |
 | `prices` | `channel => currency => amount in minor units`. See [Prices](#prices). |
 | `refs` | Each rail's id for the product: `stripe_price`, `app_store`, `play`. See [Store Ids](#store-ids). |
@@ -135,7 +135,7 @@ A product entry:
 
 - A leftover `plans`, `prices` or `store_products` key, even empty. The message names where its content moved: `tiers` and `tier_order`, `refs.stripe_price`, and `refs.app_store` and `refs.play`. There is no alias.
 - An empty `tier_order`.
-- A product with an unknown `type` or a `sellable` that is not a boolean, or a subscription with no tier, a tier outside `tier_order`, or a `cycle` that is not `monthly` or `annual`.
+- A product with an unknown `type` or a `sellable` that is not a boolean, or a subscription with no tier, a tier outside `tier_order`, or a `cycle` that is not `monthly`, `quarterly` or `annual`.
 - A `trial_days` that is not a whole number of 0 or more, is above `730` (Stripe's longest trial), or is non-zero on a product that is not a subscription. `1` is accepted; the trial is sent as `trial_period_days`, so it starts when the customer completes Checkout.
 - A `prices` entry that is not a known channel (`web`, `app_store`, `play`) mapping a three-letter currency code to a whole amount of 0 or more.
 - A `refs.play` that is not exactly `<subscription_id>:<base_plan_id>`, or a `refs.app_store` containing `:`.
@@ -708,10 +708,10 @@ Prints every vendor object the catalogue needs. `--section` is one of `app_store
 
 | Section | Holds |
 |---------|-------|
-| `app_store` | One `subscription_group` and a product per subscription: `product_id`, `reference_name`, `period` (`ONE_MONTH`, `ONE_YEAR`), `group_level` (the highest tier is level 1) and `prices`. |
-| `play` | A subscription per tier, `base_plans` per cycle with `billing_period` (`P1M`, `P1Y`) and `prices`. |
+| `app_store` | One `subscription_group` and a product per subscription: `product_id`, `reference_name`, `period` (`ONE_MONTH`, `THREE_MONTHS`, `ONE_YEAR`), `group_level` (the highest tier is level 1) and `prices`. |
+| `play` | A subscription per tier, `base_plans` per cycle with `billing_period` (`P1M`, `P3M`, `P1Y`) and `prices`. |
 | `revenuecat` | `apps`, `products` (one per store id), an `entitlements` row per paid tier (lookup key is the tier id), the `default` offering with one package per product key, and the `webhook` URL with its HMAC instruction. |
-| `stripe` | A product per tier and, per product key, a price whose `lookup_key` is that key, with `currency`, `unit_amount`, `currency_options`, `recurring.interval` and the `env_key` to fill. |
+| `stripe` | A product per tier and, per product key, a price whose `lookup_key` is that key, with `currency`, `unit_amount`, `currency_options`, `recurring.interval` (plus `recurring.interval_count` when it is above 1: `quarterly` is `month` with a count of 3) and the `env_key` to fill. |
 | `env` | Each rail variable as `present` or `absent`. |
 
 Only subscriptions appear, and a product marked `sellable: false` is left out.

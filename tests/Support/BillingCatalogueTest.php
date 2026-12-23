@@ -102,6 +102,20 @@ class BillingCatalogueTest extends TestCase
 
         $this->assertStringContainsString('[pro_monthly]', $message);
         $this->assertStringContainsString('cycle', $message);
+        $this->assertStringContainsString('[monthly, quarterly, annual]', $message);
+    }
+
+    public function test_a_quarterly_subscription_is_accepted(): void
+    {
+        config(['magic-starter.billing.products.pro_quarterly' => [
+            'type' => 'subscription',
+            'tier' => 'pro',
+            'cycle' => 'quarterly',
+        ]]);
+
+        BillingCatalogue::validate();
+
+        $this->assertSame(BillingCycle::QUARTERLY, BillingCatalogue::product('pro_quarterly')['cycle'] ?? null);
     }
 
     public function test_a_subscription_for_an_unranked_tier_is_refused(): void

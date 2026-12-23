@@ -63,7 +63,7 @@ class StripePriceReaderTest extends TestCase
                 'lookup_key' => 'pro_annual',
                 'currency' => 'usd',
                 'unit_amount' => 29000,
-                'recurring' => ['interval' => 'year'],
+                'recurring' => ['interval' => 'year', 'interval_count' => 1],
                 'currency_options' => [
                     'usd' => ['unit_amount' => 29000],
                     'try' => ['unit_amount' => 499000],
@@ -80,6 +80,17 @@ class StripePriceReaderTest extends TestCase
                 'recurring' => null,
                 'currency_options' => [
                     'usd' => ['unit_amount' => 500],
+                ],
+            ],
+            [
+                'id' => 'price_pro_quarterly',
+                'object' => 'price',
+                'lookup_key' => 'pro_quarterly',
+                'currency' => 'usd',
+                'unit_amount' => 7900,
+                'recurring' => ['interval' => 'month', 'interval_count' => 3],
+                'currency_options' => [
+                    'usd' => ['unit_amount' => 7900],
                 ],
             ],
             [
@@ -112,6 +123,7 @@ class StripePriceReaderTest extends TestCase
                         'eur' => null,
                     ],
                     'interval' => 'year',
+                    'interval_count' => 1,
                 ],
                 'setup_fee' => [
                     'id' => 'price_one_off',
@@ -121,6 +133,17 @@ class StripePriceReaderTest extends TestCase
                         'usd' => 500,
                     ],
                     'interval' => null,
+                    'interval_count' => null,
+                ],
+                'pro_quarterly' => [
+                    'id' => 'price_pro_quarterly',
+                    'currency' => 'usd',
+                    'unit_amount' => 7900,
+                    'currency_options' => [
+                        'usd' => 7900,
+                    ],
+                    'interval' => 'month',
+                    'interval_count' => 3,
                 ],
             ],
             $prices,

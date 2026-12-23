@@ -777,11 +777,15 @@ class BillingDoctorCommand extends Command
             );
         }
 
-        if ($remote['interval'] !== $expected['recurring']['interval']) {
+        $interval = $expected['recurring']['interval'];
+        $intervalCount = $expected['recurring']['interval_count'] ?? 1;
+
+        // The interval alone cannot tell a price billed every three months from a monthly one.
+        if ($remote['interval'] !== $interval || $remote['interval_count'] !== $intervalCount) {
             $problems[] = sprintf(
                 'interval is [%s], expected [%s]',
-                $remote['interval'] ?? 'none',
-                $expected['recurring']['interval'],
+                $this->stripePeriod($remote['interval'], $remote['interval_count']),
+                $this->stripePeriod($interval, $intervalCount),
             );
         }
 
@@ -1107,6 +1111,18 @@ class BillingDoctorCommand extends Command
     private function sellsOnTheCardRail(): bool
     {
         return $this->webSellable() !== [];
+    }
+
+    /**
+     * A Stripe billing period as a finding words it: `month`, `3 months`, or `none` for a one-off price.
+     */
+    private function stripePeriod(?string $interval, ?int $intervalCount): string
+    {
+        if ($interval === null) {
+            return 'none';
+        }
+
+        return $intervalCount > 1 ? "{$intervalCount} {$interval}s" : $interval;
     }
 
     private function listsStoreIds(): bool

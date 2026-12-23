@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **A product can be billed every three months.** Set `cycle` to `quarterly` in `magic-starter.billing.products`. `billing:manifest` spells it `THREE_MONTHS` for App Store Connect, `P3M` for a Play base plan and `month` with `interval_count` 3 for Stripe, and `GET billing` and `GET billing/plans` send `quarterly`, which needs a client that knows the word. Monthly and annual manifests and payloads are unchanged. (`src/Enums/BillingCycle.php`, `src/Support/BillingManifest.php`, `config/magic-starter.php`, `doc/basics/billing.md`, `resources/boost/skills/magic-starter-development/references/billing-setup.md`)
+
+### Fixed
+
+- **`billing:doctor --remote` compares the Stripe interval count, not only the interval.** A price billed every two, three or six months passed as monthly, and one billed every few years as annual. It is now an `error` such as `interval is [3 months], expected [month]`, so a configuration that passed with such a price reports it. A custom `StripePriceReader` has to return `interval_count` beside `interval`. (`src/Console/BillingDoctorCommand.php`, `src/Support/StripePriceReader.php`)
+
 ## [1.3.0] - 2026-12-22
 
 ### Added

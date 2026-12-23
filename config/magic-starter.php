@@ -745,7 +745,7 @@ return [
     |
     |   'type'    subscription | consumable | non_consumable | physical
     |   'tier'    a 'tier_order' id; required for a subscription
-    |   'cycle'   monthly | annual; required for a subscription. A tier is not
+    |   'cycle'   monthly | quarterly | annual; required for a subscription. A tier is not
     |             a price: sold both ways it is two products, and a checkout
     |             names the product KEY so the customer is charged the figure
     |             the screen showed them.

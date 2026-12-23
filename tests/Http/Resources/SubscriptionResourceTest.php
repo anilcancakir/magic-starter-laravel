@@ -216,6 +216,12 @@ class SubscriptionResourceTest extends TestCase
 
         $this->assertSame('monthly', $this->wire($this->rawSubject())['cycle']);
 
+        config(['magic-starter.billing.products' => [
+            'pro' => $this->stripeSubscription('quarterly', 'price_pro'),
+        ]]);
+
+        $this->assertSame('quarterly', $this->wire($this->rawSubject())['cycle']);
+
         // A store product id: a real subscription, on a rail whose cycle this
         // catalogue has no entry for. Null, never a guess.
         $this->assertNull($this->wire($this->rawSubject(overrides: [
