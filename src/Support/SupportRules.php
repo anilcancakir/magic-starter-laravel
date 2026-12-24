@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Support;
 
 use AnilcanCakir\MagicStarter\Enums\SupportConversationSource;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Enum;
 
 /**
  * The one source of the validation rules for what a customer writes to support.
@@ -226,6 +227,41 @@ final class SupportRules
             ...($attachments ? SupportAttachmentRules::attachments() : []),
             ...($clientContext ? self::clientContext() : []),
             ...($pageContext ? self::pageContext() : []),
+        ];
+    }
+
+    /**
+     * The sentences the support form requests answer in place of the framework's, which name keys the form
+     * does not show. A body that is `required` rather than `required_without` belongs to a door that takes
+     * no files, so its sentence offers none. A rule left out here keeps the framework's sentence.
+     *
+     * @return array<string, string>
+     */
+    public static function messages(): array
+    {
+        $line = static fn (string $key): string => (string) __("magic-starter::support.validation.{$key}");
+
+        return [
+            'topic.required_without' => $line('topic'),
+            'topic.string' => $line('topic'),
+            'topic.max' => $line('topic'),
+            'topic.in' => $line('topic'),
+            'body.required' => $line('body_required'),
+            'body.required_without' => $line('body_or_file_required'),
+            'body.string' => $line('body_required'),
+            'body.max' => $line('body_too_long'),
+            'attachments.array' => $line('request'),
+            'attachments.max' => $line('too_many_files'),
+            'attachments.*.uploaded' => $line('file_not_uploaded'),
+            'attachments.*.file' => $line('file_required'),
+            'attachments.*.mimes' => $line('file_type'),
+            'attachments.*.extensions' => $line('file_type'),
+            'attachments.*.max' => $line('file_too_large'),
+            // Set by the client app, not typed by anyone, so there is no field to name.
+            'source.' . Enum::class => $line('request'),
+            'client_context.array' => $line('request'),
+            'client_context.*.string' => $line('request'),
+            'client_context.*.max' => $line('request'),
         ];
     }
 

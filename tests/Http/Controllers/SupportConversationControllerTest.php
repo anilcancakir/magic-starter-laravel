@@ -249,6 +249,79 @@ class SupportConversationControllerTest extends TestCase
         $this->assertSame(1, SupportMessage::query()->count());
     }
 
+    #[DataProvider('refusalLocales')]
+    public function test_an_empty_conversation_and_reply_are_refused_in_words_that_offer_no_file(
+        string $locale,
+        string $topic,
+        string $body,
+    ): void {
+        $opener = $this->user('opener@example.com', self::TEAM);
+        $conversation = $this->openAs($opener);
+        $this->app->setLocale($locale);
+
+        $this->actingAs($opener, 'sanctum');
+        $open = $this->postJson('/support/conversations', [])->assertUnprocessable();
+        $reply = $this->postJson("/support/conversations/{$conversation->getKey()}/messages", [])
+            ->assertUnprocessable();
+
+        $this->assertEquals([
+            'body' => [
+                $body,
+            ],
+            'topic' => [
+                $topic,
+            ],
+        ], $open->json('errors'));
+        $this->assertSame([
+            'body' => [
+                $body,
+            ],
+        ], $reply->json('errors'));
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string, 2: string}>
+     */
+    public static function refusalLocales(): array
+    {
+        return [
+            'English' => [
+                'en',
+                'Choose a topic.',
+                'Write a message.',
+            ],
+            'Turkish' => [
+                'tr',
+                'Bir konu seçin.',
+                'Bir mesaj yazın.',
+            ],
+        ];
+    }
+
+    public function test_a_refused_value_the_app_sends_by_itself_is_not_named_to_the_customer(): void
+    {
+        $opener = $this->user('opener@example.com', self::TEAM);
+
+        $this->actingAs($opener, 'sanctum');
+        $response = $this->postJson('/support/conversations', [
+            'topic' => 'gossip',
+            'body' => str_repeat('a', 51),
+            'source' => 'public_form',
+        ])->assertUnprocessable();
+
+        $this->assertEquals([
+            'body' => [
+                'Your message is too long. The limit is 50 characters.',
+            ],
+            'topic' => [
+                'Choose a topic.',
+            ],
+            'source' => [
+                'Your message could not be sent. Please try again.',
+            ],
+        ], $response->json('errors'));
+    }
+
     public function test_a_staff_note_never_appears(): void
     {
         $opener = $this->user('opener@example.com', self::TEAM);

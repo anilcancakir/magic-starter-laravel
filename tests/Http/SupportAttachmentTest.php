@@ -23,6 +23,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Application;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
@@ -249,7 +250,7 @@ class SupportAttachmentTest extends TestCase
 
         $response->assertUnprocessable()
             ->assertJsonValidationErrors([
-                'attachments.0' => 'invalid image dimensions',
+                'attachments.0' => 'This image is too large. Attach a smaller one.',
             ]);
         $this->assertStringNotContainsString('kilobytes', implode(' ', $response->json('errors')['attachments.0']));
         $this->assertSame(0, SupportConversation::query()->count());
@@ -269,7 +270,7 @@ class SupportAttachmentTest extends TestCase
                 $this->upload('chart.png', $this->png(20, 10)),
             ],
         ])->assertUnprocessable()->assertJsonValidationErrors([
-            'attachments.0' => 'invalid image dimensions',
+            'attachments.0' => 'This image is too large. Attach a smaller one.',
         ]);
 
         $this->assertSame([], $this->storedFiles());
@@ -599,6 +600,180 @@ class SupportAttachmentTest extends TestCase
         $this->assertCount(1, $this->storedFiles());
     }
 
+    #[DataProvider('refusalSentences')]
+    public function test_an_empty_conversation_and_reply_offer_a_file_beside_the_message(
+        string $locale,
+        string $topic,
+        string $body,
+    ): void {
+        $opener = $this->user('opener@example.com');
+        $conversation = $this->openWithFiles($opener, []);
+        $this->app->setLocale($locale);
+
+        $open = $this->postJson('/support/conversations', [])->assertUnprocessable();
+        $reply = $this->postJson("/support/conversations/{$conversation->getKey()}/messages", [])
+            ->assertUnprocessable();
+
+        $this->assertEquals([
+            'body' => [
+                $body,
+            ],
+            'topic' => [
+                $topic,
+            ],
+        ], $open->json('errors'));
+        $this->assertSame([
+            'body' => [
+                $body,
+            ],
+        ], $reply->json('errors'));
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string, 2: string}>
+     */
+    public static function refusalSentences(): array
+    {
+        return [
+            'English' => [
+                'en',
+                'Choose a topic.',
+                'Write a message or attach a file.',
+            ],
+            'Turkish' => [
+                'tr',
+                'Bir konu seçin.',
+                'Bir mesaj yazın veya dosya ekleyin.',
+            ],
+        ];
+    }
+
+    #[DataProvider('refusedFileSentences')]
+    public function test_a_refused_file_is_described_without_naming_its_key(
+        string $locale,
+        string $tooMany,
+        string $wrongType,
+        string $notAFile,
+        string $tooLarge,
+        string $notUploaded,
+        string $unreadable,
+    ): void {
+        config()->set('magic-starter.support.attachments.max_kb', 1);
+        // More refusals in a row than the support write limiter lets through.
+        $this->withoutMiddleware(ThrottleRequests::class);
+        $opener = $this->user('opener@example.com');
+        $conversation = $this->openWithFiles($opener, []);
+        $this->app->setLocale($locale);
+
+        $send = fn (mixed $attachments): array => (array) $this->postJson(
+            "/support/conversations/{$conversation->getKey()}/messages",
+            [
+                'body' => 'Here.',
+                'attachments' => $attachments,
+            ],
+        )->assertUnprocessable()->json('errors');
+        $broken = $this->upload('broken.png', $this->pngClaiming(10, 10));
+        $failed = new UploadedFile(
+            $this->upload('a.png', $this->png())->getRealPath(),
+            'a.png',
+            null,
+            UPLOAD_ERR_INI_SIZE,
+            true,
+        );
+
+        $this->assertSame([
+            'attachments' => [
+                $tooMany,
+            ],
+        ], $send([
+            $this->upload('1.png', $this->png()),
+            $this->upload('2.png', $this->png()),
+            $this->upload('3.png', $this->png()),
+            $this->upload('4.png', $this->png()),
+        ]));
+        $this->assertSame([
+            'attachments.0' => [
+                $wrongType,
+            ],
+        ], $send([
+            $this->upload('note.txt', 'plain text'),
+        ]));
+        $this->assertSame([
+            'attachments.0' => [
+                $notAFile,
+            ],
+        ], $send([
+            'not a file',
+        ]));
+        $this->assertSame([
+            'attachments.0' => [
+                $tooLarge,
+            ],
+        ], $send([
+            $this->upload('big.pdf', $this->pdf(2048)),
+        ]));
+        $this->assertSame([
+            'attachments.0' => [
+                $notUploaded,
+            ],
+        ], $send([
+            $failed,
+        ]));
+        $this->assertSame([
+            'attachments.0' => [
+                $unreadable,
+            ],
+        ], $send([
+            $broken,
+        ]));
+        $this->assertSame([], $this->storedFiles());
+    }
+
+    /**
+     * @return array<string, list<string>>
+     */
+    public static function refusedFileSentences(): array
+    {
+        return [
+            'English' => [
+                'en',
+                'You can attach up to 3 files.',
+                'Attach a file of one of these types: jpg, jpeg, png, webp, pdf.',
+                'Attach a file.',
+                'Each file can be at most 1 KB.',
+                'This file could not be uploaded. It may be too large.',
+                'This image could not be read. Attach another file.',
+            ],
+            'Turkish' => [
+                'tr',
+                'En fazla 3 dosya ekleyebilirsiniz.',
+                'Şu türlerden birinde bir dosya ekleyin: jpg, jpeg, png, webp, pdf.',
+                'Bir dosya ekleyin.',
+                'Her dosya en fazla 1 KB olabilir.',
+                'Dosya yüklenemedi. Boyutu çok büyük olabilir.',
+                'Bu görsel okunamadı. Başka bir dosya ekleyin.',
+            ],
+        ];
+    }
+
+    public function test_a_file_of_the_wrong_family_is_told_which_types_its_name_allows(): void
+    {
+        $opener = $this->user('opener@example.com');
+        $conversation = $this->openWithFiles($opener, []);
+
+        $response = $this->postJson("/support/conversations/{$conversation->getKey()}/messages", [
+            'attachments' => [
+                $this->upload('scan.png', $this->pdf()),
+            ],
+        ])->assertUnprocessable();
+
+        $this->assertSame([
+            'attachments.0' => [
+                'Attach a file of one of these types: pdf.',
+            ],
+        ], $response->json('errors'));
+    }
+
     public function test_the_owner_fetches_the_bytes_with_a_fixed_type_and_no_sniffing(): void
     {
         $opener = $this->user('opener@example.com');
@@ -869,7 +1044,9 @@ class SupportAttachmentTest extends TestCase
             'client_context' => [
                 'locale' => str_repeat('a', 121),
             ],
-        ])->assertUnprocessable()->assertJsonValidationErrors('client_context.locale');
+        ])->assertUnprocessable()->assertJsonValidationErrors([
+            'client_context.locale' => 'Your message could not be sent. Please try again.',
+        ]);
     }
 
     public function test_client_context_is_ignored_while_client_context_is_off(): void

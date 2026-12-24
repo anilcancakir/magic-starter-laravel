@@ -106,7 +106,7 @@ final class SupportAttachmentRules
                 return;
             }
 
-            $fail('validation.extensions')->translate([
+            $fail('magic-starter::support.validation.file_type')->translate([
                 'values' => $isPdf ? 'pdf' : implode(', ', array_diff($types, [
                     'pdf',
                 ])),
@@ -132,7 +132,7 @@ final class SupportAttachmentRules
             $size = getimagesize($value->getRealPath());
 
             if ($size === false || ! in_array($size[2], self::IMAGE_TYPES, true)) {
-                $fail('validation.image')->translate();
+                $fail('magic-starter::support.validation.file_unreadable')->translate();
 
                 return;
             }
@@ -141,7 +141,7 @@ final class SupportAttachmentRules
             $maxPixels = (int) config('magic-starter.support.attachments.max_pixels', 40000000);
 
             if (max($size[0], $size[1]) > $maxEdge || $maxPixels < $size[0] * $size[1]) {
-                $fail('validation.dimensions')->translate();
+                $fail('magic-starter::support.validation.image_too_large')->translate();
             }
         };
     }

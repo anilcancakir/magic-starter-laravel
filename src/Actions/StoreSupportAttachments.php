@@ -439,9 +439,7 @@ class StoreSupportAttachments
     private function unreadable(string $attribute): ValidationException
     {
         return ValidationException::withMessages([
-            $attribute => __('validation.image', [
-                'attribute' => $attribute,
-            ]),
+            $attribute => __('magic-starter::support.validation.file_unreadable'),
         ]);
     }
 }

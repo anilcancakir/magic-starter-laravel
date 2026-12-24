@@ -18,6 +18,24 @@ return [
         'daily_limit' => 'Bugünkü ek sınırına ulaştınız. Lütfen yarın tekrar deneyin.',
     ],
 
+    /*
+     * Refusals of what a customer sends, for the rules whose framework sentence names a key the form does not show.
+     */
+    'validation' => [
+        'topic' => 'Bir konu seçin.',
+        'body_required' => 'Bir mesaj yazın.',
+        'body_or_file_required' => 'Bir mesaj yazın veya dosya ekleyin.',
+        'body_too_long' => 'Mesajınız çok uzun. Sınır :max karakter.',
+        'too_many_files' => 'En fazla :max dosya ekleyebilirsiniz.',
+        'file_required' => 'Bir dosya ekleyin.',
+        'file_type' => 'Şu türlerden birinde bir dosya ekleyin: :values.',
+        'file_too_large' => 'Her dosya en fazla :max KB olabilir.',
+        'file_not_uploaded' => 'Dosya yüklenemedi. Boyutu çok büyük olabilir.',
+        'file_unreadable' => 'Bu görsel okunamadı. Başka bir dosya ekleyin.',
+        'image_too_large' => 'Bu görsel çok büyük. Daha küçük bir görsel ekleyin.',
+        'request' => 'Mesajınız gönderilemedi. Lütfen tekrar deneyin.',
+    ],
+
     'rating' => [
         'not_resolved' => 'Yalnızca çözülmüş bir görüşme puanlanabilir.',
     ],
