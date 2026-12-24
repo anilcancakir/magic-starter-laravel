@@ -160,6 +160,80 @@ class DeviceCodeTvTest extends TestCase
         );
     }
 
+    public function test_a_host_gives_the_complete_uri_a_shape_of_its_own(): void
+    {
+        config()->set('magic-starter.device_code.verification_uri_complete', 'https://app.example.test/s#{code}');
+        config()->set('magic-starter.device_code.user_code', [
+            'alphabet' => '23456789abcdefghjkmnpqrstuvwxyz',
+            'length' => 6,
+            'group' => 0,
+        ]);
+
+        $response = $this->postJson('/auth/device/code')->assertOk();
+        $userCode = (string) $response->json('user_code');
+
+        $this->assertMatchesRegularExpression('/^[2-9a-hjkmnp-z]{6}$/', $userCode);
+        $this->assertSame($userCode, DeviceCode::query()->sole()->user_code);
+        $response->assertJsonPath('verification_uri', self::VERIFICATION_URI);
+        $response->assertJsonPath('verification_uri_complete', 'https://app.example.test/s#' . $userCode);
+    }
+
+    public function test_a_verification_uri_of_the_hosts_own_is_never_rewritten(): void
+    {
+        config()->set('magic-starter.device_code.verification_uri', 'https://example.test/{code}/tv');
+
+        $response = $this->postJson('/auth/device/code')->assertOk();
+
+        $response->assertJsonPath(
+            'verification_uri_complete',
+            'https://example.test/{code}/tv?code=' . $response->json('user_code'),
+        );
+    }
+
+    public function test_the_code_goes_into_the_query_in_front_of_a_fragment(): void
+    {
+        config()->set('magic-starter.device_code.verification_uri', 'https://example.test/tv?a=1#top');
+
+        $response = $this->postJson('/auth/device/code')->assertOk();
+
+        $response->assertJsonPath(
+            'verification_uri_complete',
+            'https://example.test/tv?a=1&code=' . $response->json('user_code') . '#top',
+        );
+    }
+
+    public function test_an_unusable_shape_stores_no_code(): void
+    {
+        config()->set('magic-starter.device_code.user_code', ['group' => -1]);
+
+        $this->withoutExceptionHandling();
+
+        try {
+            $this->postJson('/auth/device/code');
+            $this->fail('A device code was issued that cannot be shown.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('user_code.group', $exception->getMessage());
+        }
+
+        $this->assertSame(0, DeviceCode::query()->count());
+    }
+
+    public function test_issuing_fails_loudly_when_the_complete_uri_has_no_place_for_the_code(): void
+    {
+        config()->set('magic-starter.device_code.verification_uri_complete', 'https://app.example.test/s');
+
+        $this->withoutExceptionHandling();
+
+        try {
+            $this->postJson('/auth/device/code');
+            $this->fail('A device code was issued with a QR address that does not carry it.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('verification_uri_complete', $exception->getMessage());
+        }
+
+        $this->assertSame(0, DeviceCode::query()->count());
+    }
+
     /**
      * A published block holding only the uri replaces the whole shipped block (the merge is one level deep).
      */

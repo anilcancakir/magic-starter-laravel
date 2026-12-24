@@ -38,6 +38,8 @@ Enable `Features::deviceCode()` (`'device-code'`). `{prefix}` is the `route_pref
 | `device_code.interval` | `5` | Seconds a device is told to wait between polls. |
 | `device_code.slow_down_step` | `5` | Seconds added to the interval for a poll that came too early. |
 | `device_code.verification_uri` | none | The page the device shows beside the code; required. |
+| `device_code.verification_uri_complete` | `null`: `verification_uri` with `?code=` | The address the QR code carries, with `{code}` where the code goes. |
+| `device_code.user_code` | `null` for each key: eight consonants, `XXXX-XXXX` | The `alphabet`, `length` and `group` of [the user code](#the-user-code). |
 | `device_code.token_abilities` | `null`: `[required_ability]` when set, else `['device']` | The abilities of the minted token; never `*` unless you list it. |
 | `device_code.token_lifetime_minutes` | `129600` | Lifetime of the minted token (ninety days). |
 | `device_code.max_token_age` | `null` | Seconds; an approval from an older token answers 403. |
@@ -71,7 +73,9 @@ The `device_code` block. Laravel merges a published config one level deep, so a 
 | `code_ttl` | `MAGIC_STARTER_DEVICE_CODE_TTL` | `600` | Seconds a code pair lives; also the `expires_in` the device is told. |
 | `interval` | `MAGIC_STARTER_DEVICE_CODE_INTERVAL` | `5` | Seconds the device is told to keep between polls. |
 | `slow_down_step` | `MAGIC_STARTER_DEVICE_CODE_SLOW_DOWN_STEP` | `5` | A poll that arrives fewer than `interval - 1` seconds after the previous one (never below one) is answered `slow_down` and the stored interval grows by this many seconds. The second of tolerance absorbs jitter, since the poll time is stored to the second. |
-| `verification_uri` | `MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI` | none | The page the device shows beside the code. The QR code it draws carries `verification_uri_complete`, which is this value plus `?code=<user_code>` (`&code=` when the value already has a query). Issuing a code throws while it is unset. |
+| `verification_uri` | `MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI` | none | The page the device shows beside the code. Unless you set `verification_uri_complete`, the QR code carries this value plus `?code=<user_code>` (`&code=` when the value already has a query). Issuing a code throws while it is unset. |
+| `verification_uri_complete` | `MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI_COMPLETE` | `null` | An address of your own for the QR code, with `{code}` where the code goes. With `https://app.example.com/s#{code}` the web server of that page never sees the code. In `.env` such an address stands in quotes, or the `#` starts a comment: `MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI_COMPLETE="https://app.example.com/s#{code}"`. Issuing a code throws when it holds no `{code}`. |
+| `user_code` | none | `null` for each key | The shape of the code: `alphabet`, `length` and `group`, see [The User Code](#the-user-code). |
 | `token_abilities` | none | `null` | The Sanctum abilities of the minted token. Left `null`, the token carries `[required_ability]` when that is set, else `['device']`, so a device token passes the ability gate but cannot approve another device. A list you set is minted as given: one holding `*` lets a device approve other devices. |
 | `token_lifetime_minutes` | `MAGIC_STARTER_DEVICE_CODE_TOKEN_LIFETIME` | `129600` | Minutes the minted token lives, ninety days; `sanctum.expiration` still applies on top. |
 | `max_token_age` | `MAGIC_STARTER_DEVICE_CODE_MAX_TOKEN_AGE` | `null` | Seconds. Lookup, approval and denial from a token older than this answer 403 `forbidden`; `null` is no limit. |
@@ -247,7 +251,7 @@ Lookup, approval and denial refuse with 403 `forbidden` unless the caller is a f
 <a name="proximity-and-step-up"></a>
 ## Proximity and Step-up
 
-**Proximity.** A device code reaches the approver two ways: typed from the screen, or through a link or QR code. A link can be forwarded to someone far away, who would then approve a stranger's device into their own account by habit. So an approval with `entry: link` succeeds only from the network that issued the code; from any other it answers 422 `code_must_be_typed` and the app asks the person to type the code from the screen. Typing the code proves they read it off the device, so `entry: typed` approves from anywhere. A guess at a code is bounded by its 34 bits and the [approver limits](#rate-limits).
+**Proximity.** A device code reaches the approver two ways: typed from the screen, or through a link or QR code. A link can be forwarded to someone far away, who would then approve a stranger's device into their own account by habit. So an approval with `entry: link` succeeds only from the network that issued the code; from any other it answers 422 `code_must_be_typed` and the app asks the person to type the code from the screen. Typing the code proves they read it off the device, so `entry: typed` approves from anywhere. A guess at a code is bounded by the size of its [shape](#the-user-code) (34 bits as shipped, never under 28) and the [approver limits](#rate-limits).
 
 **Step-up.** An approval signs a device into the account, so an account with confirmed two-factor has to prove itself again, with the same semantics as the password confirmation:
 
@@ -293,7 +297,29 @@ Nobody is signed in on the device, so its limiters key on the address alone (an 
 <a name="the-user-code"></a>
 ## The User Code
 
-Eight characters from `BCDFGHJKLMNPQRSTVWXZ` (twenty consonants: no vowel to spell a word, no digit to confuse with a letter), about 34 bits, shown as `XXXX-XXXX`. It is stored without the hyphen. Whatever a person typed is normalised before the lookup: upper-cased, then every character outside the alphabet dropped, so `bcdf ghjk`, `BCDF-GHJK` and `bcdfghjk` are one code. A code lives `code_ttl` seconds and decides once.
+Eight characters from `BCDFGHJKLMNPQRSTVWXZ` (twenty consonants: no vowel to spell a word, no digit to confuse with a letter), about 34 bits, shown as `XXXX-XXXX`. It is stored without the hyphen. Whatever a person typed is normalised before the lookup: put in the case of the alphabet, then every character outside the alphabet dropped, so `bcdf ghjk`, `BCDF-GHJK` and `bcdfghjk` are one code. A code lives `code_ttl` seconds and decides once.
+
+`device_code.user_code` gives the code another shape, six lower-case letters and digits for example:
+
+```php
+'user_code' => [
+    'alphabet' => '23456789abcdefghjkmnpqrstuvwxyz',
+    'length' => 6,
+    'group' => 0,
+],
+```
+
+| Key | Default | Rule |
+|---|---|---|
+| `alphabet` | `BCDFGHJKLMNPQRSTVWXZ` | ASCII letters and digits, each once in either case. A typed code is read without regard to case, so `a` and `A` cannot both be in it. |
+| `length` | `8` | At most `8`, the width of the column. With its alphabet it has to allow at least 2^28 codes. |
+| `group` | `4` | Characters between hyphens; `0` shows the code without one. |
+
+A key left out or `null` keeps its default. With a shape that breaks a rule, issuing a code throws and stores nothing, and the lookup, the approval and the denial throw too. An app that published `config/magic-starter.php` before 1.9.0 has neither `user_code` nor `verification_uri_complete` in its `device_code` block, and the published block replaces the package's whole: add both keys there, or the env variable does nothing.
+
+The approval screen of the app reads a code from `?code=` only. With a `verification_uri_complete` that carries it elsewhere, behind a `#` for example, the app handles that link itself and opens the screen with the code.
+
+The client reads the code by the same shape, so set `alphabet`, `length` and `group` in the app's `magic_starter.device_code` to the same values. After a change of `alphabet` or `length`, an app built with the old shape may refuse a code until it is updated, and a code issued before the change may no longer be found, so a device showing one asks for a new code. A change of `group` alone only moves the hyphens.
 
 ---
 
@@ -337,6 +363,7 @@ $this->app->bind(ExchangesDeviceCodes::class, MyExchangeDeviceCode::class);
 | Mistake | Fix |
 |:--------|:----|
 | Leaving `verification_uri` unset | Issuing a code throws; set `MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI`. |
+| Changing `user_code` here and not in the app | The app drops the characters its own alphabet lacks. It then refuses the code itself for its length, or the lookup answers `invalid_code`. Change both together. |
 | Not scheduling `model:prune` for `DeviceCode` | Rows are never deleted. Schedule it. |
 | Polling faster than `interval` | The device is answered `slow_down` and its interval grows; wait the larger value. |
 | Sending `entry: link` from the phone on another network | 422 `code_must_be_typed`; ask the person to type the code. |

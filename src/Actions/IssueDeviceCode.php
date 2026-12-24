@@ -24,11 +24,16 @@ class IssueDeviceCode implements IssuesDeviceCodes
     private const ATTEMPTS = 5;
 
     /**
+     * What a configured `verification_uri_complete` holds where the code goes.
+     */
+    private const PLACE_OF_CODE = '{code}';
+
+    /**
      * {@inheritDoc}
      */
     public function issue(?string $reportedName, ?string $ip, ?string $userAgent, ?string $country): array
     {
-        // 1. A code nobody can approve is worse than no code, so a missing uri fails before anything is stored.
+        // 1. A code nobody can approve is worse than no code, so an unusable uri fails before anything is stored.
         $verificationUri = config('magic-starter.device_code.verification_uri');
 
         if (! is_string($verificationUri) || $verificationUri === '') {
@@ -36,6 +41,8 @@ class IssueDeviceCode implements IssuesDeviceCodes
                 'The device-code sign-in is on but magic-starter.device_code.verification_uri is not set.',
             );
         }
+
+        $completeUri = $this->completeUri();
 
         // 2. Only the hash is stored; the plain code leaves through the answer.
         $deviceCode = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
@@ -61,12 +68,44 @@ class IssueDeviceCode implements IssuesDeviceCodes
             'device_code' => $deviceCode,
             'user_code' => $userCode,
             'verification_uri' => $verificationUri,
-            'verification_uri_complete' => $verificationUri
-                . (str_contains($verificationUri, '?') ? '&' : '?')
-                . 'code=' . $userCode,
+            'verification_uri_complete' => $completeUri === null
+                ? $this->withCodeInQuery($verificationUri, $userCode)
+                : str_replace(self::PLACE_OF_CODE, $userCode, $completeUri),
             'expires_in' => $lifetime,
             'interval' => $interval,
         ];
+    }
+
+    private function withCodeInQuery(string $uri, string $userCode): string
+    {
+        $address = explode('#', $uri, 2)[0];
+        $separator = str_contains($address, '?') ? '&' : '?';
+
+        return $address . $separator . 'code=' . $userCode . substr($uri, strlen($address));
+    }
+
+    /**
+     * The host's own address for the QR code, with {@see PLACE_OF_CODE} still in it, or null for the verification uri
+     * with the code in its query.
+     *
+     * @throws RuntimeException When it has no place for the code.
+     */
+    private function completeUri(): ?string
+    {
+        $configured = config('magic-starter.device_code.verification_uri_complete');
+
+        if ($configured === null || $configured === '') {
+            return null;
+        }
+
+        if (! is_string($configured) || ! str_contains($configured, self::PLACE_OF_CODE)) {
+            throw new RuntimeException(
+                'magic-starter.device_code.verification_uri_complete has to hold ' . self::PLACE_OF_CODE
+                . '. In an .env file an address with a # in it stands in quotes, or the # starts a comment.',
+            );
+        }
+
+        return $configured;
     }
 
     /**
