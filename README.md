@@ -97,6 +97,7 @@ Every feature is off until its key is in the `features` array of `config/magic-s
 | `ai-prompts` | Prompt overrides staff tune in the admin panel | yes |
 | `ai-models` | The model, fallback and limits of each AI task, chosen in the admin panel | yes |
 | `remote-switches` | Capabilities staff turn off in the admin panel, refused on the route | yes |
+| `suspensions` | Accounts staff suspend in the admin panel, refused on every signed-in route | yes |
 
 ## Authentication
 
@@ -151,6 +152,10 @@ With `support` on, every customer contact becomes a conversation that only its o
 ## Remote switches
 
 With `remote-switches` on, you register the capabilities staff may turn off and put `remote-switch:<key>` on their routes. Staff turn one off in the admin panel for every client, or for chosen platforms and builds, with a reason per locale; the route then answers 503, `GET settings` lists the switch for the caller, and each change is kept with who made it. See [Remote switches](https://anilcancakir.com/magic-starter-laravel/docs/guides/remote-switches).
+
+## Account suspension
+
+With `suspensions` on, staff suspend an account in the admin panel for a reason of your own enum, with an end or without one and with an internal note, and lift it again. The account still signs in, reads who it is, signs out, reads and cancels its subscription, and deletes itself; every other signed-in route answers 403 `account_suspended` with the reason, the sentence for it, the end and your appeal address. Put `not-suspended` on your own routes. See [Account suspension](https://anilcancakir.com/magic-starter-laravel/docs/guides/account-suspension).
 
 ## Mail through OneSignal
 

@@ -7,6 +7,8 @@ use AnilcanCakir\MagicStarter\Contracts\DisablesTwoFactorAuthentication;
 use AnilcanCakir\MagicStarter\Contracts\RevokesApiTokens;
 use AnilcanCakir\MagicStarter\Contracts\SchedulesUserDeletion;
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Filament\Actions\LiftSuspensionAction;
+use AnilcanCakir\MagicStarter\Filament\Actions\SuspendUserAction;
 use AnilcanCakir\MagicStarter\Filament\Concerns\WritesThroughContracts;
 use AnilcanCakir\MagicStarter\Filament\Resources\Users\UserResource;
 use AnilcanCakir\MagicStarter\Filament\Support\ContractAction;
@@ -34,6 +36,8 @@ class EditUser extends EditRecord
             $this->resetTwoFactorAction(),
             $this->revokeTokensAction(),
             $this->resendVerificationAction(),
+            SuspendUserAction::make(),
+            LiftSuspensionAction::make(),
             $this->scheduleDeletionAction(),
             $this->cancelDeletionAction(),
         ];

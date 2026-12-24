@@ -258,6 +258,14 @@ class Features
     }
 
     /**
+     * Enable account suspensions: staff suspend an account for a reason, and the server refuses its signed-in routes.
+     */
+    public static function suspensions(): string
+    {
+        return 'suspensions';
+    }
+
+    /**
      * Enable campaigns: staff-managed, time-boxed Stripe promotion codes on catalogue products.
      */
     public static function campaigns(): string
@@ -566,6 +574,14 @@ class Features
     public static function hasRemoteSwitchFeatures(): bool
     {
         return static::enabled(static::remoteSwitches());
+    }
+
+    /**
+     * Determine whether the account suspensions feature is enabled.
+     */
+    public static function hasSuspensionFeatures(): bool
+    {
+        return static::enabled(static::suspensions());
     }
 
     /**

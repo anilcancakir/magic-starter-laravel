@@ -498,6 +498,31 @@ class GuestClaimTest extends TestCase
     }
 
     /**
+     * Otherwise a suspended guest signs in to another account and carries its rows over.
+     */
+    public function test_a_suspended_guest_is_not_claimed(): void
+    {
+        (require __DIR__ . '/../../../database/migrations/add_suspension_columns_to_users_table.php')->up();
+        config(['magic-starter.features' => ['guest-auth', 'notifications', 'suspensions']]);
+        Event::fake([GuestClaimed::class]);
+        $guest = $this->startGuestSession();
+        $target = $this->registeredAccount();
+        $notification = $this->notificationFor($guest['user_id']);
+        DB::table('users')->where('id', $guest['user_id'])->update([
+            'suspended_at' => now(),
+            'suspension_reason' => 'spam',
+        ]);
+
+        $this->withToken($target['token'])
+            ->postJson('/auth/guest/claim', ['guest_token' => $guest['token']])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['guest_token']);
+
+        $this->assertSame($guest['user_id'], $this->notificationOwner($notification));
+        Event::assertNotDispatched(GuestClaimed::class);
+    }
+
+    /**
      * Test 7: a listener that throws rolls the whole claim back.
      *
      * This is what makes the event a usable seam for a consumer moving its own

@@ -414,4 +414,5 @@ See [Action Contracts](../architecture/action-contracts.md) for how bindings wor
 - [Social Login](./social-login.md): the step-up proof a password-less account sends.
 - [Teams](./teams.md): handing on a shared team and restoring one.
 - [Billing](./billing.md): what releasing billing does to a subscription.
+- [Account Suspension](../guides/account-suspension.md): the state in which an account can still be deleted by its owner and does little else.
 - [Action Contracts](../architecture/action-contracts.md): `SchedulesUserDeletion`, `ReleasesUserBilling` and `DeletesUsers`.

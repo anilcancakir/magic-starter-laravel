@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Filament;
 
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Filament\MagicStarterPlugin;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
 use Filament\Facades\Filament;
@@ -95,6 +96,25 @@ class AdminGateTest extends FilamentTestCase
 
         $this->assertTrue($guest->hasVerifiedEmail(), 'The guest bypass this case exists for is gone.');
         $this->assertFalse($guest->canAccessPanel($this->panel()));
+    }
+
+    public function test_a_suspended_member_of_staff_is_denied_whatever_the_application_rule_says(): void
+    {
+        $this->allowlist([self::ADMIN_EMAIL]);
+        $open = Panel::make()
+            ->id('custom')
+            ->plugin(MagicStarterPlugin::make()->authorizeUsing(static fn (): bool => true));
+        $user = $this->adminUser([
+            'suspended_at' => now(),
+            'suspension_reason' => 'security',
+        ]);
+
+        $this->assertTrue($user->canAccessPanel($this->panel()), 'The feature is off.');
+
+        config()->set('magic-starter.features', [Features::suspensions()]);
+
+        $this->assertFalse($user->canAccessPanel($this->panel()));
+        $this->assertFalse($user->canAccessPanel($open));
     }
 
     public function test_the_gate_answers_only_for_a_panel_that_carries_the_plugin(): void

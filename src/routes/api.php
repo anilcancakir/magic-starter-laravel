@@ -44,6 +44,7 @@ use AnilcanCakir\MagicStarter\Http\Controllers\TimezoneController;
 use AnilcanCakir\MagicStarter\Http\Controllers\TwoFactorAuthenticationController;
 use AnilcanCakir\MagicStarter\Http\Controllers\TwoFactorChallengeController;
 use AnilcanCakir\MagicStarter\Http\Controllers\TwoFactorRecoveryCodeController;
+use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
 use AnilcanCakir\MagicStarter\Http\Middleware\RequireTokenAbility;
 use Illuminate\Support\Facades\Route;
 
@@ -174,10 +175,18 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
         // public ones above: it reads `magic-starter.required_ability` per
         // request, does nothing while that is unset, and must not sit in
         // `route_middleware`, which also wraps login and register.
-        Route::middleware(['auth:sanctum', RequireTokenAbility::class])->group(function (): void {
+        //
+        // The suspension check rides them too, and
+        // `magic-starter.suspensions.open_routes` keeps routes open by name:
+        // EnforceSuspension::DEFAULT_OPEN_ROUTES unless the host lists its own.
+        Route::middleware([
+            'auth:sanctum',
+            RequireTokenAbility::class,
+            EnforceSuspension::class,
+        ])->group(function (): void {
             Route::prefix('auth')->group(function (): void {
-                Route::post('logout', [AuthController::class, 'logout']);
-                Route::get('user', [AuthController::class, 'user']);
+                Route::post('logout', [AuthController::class, 'logout'])->name('magic-starter.auth.logout');
+                Route::get('user', [AuthController::class, 'user'])->name('magic-starter.auth.user');
 
                 // The other half of guest auth, and the only one that needs a
                 // session: the caller authenticates as the TARGET account and
@@ -218,7 +227,8 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 Route::post('teams', [TeamController::class, 'store']);
                 Route::get('teams/{team}', [TeamController::class, 'show']);
                 Route::put('teams/{team}', [TeamController::class, 'update']);
-                Route::delete('teams/{team}', [TeamController::class, 'destroy']);
+                Route::delete('teams/{team}', [TeamController::class, 'destroy'])
+                    ->name('magic-starter.teams.destroy');
 
                 Route::prefix('teams/{team}')->group(function (): void {
                     if (Features::hasRestorableTeamFeatures()) {
@@ -236,12 +246,14 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
 
                     Route::get('members', [TeamMemberController::class, 'index']);
                     Route::put('members/{user}', [TeamMemberController::class, 'update']);
-                    Route::delete('members/{user}', [TeamMemberController::class, 'destroy']);
+                    Route::delete('members/{user}', [TeamMemberController::class, 'destroy'])
+                        ->name('magic-starter.teams.members.destroy');
                     Route::delete('leave', [TeamMemberController::class, 'leave']);
                 });
 
                 Route::post('invitations/{token}/accept', [TeamInvitationController::class, 'accept']);
-                Route::put('user/current-team', [AuthController::class, 'switchTeam']);
+                Route::put('user/current-team', [AuthController::class, 'switchTeam'])
+                    ->name('magic-starter.user.current-team');
             }
 
             Route::prefix('user')->group(function (): void {
@@ -250,7 +262,8 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 Route::put('password', [ProfileController::class, 'updatePassword'])
                     ->middleware('throttle:magic-starter-identity-check');
                 Route::match(['post', 'delete'], '/', [ProfileController::class, 'destroy'])
-                    ->middleware('throttle:magic-starter-identity-check');
+                    ->middleware('throttle:magic-starter-identity-check')
+                    ->name('magic-starter.user.destroy');
 
                 if (Features::enabled(Features::profilePhotos())) {
                     Route::post('profile-photo', [ProfilePhotoController::class, 'update']);
@@ -263,7 +276,8 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
 
                 if (Features::hasPhoneOtpFeatures() || Features::hasEmailOtpFeatures()) {
                     Route::post('confirm-identity', [ConfirmIdentityController::class, 'store'])
-                        ->middleware('throttle:magic-starter-confirm-identity');
+                        ->middleware('throttle:magic-starter-confirm-identity')
+                        ->name('magic-starter.user.confirm-identity');
                 }
 
                 // The profile's sign-in methods. The link ticket starts a
@@ -361,7 +375,7 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
             }
 
             if (Features::hasBillingFeatures()) {
-                Route::get('billing', [BillingController::class, 'show']);
+                Route::get('billing', [BillingController::class, 'show'])->name('magic-starter.billing.show');
                 Route::get('billing/plans', [BillingController::class, 'plans']);
                 Route::get('billing/invoices', [BillingController::class, 'invoices']);
                 Route::get('billing/payment-method', [BillingController::class, 'paymentMethod']);
@@ -369,7 +383,8 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 // store account can fund only one subject, so a second purchase
                 // would transfer the subscription rather than add one.
                 Route::get('billing/store-funded-team', [BillingController::class, 'storeFundedTeam']);
-                Route::get('billing/portal', [BillingController::class, 'portal']);
+                Route::get('billing/portal', [BillingController::class, 'portal'])
+                    ->name('magic-starter.billing.portal');
 
                 // The running campaign, or `{"data": null}`. Absent, so a 404,
                 // while campaigns are off: the client then shows no banner.
@@ -397,7 +412,8 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 // which is a different fact from the route being absent.
                 Route::post('billing/checkout', [BillingController::class, 'checkout']);
                 Route::post('billing/swap', [BillingController::class, 'swap']);
-                Route::post('billing/cancel', [BillingController::class, 'cancel']);
+                Route::post('billing/cancel', [BillingController::class, 'cancel'])
+                    ->name('magic-starter.billing.cancel');
             }
         });
 
@@ -411,7 +427,12 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 ->name('verification.verify');
 
             // Protected route — requires Sanctum authentication and is rate-limited.
-            Route::middleware(['auth:sanctum', RequireTokenAbility::class, 'throttle:magic-starter-email-verification'])->group(function (): void {
+            Route::middleware([
+                'auth:sanctum',
+                RequireTokenAbility::class,
+                EnforceSuspension::class,
+                'throttle:magic-starter-email-verification',
+            ])->group(function (): void {
                 Route::post('email/verification-notification', [EmailVerificationController::class, 'sendVerificationNotification'])
                     ->name('verification.send');
             });

@@ -469,6 +469,34 @@ class SocialTokenTest extends TestCase
         $this->assertSame(1, SocialTokenTestUser::query()->count());
     }
 
+    public function test_a_suspended_bearer_cannot_connect_but_can_still_confirm(): void
+    {
+        config([
+            'magic-starter.features' => [...config('magic-starter.features'), Features::suspensions()],
+        ]);
+        (require __DIR__ . '/../../../database/migrations/add_suspension_columns_to_users_table.php')->up();
+        $this->fakeGoogleKeys();
+        $user = $this->makeUser('owner@example.test', [
+            'suspended_at' => now(),
+            'suspension_reason' => 'spam',
+        ]);
+        $bearer = $user->createToken('t')->plainTextToken;
+
+        $this->postToken('google', [
+            'id_token' => $this->googleToken(),
+            'intent' => 'connect',
+            'password' => 'Password123',
+        ], $bearer)->assertForbidden()->assertJsonPath('code', 'account_suspended');
+        $this->assertSame(0, SocialAccount::query()->count());
+
+        // Deleting an account without a password needs this proof, so the token above was not spent.
+        $this->link($user, 'google', 'google-sub-1');
+        $this->postToken('google', [
+            'id_token' => $this->googleToken(),
+            'intent' => 'confirm',
+        ], $bearer)->assertOk()->assertJsonStructure(['data' => ['confirmation_token']]);
+    }
+
     public function test_an_apple_connect_with_a_code_keeps_the_refresh_token(): void
     {
         $this->fakeApple([

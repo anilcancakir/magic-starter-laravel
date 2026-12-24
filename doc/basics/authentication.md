@@ -337,6 +337,8 @@ Returns the currently authenticated user.
 }
 ```
 
+With the `suspensions` feature on, a suspended account also gets `suspension`, an object with `reason`, `message`, `until` and `appeal_url`. The key is missing otherwise. See [Account Suspension](../guides/account-suspension.md#the-answer).
+
 ---
 
 <a name="social-login"></a>

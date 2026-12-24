@@ -25,6 +25,7 @@ use AnilcanCakir\MagicStarter\Mail\RoutingTransport;
 use AnilcanCakir\MagicStarter\Support\FrontendUrl;
 use AnilcanCakir\MagicStarter\Support\MailBrand;
 use AnilcanCakir\MagicStarter\Support\NetworkAddress;
+use AnilcanCakir\MagicStarter\Support\Suspensions\SuspensionReasons;
 use Filament\Panel;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Events\Verified;
@@ -118,6 +119,8 @@ class MagicStarterServiceProvider extends ServiceProvider
         $this->app->bind(Contracts\CancelsTeamInvitations::class, Actions\CancelTeamInvitation::class);
         $this->app->bind(Contracts\ResendsTeamInvitations::class, Actions\ResendTeamInvitation::class);
         $this->app->bind(Contracts\CancelsUserDeletion::class, Actions\CancelUserDeletion::class);
+        $this->app->bind(Contracts\SuspendsUsers::class, Actions\SuspendUser::class);
+        $this->app->bind(Contracts\LiftsSuspensions::class, Actions\LiftSuspension::class);
         $this->app->bind(Contracts\RevokesApiTokens::class, Actions\RevokeApiTokens::class);
         $this->app->bind(Contracts\CreatesGuestUsers::class, Actions\CreateGuestUser::class);
         $this->app->bind(Contracts\ClaimsGuestAccounts::class, Actions\ClaimGuestAccount::class);
@@ -337,6 +340,9 @@ class MagicStarterServiceProvider extends ServiceProvider
 
         // 0b. Refuse an AI run mask pattern that would otherwise fail every write.
         $this->guardAiRunMaskPatterns();
+
+        // 0c. Refuse suspension reasons no suspension could be stored or explained with.
+        $this->guardSuspensionReasons();
 
         // 1. Register named rate limiters for package endpoints.
         $this->configureRateLimiting();
@@ -562,12 +568,25 @@ class MagicStarterServiceProvider extends ServiceProvider
             );
         }
 
-        // 3.68. The address gate reads the caller, so it runs after the authentication even where a group lists
-        //       it first. On the kernel and not the router: Sanctum, booting later, copies the kernel's list over
-        //       the router's.
-        $this->app->make(HttpKernel::class)->addToMiddlewarePriorityAfter(
+        // 3.671. The same for the app's own routes a suspended account must not reach.
+        if (Features::hasSuspensionFeatures()) {
+            $this->app->make(Router::class)->aliasMiddleware(
+                'not-suspended',
+                Http\Middleware\EnforceSuspension::class,
+            );
+        }
+
+        // 3.68. The address gate and the suspension check read the caller, so they run after the authentication
+        //       even where a group lists them first. On the kernel and not the router: Sanctum, booting later,
+        //       copies the kernel's list over the router's.
+        $kernel = $this->app->make(HttpKernel::class);
+        $kernel->addToMiddlewarePriorityAfter(
             AuthenticatesRequests::class,
             Http\Middleware\RequireVerifiedEmail::class,
+        );
+        $kernel->addToMiddlewarePriorityAfter(
+            AuthenticatesRequests::class,
+            Http\Middleware\EnforceSuspension::class,
         );
 
         // 3.7. Register package translations, and the framework's own mail strings (password reset,
@@ -842,6 +861,31 @@ class MagicStarterServiceProvider extends ServiceProvider
                 error_get_last()['message'] ?? preg_last_error_msg(),
             ));
         }
+    }
+
+    /**
+     * Refuse to boot with suspensions on and reasons that are not a {@see Contracts\DescribesSuspension} enum.
+     *
+     * @throws RuntimeException When `magic-starter.suspensions.reasons` names anything else.
+     */
+    private function guardSuspensionReasons(): void
+    {
+        if (! Features::hasSuspensionFeatures()) {
+            return;
+        }
+
+        $reasons = SuspensionReasons::configured();
+
+        if (is_string($reasons) && is_subclass_of($reasons, Contracts\DescribesSuspension::class)) {
+            return;
+        }
+
+        throw new RuntimeException(sprintf(
+            '[magic-starter.suspensions.reasons] holds [%s], which is not a backed enum that implements [%s]. '
+            . 'Name one; staff choose the reason of a suspension from it.',
+            is_string($reasons) ? $reasons : get_debug_type($reasons),
+            Contracts\DescribesSuspension::class,
+        ));
     }
 
     /**

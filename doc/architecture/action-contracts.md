@@ -257,6 +257,36 @@ released and something bills the user; `ProfileController` puts it in the 202 bo
 
 ---
 
+#### `SuspendsUsers`
+
+Namespace: `AnilcanCakir\MagicStarter\Contracts\SuspendsUsers`
+Default action: `Actions\SuspendUser`
+
+```php
+public function suspend(Authenticatable $actor, Authenticatable $user, array $input): void;
+```
+
+Suspends the account for a `reason` of the configured enum, with an optional `until` and internal
+`note`, or replaces the suspension that runs, then dispatches `UserSuspended`. It refuses the actor's
+own account; whether the actor is staff is the caller's check. See
+[Account Suspension](../guides/account-suspension.md).
+
+---
+
+#### `LiftsSuspensions`
+
+Namespace: `AnilcanCakir\MagicStarter\Contracts\LiftsSuspensions`
+Default action: `Actions\LiftSuspension`
+
+```php
+public function lift(Authenticatable $actor, Authenticatable $user): bool;
+```
+
+Clears the suspension and dispatches `UserSuspensionLifted`. It answers `false`, and dispatches
+nothing, for an account that is not suspended now.
+
+---
+
 #### `ReleasesUserBilling`
 
 Namespace: `AnilcanCakir\MagicStarter\Contracts\ReleasesUserBilling`

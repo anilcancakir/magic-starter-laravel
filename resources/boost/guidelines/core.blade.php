@@ -60,6 +60,7 @@ Each flag is a static method on `Features` returning its string; list it in `con
 | `Features::announcements()` | `'announcements'` | `Features::hasAnnouncementFeatures()` |
 | `Features::aiModels()` | `'ai-models'` | `Features::hasAiModelFeatures()` |
 | `Features::remoteSwitches()` | `'remote-switches'` | `Features::hasRemoteSwitchFeatures()` |
+| `Features::suspensions()` | `'suspensions'` | `Features::hasSuspensionFeatures()` |
 
 ### Contract Bindings (defaults, all overridable)
 

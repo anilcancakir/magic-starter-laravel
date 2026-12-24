@@ -20,6 +20,7 @@ return [
         'two_factor_confirmed' => 'Two-factor',
         'guest' => 'Guest',
         'deletion_scheduled' => 'Deletion scheduled',
+        'suspension' => 'Suspended',
         'teams' => 'Teams',
         'created_at' => 'Created',
     ],
@@ -28,6 +29,7 @@ return [
         'verified' => 'Verified',
         'scheduled' => 'Deletion scheduled',
         'guest' => 'Guest',
+        'suspended' => 'Suspended',
     ],
 
     'actions' => [
@@ -58,6 +60,24 @@ return [
             'description' => 'Unlocks the account and keeps it.',
             'success' => 'Deletion cancelled.',
             'failure' => 'There was no deletion to cancel.',
+        ],
+
+        'suspend' => [
+            'label' => 'Suspend',
+            'description' => 'The user can still sign in, but the app refuses everything except reading who they are, signing out, cancelling a subscription and deleting the account. Saving again replaces the suspension that runs.',
+            'reason' => 'Reason',
+            'until' => 'Ends at',
+            'until_help' => 'Leave it empty for a suspension without an end.',
+            'note' => 'Internal note',
+            'note_help' => 'Only staff read it.',
+            'success' => 'Account suspended.',
+        ],
+
+        'lift_suspension' => [
+            'label' => 'Lift suspension',
+            'description' => 'The user can use the app again at once.',
+            'success' => 'Suspension lifted.',
+            'failure' => 'There was no suspension to lift.',
         ],
 
         'resend_verification' => [

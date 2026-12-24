@@ -3,21 +3,25 @@
 namespace AnilcanCakir\MagicStarter\Filament\Resources\Users\Tables;
 
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Filament\Actions\LiftSuspensionAction;
+use AnilcanCakir\MagicStarter\Filament\Actions\SuspendUserAction;
 use AnilcanCakir\MagicStarter\Filament\Resources\Users\UserResource;
 use AnilcanCakir\MagicStarter\Support\GuestColumn;
+use AnilcanCakir\MagicStarter\Support\Suspensions\Suspension;
 use Filament\Actions\Action;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /**
  * The user directory. Columns follow the features that fill them, and the guest
  * column and filter the users table itself ({@see GuestColumn}), so guests left
  * from a feature that was turned off can still be found. There is no delete and
- * no bulk action, so a row can only be opened.
+ * no bulk action, so a row can only be opened, suspended or freed again.
  */
 class UsersTable
 {
@@ -31,6 +35,8 @@ class UsersTable
                     ->label(__('magic-starter::admin_users.actions.edit'))
                     ->icon(Heroicon::OutlinedPencilSquare)
                     ->url(static fn (Model $record): string => UserResource::getUrl('edit', ['record' => $record])),
+                SuspendUserAction::make(),
+                LiftSuspensionAction::make(),
             ])
             ->defaultSort('created_at', 'desc');
     }
@@ -74,6 +80,14 @@ class UsersTable
             ->trueColor('danger')
             ->falseColor('gray');
 
+        if (Features::hasSuspensionFeatures()) {
+            $columns[] = TextColumn::make('suspension')
+                ->label(__('magic-starter::admin_users.columns.suspension'))
+                ->state(static fn (Model $record): ?string => Suspension::of($record)?->label())
+                ->badge()
+                ->color('danger');
+        }
+
         if (Features::hasTeamFeatures()) {
             $columns[] = TextColumn::make('teams_count')
                 ->label(__('magic-starter::admin_users.columns.teams'))
@@ -109,6 +123,16 @@ class UsersTable
             $filters[] = TernaryFilter::make('guest')
                 ->label(__('magic-starter::admin_users.filters.guest'))
                 ->attribute('is_guest');
+        }
+
+        if (Features::hasSuspensionFeatures()) {
+            $filters[] = TernaryFilter::make('suspended')
+                ->label(__('magic-starter::admin_users.filters.suspended'))
+                ->queries(
+                    true: Suspension::whereSuspended(...),
+                    false: Suspension::whereNotSuspended(...),
+                    blank: static fn (Builder $query): Builder => $query,
+                );
         }
 
         return $filters;

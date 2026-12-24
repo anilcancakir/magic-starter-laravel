@@ -400,4 +400,15 @@ class FeaturesTest extends TestCase
 
         $this->assertTrue(Features::hasRemoteSwitchFeatures());
     }
+
+    public function test_suspensions_feature_is_off_by_default_and_follows_the_config(): void
+    {
+        $this->assertSame('suspensions', Features::suspensions());
+        $this->assertNotContains(Features::suspensions(), config('magic-starter.features'));
+        $this->assertFalse(Features::hasSuspensionFeatures());
+
+        config(['magic-starter.features' => [Features::suspensions()]]);
+
+        $this->assertTrue(Features::hasSuspensionFeatures());
+    }
 }

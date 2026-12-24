@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Contracts\ConnectsSocialAccounts;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
+use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
 use AnilcanCakir\MagicStarter\Http\Middleware\RequireTokenAbility;
 use AnilcanCakir\MagicStarter\Http\Requests\SocialExchangeRequest;
 use AnilcanCakir\MagicStarter\MagicStarter;
@@ -66,9 +67,11 @@ class SocialExchangeController
             return $this->unauthenticated();
         }
 
-        return $outcome['intent'] === SocialFlowStore::INTENT_CONNECT
-            ? $this->connect($bearer, $identity, $outcome)
-            : $this->confirmSocialIdentity($bearer, $identity);
+        if ($outcome['intent'] !== SocialFlowStore::INTENT_CONNECT) {
+            return $this->confirmSocialIdentity($bearer, $identity);
+        }
+
+        return EnforceSuspension::refusalFor($bearer) ?? $this->connect($bearer, $identity, $outcome);
     }
 
     /**

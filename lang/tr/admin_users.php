@@ -20,6 +20,7 @@ return [
         'two_factor_confirmed' => 'İki adımlı doğrulama',
         'guest' => 'Misafir',
         'deletion_scheduled' => 'Silme planlandı',
+        'suspension' => 'Askıda',
         'teams' => 'Takımlar',
         'created_at' => 'Oluşturulma',
     ],
@@ -28,6 +29,7 @@ return [
         'verified' => 'Doğrulanmış',
         'scheduled' => 'Silme planlandı',
         'guest' => 'Misafir',
+        'suspended' => 'Askıda',
     ],
 
     'actions' => [
@@ -58,6 +60,24 @@ return [
             'description' => 'Hesabın kilidini açar ve hesabı korur.',
             'success' => 'Silme iptal edildi.',
             'failure' => 'İptal edilecek bir silme yoktu.',
+        ],
+
+        'suspend' => [
+            'label' => 'Askıya al',
+            'description' => 'Kullanıcı giriş yapabilir, ama uygulama kim olduğunu okumak, çıkış yapmak, aboneliği iptal etmek ve hesabı silmek dışındaki her şeyi reddeder. Yeniden kaydetmek süren askıyı değiştirir.',
+            'reason' => 'Sebep',
+            'until' => 'Bitiş',
+            'until_help' => 'Süresiz bir askı için boş bırakın.',
+            'note' => 'İç not',
+            'note_help' => 'Yalnızca ekip okur.',
+            'success' => 'Hesap askıya alındı.',
+        ],
+
+        'lift_suspension' => [
+            'label' => 'Askıyı kaldır',
+            'description' => 'Kullanıcı uygulamayı hemen yeniden kullanabilir.',
+            'success' => 'Askı kaldırıldı.',
+            'failure' => 'Kaldırılacak bir askı yoktu.',
         ],
 
         'resend_verification' => [
