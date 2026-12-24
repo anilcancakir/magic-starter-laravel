@@ -646,6 +646,7 @@ class SocialTokenTest extends TestCase
             ->assertJsonPath('code', 'invalid_identity')
             ->assertJsonMissingPath('data');
         $this->assertSame(0, SocialAccount::query()->count());
+        $this->assertSame(1, $user->tokens()->count());
     }
 
     public function test_a_confirm_without_a_bearer_is_refused(): void
