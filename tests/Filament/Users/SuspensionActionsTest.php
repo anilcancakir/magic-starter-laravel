@@ -10,6 +10,7 @@ use AnilcanCakir\MagicStarter\Filament\Resources\Users\UserResource;
 use AnilcanCakir\MagicStarter\Support\Suspensions\Suspension;
 use AnilcanCakir\MagicStarter\Tests\Filament\FilamentTestCase;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
+use Filament\Facades\Filament;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
 use Livewire\Livewire;
@@ -79,6 +80,28 @@ class SuspensionActionsTest extends FilamentTestCase
             ->assertHasActionErrors(['until']);
 
         $this->assertNull(Suspension::of($member->refresh()));
+    }
+
+    /**
+     * It is 07:00 in New York: the server's own clock, 12:00, says nothing about the time staff pick.
+     */
+    public function test_the_end_is_read_in_the_timezone_of_the_staff_user(): void
+    {
+        $staff = $this->staff();
+        $staff->forceFill(['timezone' => 'America/New_York'])->save();
+        // A request boots the panel, which sets the timezone; a Livewire test skips it.
+        Filament::bootCurrentPanel();
+        $member = $this->member();
+
+        Livewire::actingAs($staff)->test(EditUser::class, ['record' => $member->getKey()])
+            ->callAction('suspend', ['reason' => 'spam', 'until' => '2030-01-10 06:30:00'])
+            ->assertHasActionErrors(['until']);
+        $this->assertNull(Suspension::of($member->refresh()));
+
+        Livewire::actingAs($staff)->test(EditUser::class, ['record' => $member->getKey()])
+            ->callAction('suspend', ['reason' => 'spam', 'until' => '2030-01-10 08:00:00'])
+            ->assertHasNoActionErrors();
+        $this->assertSame('2030-01-10T13:00:00Z', Suspension::of($member->refresh())?->toArray()['until']);
     }
 
     public function test_staff_lift_from_the_users_page(): void

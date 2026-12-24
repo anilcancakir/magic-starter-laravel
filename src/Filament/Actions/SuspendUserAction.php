@@ -59,7 +59,11 @@ class SuspendUserAction extends Action
                     ->label(__("{$key}.until"))
                     ->helperText(__("{$key}.until_help"))
                     ->seconds(false)
-                    ->after('now'),
+                    // Filament checks the clock time staff picked, not the moment it stands for,
+                    // so the limit is the same clock's reading and not the server's.
+                    ->after(static fn (DateTimePicker $component): string => Carbon::now(
+                        $component->getTimezone(),
+                    )->toDateTimeString()),
                 Textarea::make('note')
                     ->label(__("{$key}.note"))
                     ->helperText(__("{$key}.note_help"))
