@@ -64,7 +64,7 @@ return [
 
         'suspend' => [
             'label' => 'Suspend',
-            'description' => 'The user can still sign in, but the app refuses everything except reading who they are, signing out and deleting the account. Saving again replaces the suspension that runs.',
+            'description' => 'The user can still sign in, but the app refuses everything except reading who they are, signing out, cancelling a subscription and deleting the account. Saving again replaces the suspension that runs.',
             'reason' => 'Reason',
             'until' => 'Ends at',
             'until_help' => 'Leave it empty for a suspension without an end.',

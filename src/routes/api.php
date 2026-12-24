@@ -176,8 +176,9 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
         // request, does nothing while that is unset, and must not sit in
         // `route_middleware`, which also wraps login and register.
         //
-        // The suspension check rides them too. The four named routes below are
-        // the ones `magic-starter.suspensions.open_routes` keeps open.
+        // The suspension check rides them too, and
+        // `magic-starter.suspensions.open_routes` keeps routes open by name:
+        // EnforceSuspension::DEFAULT_OPEN_ROUTES unless the host lists its own.
         Route::middleware([
             'auth:sanctum',
             RequireTokenAbility::class,
@@ -226,7 +227,8 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 Route::post('teams', [TeamController::class, 'store']);
                 Route::get('teams/{team}', [TeamController::class, 'show']);
                 Route::put('teams/{team}', [TeamController::class, 'update']);
-                Route::delete('teams/{team}', [TeamController::class, 'destroy']);
+                Route::delete('teams/{team}', [TeamController::class, 'destroy'])
+                    ->name('magic-starter.teams.destroy');
 
                 Route::prefix('teams/{team}')->group(function (): void {
                     if (Features::hasRestorableTeamFeatures()) {
@@ -244,12 +246,14 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
 
                     Route::get('members', [TeamMemberController::class, 'index']);
                     Route::put('members/{user}', [TeamMemberController::class, 'update']);
-                    Route::delete('members/{user}', [TeamMemberController::class, 'destroy']);
+                    Route::delete('members/{user}', [TeamMemberController::class, 'destroy'])
+                        ->name('magic-starter.teams.members.destroy');
                     Route::delete('leave', [TeamMemberController::class, 'leave']);
                 });
 
                 Route::post('invitations/{token}/accept', [TeamInvitationController::class, 'accept']);
-                Route::put('user/current-team', [AuthController::class, 'switchTeam']);
+                Route::put('user/current-team', [AuthController::class, 'switchTeam'])
+                    ->name('magic-starter.user.current-team');
             }
 
             Route::prefix('user')->group(function (): void {
@@ -371,7 +375,7 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
             }
 
             if (Features::hasBillingFeatures()) {
-                Route::get('billing', [BillingController::class, 'show']);
+                Route::get('billing', [BillingController::class, 'show'])->name('magic-starter.billing.show');
                 Route::get('billing/plans', [BillingController::class, 'plans']);
                 Route::get('billing/invoices', [BillingController::class, 'invoices']);
                 Route::get('billing/payment-method', [BillingController::class, 'paymentMethod']);
@@ -379,7 +383,8 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 // store account can fund only one subject, so a second purchase
                 // would transfer the subscription rather than add one.
                 Route::get('billing/store-funded-team', [BillingController::class, 'storeFundedTeam']);
-                Route::get('billing/portal', [BillingController::class, 'portal']);
+                Route::get('billing/portal', [BillingController::class, 'portal'])
+                    ->name('magic-starter.billing.portal');
 
                 // The running campaign, or `{"data": null}`. Absent, so a 404,
                 // while campaigns are off: the client then shows no banner.
@@ -407,7 +412,8 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 // which is a different fact from the route being absent.
                 Route::post('billing/checkout', [BillingController::class, 'checkout']);
                 Route::post('billing/swap', [BillingController::class, 'swap']);
-                Route::post('billing/cancel', [BillingController::class, 'cancel']);
+                Route::post('billing/cancel', [BillingController::class, 'cancel'])
+                    ->name('magic-starter.billing.cancel');
             }
         });
 

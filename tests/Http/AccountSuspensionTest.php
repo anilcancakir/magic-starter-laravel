@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Tests\Http;
 
 use AnilcanCakir\MagicStarter\Contracts\LiftsSuspensions;
 use AnilcanCakir\MagicStarter\Contracts\SuspendsUsers;
+use AnilcanCakir\MagicStarter\Enums\SuspensionReason;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
@@ -166,7 +167,8 @@ final class AccountSuspensionTest extends TestCase
         return [
             'teams' => ['GET', '/teams'],
             'team create' => ['POST', '/teams'],
-            'current team' => ['PUT', '/user/current-team'],
+            'team delete' => ['DELETE', '/teams/some-team'],
+            'team member removal' => ['DELETE', '/teams/some-team/members/some-user'],
             'invitation accept' => ['POST', '/invitations/some-token/accept'],
             'profile' => ['PUT', '/user/profile'],
             'password' => ['PUT', '/user/password'],
@@ -281,6 +283,54 @@ final class AccountSuspensionTest extends TestCase
 
         $this->as($member)->getJson('/export')->assertOk();
         $this->as($member)->getJson('/auth/user')->assertForbidden();
+    }
+
+    public function test_a_published_block_without_the_open_routes_keeps_the_default_ones(): void
+    {
+        config(['magic-starter.suspensions' => ['reasons' => SuspensionReason::class]]);
+        $member = $this->member();
+        $this->suspend($member);
+
+        $this->as($member)->getJson('/auth/user')
+            ->assertOk()
+            ->assertJsonPath('data.suspension.appeal_url', null);
+        $this->as($member)->getJson('/teams')->assertForbidden();
+        $this->as($member)->deleteJson('/user', ['password' => self::PASSWORD])->assertSuccessful();
+        $this->as($member)->postJson('/auth/logout')->assertSuccessful();
+    }
+
+    public function test_an_empty_list_of_open_routes_closes_every_route(): void
+    {
+        config(['magic-starter.suspensions.open_routes' => []]);
+        $member = $this->member();
+        $this->suspend($member);
+
+        $this->as($member)->getJson('/auth/user')->assertForbidden();
+        $this->as($member)->postJson('/auth/logout')->assertForbidden();
+    }
+
+    public function test_the_owner_of_a_shared_team_gets_out_where_the_app_opens_the_team_routes(): void
+    {
+        MagicStarter::useTeamModel(SharedTeam::class);
+        $owner = $this->member();
+        $other = $this->member('other@example.test');
+        [$first, $second] = [$this->sharedTeam($owner, $other), $this->sharedTeam($owner, $other)];
+        $this->suspend($owner);
+
+        $this->as($owner)->deleteJson('/user', ['password' => self::PASSWORD])
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'owns_shared_teams');
+        $this->as($owner)->deleteJson("/teams/{$first->getKey()}")->assertForbidden();
+
+        config(['magic-starter.suspensions.open_routes' => [
+            ...config('magic-starter.suspensions.open_routes'),
+            'magic-starter.teams.destroy',
+            'magic-starter.teams.members.destroy',
+        ]]);
+
+        $this->as($owner)->deleteJson("/teams/{$first->getKey()}")->assertOk();
+        $this->as($owner)->deleteJson("/teams/{$second->getKey()}/members/{$other->getKey()}")->assertOk();
+        $this->as($owner)->deleteJson('/user', ['password' => self::PASSWORD])->assertAccepted();
     }
 
     // ------------------------------------------------------------------
@@ -410,6 +460,18 @@ final class AccountSuspensionTest extends TestCase
         ]);
     }
 
+    private function sharedTeam(ConcreteAdminUser $owner, ConcreteAdminUser $other): SharedTeam
+    {
+        $team = SharedTeam::query()->create([
+            'name' => 'Shared',
+            'personal_team' => false,
+            'user_id' => $owner->getKey(),
+        ]);
+        $team->users()->attach($other->getKey(), ['role' => 'member']);
+
+        return $team;
+    }
+
     private function staff(): ConcreteAdminUser
     {
         return ConcreteAdminUser::query()->firstOrCreate(['email' => 'staff@example.test'], [
@@ -441,5 +503,16 @@ final class AccountSuspensionTest extends TestCase
         $this->app['auth']->forgetGuards();
 
         return $this->postJson('/auth/login', ['email' => $member->email, 'password' => self::PASSWORD]);
+    }
+}
+
+/**
+ * A team that can be deleted: Eloquent derives the foreign key of its invitations from the class name.
+ */
+final class SharedTeam extends ConcreteTeam
+{
+    public function getForeignKey(): string
+    {
+        return 'team_id';
     }
 }

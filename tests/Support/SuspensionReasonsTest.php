@@ -48,7 +48,7 @@ final class SuspensionReasonsTest extends TestCase
     public static function wrongReasons(): array
     {
         return [
-            'a published block without the key' => [null],
+            'no class' => [null],
             'a class that does not exist' => ['App\\Enums\\Missing'],
             'an enum without the sentences' => [SupportMessageKind::class],
             'a class that is no enum' => [self::class],
@@ -67,6 +67,19 @@ final class SuspensionReasonsTest extends TestCase
         $this->expectExceptionMessage('[magic-starter.suspensions.reasons]');
 
         (new MagicStarterServiceProvider($this->app))->boot();
+    }
+
+    public function test_a_published_block_without_the_key_keeps_the_default_enum(): void
+    {
+        config([
+            'magic-starter.features' => [Features::suspensions()],
+            'magic-starter.suspensions' => ['open_routes' => ['account.export']],
+        ]);
+
+        (new MagicStarterServiceProvider($this->app))->boot();
+
+        $this->assertSame('Spam', SuspensionReasons::options()['spam']);
+        $this->assertSame(SuspensionReason::SPAM, SuspensionReasons::find('spam'));
     }
 
     public function test_the_class_is_not_checked_with_the_feature_off(): void

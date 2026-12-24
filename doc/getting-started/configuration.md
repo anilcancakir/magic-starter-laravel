@@ -229,7 +229,7 @@ Every key available in `config/magic-starter.php`:
 | `ai_models.max_tokens_cap` | `32768` | Highest max tokens an AI task may be given, by its code defaults or by staff, see [AI Model Settings](../guides/ai-models.md#configuration) |
 | `suspensions.reasons` | `SuspensionReason::class` | Backed enum implementing `DescribesSuspension` that staff choose a suspension's reason from, see [Your Own Reasons](../guides/account-suspension.md#your-own-reasons) |
 | `suspensions.appeal_url` | `env('MAGIC_STARTER_SUSPENSION_APPEAL_URL')`, `null` | Address a suspended account is given for an appeal |
-| `suspensions.open_routes` | the user, sign-out, deletion and confirm-identity routes | Names of the routes a suspended account still reaches, see [What Stays Open](../guides/account-suspension.md#what-stays-open) |
+| `suspensions.open_routes` | `EnforceSuspension::DEFAULT_OPEN_ROUTES`: the user, sign-out, deletion, confirm-identity, current-team, billing, portal and cancel routes | Names of the routes a suspended account still reaches, see [What Stays Open](../guides/account-suspension.md#what-stays-open) |
 | `schedule.audit_prune` | `env('MAGIC_STARTER_SCHEDULE_AUDIT_PRUNE', '0 0 * * *')` | Cron expression for `magic-starter:audit:prune` (daily) |
 | `schedule.mail_prune_sends` | `env('MAGIC_STARTER_SCHEDULE_MAIL_PRUNE_SENDS', '0 0 * * *')` | Cron expression for `magic-starter:mail:prune-sends` (daily) |
 | `schedule.billing_prune` | `env('MAGIC_STARTER_SCHEDULE_BILLING_PRUNE', '0 0 * * *')` | Cron expression for `magic-starter:billing:prune` (daily) |

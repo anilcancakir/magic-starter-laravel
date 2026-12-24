@@ -155,7 +155,7 @@ With `remote-switches` on, you register the capabilities staff may turn off and 
 
 ## Account suspension
 
-With `suspensions` on, staff suspend an account in the admin panel for a reason of your own enum, with an end or without one and with an internal note, and lift it again. The account still signs in, reads who it is, signs out and deletes itself; every other signed-in route answers 403 `account_suspended` with the reason, the sentence for it, the end and your appeal address. Put `not-suspended` on your own routes. See [Account suspension](https://anilcancakir.com/magic-starter-laravel/docs/guides/account-suspension).
+With `suspensions` on, staff suspend an account in the admin panel for a reason of your own enum, with an end or without one and with an internal note, and lift it again. The account still signs in, reads who it is, signs out, reads and cancels its subscription, and deletes itself; every other signed-in route answers 403 `account_suspended` with the reason, the sentence for it, the end and your appeal address. Put `not-suspended` on your own routes. See [Account suspension](https://anilcancakir.com/magic-starter-laravel/docs/guides/account-suspension).
 
 ## Mail through OneSignal
 

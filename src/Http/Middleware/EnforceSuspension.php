@@ -24,13 +24,35 @@ use Symfony\Component\HttpFoundation\Response;
 final class EnforceSuspension
 {
     /**
+     * The routes a suspended account reaches unless the host names its own: who it is, signing out,
+     * deleting itself, and ending the subscription that would refuse the deletion.
+     *
+     * `user.current-team` is one of them because the billing routes act on the current team, so an owner
+     * reaches the subscription of another team only by switching to it.
+     */
+    public const DEFAULT_OPEN_ROUTES = [
+        'magic-starter.auth.user',
+        'magic-starter.auth.logout',
+        'magic-starter.user.destroy',
+        'magic-starter.user.confirm-identity',
+        'magic-starter.user.current-team',
+        'magic-starter.billing.show',
+        'magic-starter.billing.portal',
+        'magic-starter.billing.cancel',
+    ];
+
+    /**
      * A request with no caller passes untouched: the authentication answers it with 401.
      *
      * @param  Closure(Request): Response  $next
      */
     public function handle(Request $request, Closure $next): Response
     {
-        if ($request->routeIs(...(array) config('magic-starter.suspensions.open_routes'))) {
+        // The default is load-bearing: `mergeConfigFrom` is a shallow merge, so a published
+        // `suspensions` block without this key replaces the package's whole.
+        $open = (array) config('magic-starter.suspensions.open_routes', self::DEFAULT_OPEN_ROUTES);
+
+        if ($request->routeIs(...$open)) {
             return $next($request);
         }
 

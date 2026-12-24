@@ -41,7 +41,7 @@ Route::post('photos', StorePhotoController::class)->middleware(['auth:sanctum', 
 
 Someone sends spam, or an account looks taken over, and it has to stop now without being deleted. Revoking its tokens does not do that: the person signs in again. A suspension sits on the account, so every token is refused, one issued a minute from now included.
 
-The person can still sign in, because that is how they learn what happened: the app reads who they are and why they are refused, and they can appeal, sign out or delete the account.
+The person can still sign in, because that is how they learn what happened: the app reads who they are and why they are refused, and they can appeal, sign out, cancel a subscription or delete the account.
 
 No public route tells anyone that an account is suspended. A sign-in form answers a wrong password the way it does for an address nobody uses; only a request that has proven who it is gets the 403.
 
@@ -120,26 +120,46 @@ The sentence uses the locale the application has when the middleware runs, so yo
 | `magic-starter.auth.logout` | `POST auth/logout` |
 | `magic-starter.user.destroy` | `DELETE user` (and `POST user`) |
 | `magic-starter.user.confirm-identity` | `POST user/confirm-identity`, the proof an account without a password sends to be deleted |
+| `magic-starter.user.current-team` | `PUT user/current-team`, because the billing routes act on the current team |
+| `magic-starter.billing.show` | `GET billing` |
+| `magic-starter.billing.portal` | `GET billing/portal` |
+| `magic-starter.billing.cancel` | `POST billing/cancel` |
 
 Taking a scheduled deletion back needs no entry: a sign-in does it. The social flow's `confirm` intent, the other way to that proof, stays open too, while its `connect` intent is refused.
 
-Keep the four and add your own, a data export for example:
+Checkout and plan changes are refused. The policies still decide on an open route: only the owner of a billed team cancels its subscription.
+
+Keep the defaults and add your own, a data export for example:
 
 ```php
+use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
+
 'suspensions' => [
-    'reasons' => \AnilcanCakir\MagicStarter\Enums\SuspensionReason::class,
     'appeal_url' => env('MAGIC_STARTER_SUSPENSION_APPEAL_URL'),
     'open_routes' => [
-        'magic-starter.auth.user',
-        'magic-starter.auth.logout',
-        'magic-starter.user.destroy',
-        'magic-starter.user.confirm-identity',
+        ...EnforceSuspension::DEFAULT_OPEN_ROUTES,
         'account.export',
     ],
 ],
 ```
 
-The published block replaces the package's whole, so write all three keys.
+A block without `reasons` or `open_routes` keeps the defaults of that key. One without `appeal_url` sends no address and does not read the env variable. An empty `open_routes` closes every route.
+
+### When the Deletion Is Refused
+
+An open deletion can still be [refused](../basics/account-deletion.md#refusals) with a 422, for a suspended account as for any other:
+
+| Code | The way out |
+|:-----|:------------|
+| `subscription_active`, `team_has_active_subscription` | Cancelling is open, with `POST billing/cancel` or in the portal. For a team that is not the current one, `PUT user/current-team` comes first. A card subscription refuses the deletion until the paid period is over; the account can be deleted after that. A store subscription is cancelled in the store: `POST billing/cancel` answers 409 `managed_by_store`. With [`account_deletion.billing`](../basics/account-deletion.md#releasing-billing) set to `release`, the deletion ends the user's own card subscription itself. |
+| `owns_shared_teams` | Staff hand the team over on its page in the panel, or you open the two routes below. With [`hand_on_shared_teams`](../basics/account-deletion.md#handing-on-shared-teams) on, the refusal does not exist. |
+
+The two team routes are closed by default, because they act on what other people use. Add their names to `open_routes` to let a suspended owner delete the team or remove its members:
+
+| Route name | Route |
+|:-----------|:------|
+| `magic-starter.teams.destroy` | `DELETE teams/{team}` |
+| `magic-starter.teams.members.destroy` | `DELETE teams/{team}/members/{user}` |
 
 ---
 
@@ -263,7 +283,7 @@ Both carry `$user` and `$actor` and are dispatched after the transaction commits
 |:--------|:----|
 | Turning the feature on and guarding none of your own routes | The package guards only its own. Add `not-suspended` to yours and to the broadcasting auth route. |
 | Turning the feature off while routes name the alias | Remove the alias from the routes first, or name `EnforceSuspension::class`. |
-| Emptying `open_routes` | The account can no longer sign out or be deleted by its owner. Keep the four defaults. |
+| Emptying `open_routes`, or listing only your own | The account can no longer sign out, cancel its subscription or be deleted by its owner. Keep `EnforceSuspension::DEFAULT_OPEN_ROUTES` in the list. |
 | Treating the 403 as a lost permission or an ended session | Read `code`. The token is good, and signing the person out hides the reason from them. |
 | Suspending a guest to keep a person out | A new guest session is a new account. The suspended guest cannot be claimed into another account, but nothing ties the next one to it. |
 | Expecting a suspension to outlive the account | Deleting the account deletes the suspension, and the address can register again. |

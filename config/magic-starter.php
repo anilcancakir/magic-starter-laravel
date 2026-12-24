@@ -1,5 +1,6 @@
 <?php
 
+use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
 use AnilcanCakir\MagicStarter\Models\Team;
 use AnilcanCakir\MagicStarter\Models\TeamInvitation;
 use AnilcanCakir\MagicStarter\Models\TeamUser;
@@ -1675,9 +1676,11 @@ return [
     | `mailto:` link. Null sends none.
     |
     | `open_routes` are the route names a suspended account still reaches, `*`
-    | allowed. The four below let it read who it is, sign out and delete itself
-    | (`confirm-identity` is the proof a deletion without a password needs).
-    | Keep them, and add your own, a data export for example.
+    | allowed. The defaults let it read who it is, sign out, delete itself, and
+    | end the subscription that would refuse the deletion: switch to the team it
+    | bills, read billing, open the portal and cancel. Checkout and plan changes
+    | stay refused. Keep the defaults and add your own below them, a data export
+    | for example. An empty list closes every route.
     |
     */
 
@@ -1685,10 +1688,7 @@ return [
         'reasons' => \AnilcanCakir\MagicStarter\Enums\SuspensionReason::class,
         'appeal_url' => env('MAGIC_STARTER_SUSPENSION_APPEAL_URL'),
         'open_routes' => [
-            'magic-starter.auth.user',
-            'magic-starter.auth.logout',
-            'magic-starter.user.destroy',
-            'magic-starter.user.confirm-identity',
+            ...EnforceSuspension::DEFAULT_OPEN_ROUTES,
         ],
     ],
 

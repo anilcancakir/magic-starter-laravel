@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Support\Suspensions;
 
 use AnilcanCakir\MagicStarter\Contracts\DescribesSuspension;
+use AnilcanCakir\MagicStarter\Enums\SuspensionReason;
 
 /**
  * The reasons of the enum `magic-starter.suspensions.reasons` names, looked up by the stored value.
@@ -11,6 +12,17 @@ use AnilcanCakir\MagicStarter\Contracts\DescribesSuspension;
  */
 final class SuspensionReasons
 {
+    /**
+     * What `suspensions.reasons` holds, unchecked: the boot refuses anything but a reason enum.
+     *
+     * The default is load-bearing: `mergeConfigFrom` is a shallow merge, so a published `suspensions`
+     * block without the key replaces the package's whole.
+     */
+    public static function configured(): mixed
+    {
+        return config('magic-starter.suspensions.reasons', SuspensionReason::class);
+    }
+
     /**
      * Every reason's label by its value, for a select.
      *
@@ -47,7 +59,7 @@ final class SuspensionReasons
     private static function cases(): array
     {
         /** @var class-string<DescribesSuspension> $reasons */
-        $reasons = config('magic-starter.suspensions.reasons');
+        $reasons = self::configured();
 
         return $reasons::cases();
     }

@@ -25,6 +25,7 @@ use AnilcanCakir\MagicStarter\Mail\RoutingTransport;
 use AnilcanCakir\MagicStarter\Support\FrontendUrl;
 use AnilcanCakir\MagicStarter\Support\MailBrand;
 use AnilcanCakir\MagicStarter\Support\NetworkAddress;
+use AnilcanCakir\MagicStarter\Support\Suspensions\SuspensionReasons;
 use Filament\Panel;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Events\Verified;
@@ -873,7 +874,7 @@ class MagicStarterServiceProvider extends ServiceProvider
             return;
         }
 
-        $reasons = config('magic-starter.suspensions.reasons');
+        $reasons = SuspensionReasons::configured();
 
         if (is_string($reasons) && is_subclass_of($reasons, Contracts\DescribesSuspension::class)) {
             return;

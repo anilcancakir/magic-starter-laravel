@@ -498,13 +498,6 @@ class GuestClaimTest extends TestCase
     }
 
     /**
-     * Test 7: a listener that throws rolls the whole claim back.
-     *
-     * This is what makes the event a usable seam for a consumer moving its own
-     * tables: the listener runs inside the claim's transaction, so a failed move
-     * on the consumer's side leaves the guest exactly as it was.
-     */
-    /**
      * Otherwise a suspended guest signs in to another account and carries its rows over.
      */
     public function test_a_suspended_guest_is_not_claimed(): void
@@ -529,6 +522,13 @@ class GuestClaimTest extends TestCase
         Event::assertNotDispatched(GuestClaimed::class);
     }
 
+    /**
+     * Test 7: a listener that throws rolls the whole claim back.
+     *
+     * This is what makes the event a usable seam for a consumer moving its own
+     * tables: the listener runs inside the claim's transaction, so a failed move
+     * on the consumer's side leaves the guest exactly as it was.
+     */
     public function test_a_listener_that_throws_rolls_the_whole_claim_back(): void
     {
         $guest = $this->startGuestSession();

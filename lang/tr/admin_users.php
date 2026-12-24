@@ -64,7 +64,7 @@ return [
 
         'suspend' => [
             'label' => 'Askıya al',
-            'description' => 'Kullanıcı giriş yapabilir, ama uygulama kim olduğunu okumak, çıkış yapmak ve hesabı silmek dışındaki her şeyi reddeder. Yeniden kaydetmek süren askıyı değiştirir.',
+            'description' => 'Kullanıcı giriş yapabilir, ama uygulama kim olduğunu okumak, çıkış yapmak, aboneliği iptal etmek ve hesabı silmek dışındaki her şeyi reddeder. Yeniden kaydetmek süren askıyı değiştirir.',
             'reason' => 'Sebep',
             'until' => 'Bitiş',
             'until_help' => 'Süresiz bir askı için boş bırakın.',
