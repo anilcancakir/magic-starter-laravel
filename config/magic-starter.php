@@ -1383,7 +1383,15 @@ return [
     | device that polls faster is answered `slow_down` and has its interval
     | raised by `slow_down_step` seconds. `verification_uri` is the page the
     | device shows beside the code, and the QR it draws carries the code on
-    | top of it.
+    | top of it: `verification_uri_complete` when you set one, with `{code}`
+    | where the code goes, else `verification_uri` with `?code=`.
+    |
+    | `user_code` is the shape of the code itself. `alphabet` is ASCII
+    | letters and digits, each once in either case. `length` is at most 8,
+    | and together they allow at least 2^28 codes. `group` is the number of
+    | characters between hyphens, 0 for none. A null keeps the shipped value:
+    | eight consonants, shown `XXXX-XXXX`. The `magic_starter` client holds
+    | the same shape in its `magic_starter.device_code`; change both together.
     |
     | The minted token carries `token_abilities` and lives
     | `token_lifetime_minutes` (default 129600, ninety days). Left null (the
@@ -1402,6 +1410,12 @@ return [
         'interval' => (int) env('MAGIC_STARTER_DEVICE_CODE_INTERVAL', 5),
         'slow_down_step' => (int) env('MAGIC_STARTER_DEVICE_CODE_SLOW_DOWN_STEP', 5),
         'verification_uri' => env('MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI'),
+        'verification_uri_complete' => env('MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI_COMPLETE'),
+        'user_code' => [
+            'alphabet' => null,
+            'length' => null,
+            'group' => null,
+        ],
         'token_abilities' => null,
         'token_lifetime_minutes' => (int) env('MAGIC_STARTER_DEVICE_CODE_TOKEN_LIFETIME', 129600),
         'max_token_age' => env('MAGIC_STARTER_DEVICE_CODE_MAX_TOKEN_AGE') === null

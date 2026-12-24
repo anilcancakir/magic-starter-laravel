@@ -24,9 +24,10 @@ interface IssuesDeviceCodes
      *     verification_uri_complete: string,
      *     expires_in: int,
      *     interval: int,
-     * } `user_code` in its `XXXX-XXXX` display form; `expires_in` and `interval` in seconds.
+     * } `user_code` in its display form (`XXXX-XXXX` as shipped); `expires_in` and `interval` in seconds.
      *
-     * @throws RuntimeException When `magic-starter.device_code.verification_uri` is not configured.
+     * @throws RuntimeException When `magic-starter.device_code` holds no `verification_uri`, a
+     *                          `verification_uri_complete` with no `{code}` in it, or an unusable `user_code`.
      * @throws UniqueConstraintViolationException When every user code drawn collided.
      */
     public function issue(?string $reportedName, ?string $ip, ?string $userAgent, ?string $country): array;

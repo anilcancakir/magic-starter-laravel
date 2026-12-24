@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **An app gives the device-code sign-in a code and a QR address of its own.** `device_code.user_code` takes an `alphabet`, a `length` and a `group` (the characters between hyphens, `0` for none), so a TV can show six lower-case letters and digits instead of `XXXX-XXXX`. `device_code.verification_uri_complete` (`MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI_COMPLETE`) is the address the QR code carries, with `{code}` where the code goes. Without them nothing changes. A shape with a character twice in either case, longer than 8 or with fewer than 2^28 codes throws when a code is issued, and so does an address with no `{code}`. Set the same shape in the app's `magic_starter.device_code` with the `magic_starter` release that reads it: an app built with another shape cannot approve a code, and codes issued before the change are no longer found. (`src/Support/DeviceUserCodes.php`, `src/Actions/IssueDeviceCode.php`, `config/magic-starter.php`, `doc/basics/device-code-sign-in.md`)
+
 ## [1.8.1] - 2026-12-24
 
 ### Fixed

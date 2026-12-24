@@ -2,51 +2,136 @@
 
 namespace AnilcanCakir\MagicStarter\Support;
 
+use RuntimeException;
+
 /**
- * The code a person types to approve a device-code sign-in (RFC 8628 section 6.1): eight characters of twenty
- * consonants, about 34 bits, with no vowel to spell a word and no digit to confuse with a letter.
+ * The code a person types to approve a device-code sign-in (RFC 8628 section 6.1). As shipped it is eight characters
+ * of twenty consonants, about 34 bits, with no vowel to spell a word and no digit to confuse with a letter, shown
+ * `XXXX-XXXX`. `device_code.user_code` gives it another shape.
  *
- * It is stored as {@see draw()} returns it and shown {@see display()}ed as `XXXX-XXXX`; the hyphen and the case are
- * never part of the code, and {@see normalise()} reads whatever a person typed back to the stored form.
+ * It is stored as {@see draw()} returns it; the hyphens and the case are never part of the code, and
+ * {@see normalise()} reads whatever a person typed back to the stored form.
+ *
+ * The client types and reads the same code, so `magic_starter.device_code` there holds the same shape. A configured
+ * shape that cannot work throws a {@see RuntimeException} rather than falling back: codes of another shape than the
+ * client's would be refused with nothing to say why.
  */
 final class DeviceUserCodes
 {
     /**
-     * The characters a code is drawn from, and the only ones {@see normalise()} keeps.
+     * The shipped alphabet.
      */
     public const ALPHABET = 'BCDFGHJKLMNPQRSTVWXZ';
 
+    /**
+     * The shipped length, and the longest: `device_codes.user_code` holds no more.
+     */
     public const LENGTH = 8;
 
     /**
-     * A fresh code in its stored form, drawn from a CSPRNG.
+     * The shipped number of characters between two hyphens.
+     */
+    public const GROUP = 4;
+
+    /**
+     * How many different codes a shape has to allow, 28 bits: with fewer, guessing at live codes gets practical
+     * within the limits on the approver's endpoints.
+     */
+    private const FEWEST_CODES = 2 ** 28;
+
+    /**
+     * A fresh code in its stored form, drawn from a CSPRNG. Refuses an unusable group too, so no code is stored that
+     * cannot be shown.
      */
     public static function draw(): string
     {
-        $code = '';
-        $last = strlen(self::ALPHABET) - 1;
+        self::group();
 
-        for ($index = 0; $index < self::LENGTH; $index++) {
-            $code .= self::ALPHABET[random_int(0, $last)];
+        $alphabet = self::alphabet();
+        $code = '';
+        $last = strlen($alphabet) - 1;
+
+        for ($index = self::length($alphabet); $index > 0; $index--) {
+            $code .= $alphabet[random_int(0, $last)];
         }
 
         return $code;
     }
 
     /**
-     * The stored form of what a person typed: upper case, every character outside the alphabet dropped (the
-     * hyphen, blanks, a vowel or digit typed by mistake). The result is not length-checked: a lookup simply misses.
+     * The stored form of what a person typed: each letter in the alphabet's own case, every character outside the
+     * alphabet dropped (the hyphen, blanks, one typed by mistake). The result is not length-checked: a lookup simply
+     * misses.
      */
     public static function normalise(string $typed): string
     {
-        return (string) preg_replace('/[^' . self::ALPHABET . ']/', '', strtoupper($typed));
+        $alphabet = self::alphabet();
+        $stored = array_combine(str_split(strtolower($alphabet)), str_split($alphabet));
+
+        return implode('', array_map(
+            fn (string $character): string => $stored[$character] ?? '',
+            str_split(strtolower($typed)),
+        ));
     }
 
     /**
-     * The stored code as a device shows it, `XXXX-XXXX`.
+     * The stored code as a device shows it, `XXXX-XXXX` as shipped.
      */
     public static function display(string $code): string
     {
-        return substr($code, 0, 4) . '-' . substr($code, 4);
+        $group = self::group();
+
+        return $group === 0 ? $code : implode('-', str_split($code, $group));
+    }
+
+    /**
+     * ASCII letters and digits, each once in either case, since a typed code is read without regard to case.
+     */
+    private static function alphabet(): string
+    {
+        $alphabet = config('magic-starter.device_code.user_code.alphabet') ?? self::ALPHABET;
+
+        if (! is_string($alphabet)
+            || ! ctype_alnum($alphabet)
+            || strlen(count_chars(strtolower($alphabet), 3)) !== strlen($alphabet)
+        ) {
+            throw self::unusable('alphabet', 'has to be ASCII letters and digits, none of them twice in either case');
+        }
+
+        return $alphabet;
+    }
+
+    private static function length(string $alphabet): int
+    {
+        $length = config('magic-starter.device_code.user_code.length') ?? self::LENGTH;
+
+        if (! is_numeric($length) || (int) $length < 1 || (int) $length > self::LENGTH) {
+            throw self::unusable('length', 'has to be between 1 and ' . self::LENGTH);
+        }
+
+        if (strlen($alphabet) ** (int) $length < self::FEWEST_CODES) {
+            throw self::unusable('length', 'is too short for its alphabet: a shape has to allow at least 2^28 codes');
+        }
+
+        return (int) $length;
+    }
+
+    /**
+     * @return int<0, max>
+     */
+    private static function group(): int
+    {
+        $group = config('magic-starter.device_code.user_code.group') ?? self::GROUP;
+
+        if (! is_numeric($group) || (int) $group < 0) {
+            throw self::unusable('group', 'has to be 0, for no hyphen, or a number of characters');
+        }
+
+        return (int) $group;
+    }
+
+    private static function unusable(string $key, string $why): RuntimeException
+    {
+        return new RuntimeException("magic-starter.device_code.user_code.{$key} {$why}.");
     }
 }
