@@ -238,7 +238,7 @@ ResetPassword::createUrlUsing(function (object $notifiable, string $token) {
 
     return "{$frontendUrl}/auth/reset-password?" . http_build_query([
         'token' => $token,
-        'email' => $notifiable->getEmailForPasswordReset(),
+        'email' => (string) $notifiable->getEmailForPasswordReset(),
     ], '', '&', PHP_QUERY_RFC3986);
 });
 ```

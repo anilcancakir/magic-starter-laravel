@@ -7,6 +7,7 @@ use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Stringable;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -167,10 +168,26 @@ final class PasswordResetUrlTest extends TestCase
     }
 
     /**
+     * `http_build_query()` reads an object's public properties, so an address a model
+     * casts to an object would leave the link without one.
+     */
+    public function test_an_address_cast_to_an_object_stays_in_the_link(): void
+    {
+        config(['magic-starter.frontend_url' => 'https://app.example.test']);
+
+        $url = $this->resetUrlFor('tok-123', new Stringable('ada+work@example.test'));
+
+        $this->assertSame(
+            ['token' => 'tok-123', 'email' => 'ada+work@example.test'],
+            Request::create($url)->query(),
+        );
+    }
+
+    /**
      * Build the URL the delivered mail would carry, through the notification itself
      * rather than by calling the closure directly, so the registration is covered too.
      */
-    private function resetUrlFor(string $token, string $email = 'ada@example.test'): string
+    private function resetUrlFor(string $token, string|Stringable $email = 'ada@example.test'): string
     {
         $notifiable = new PasswordResetUrlTestUser(['email' => $email]);
 
@@ -188,7 +205,7 @@ final class PasswordResetUrlTestUser extends Model
 {
     protected $guarded = [];
 
-    public function getEmailForPasswordReset(): string
+    public function getEmailForPasswordReset(): string|Stringable
     {
         return $this->getAttribute('email');
     }
