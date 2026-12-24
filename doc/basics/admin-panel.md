@@ -86,8 +86,9 @@ MAGIC_STARTER_ADMIN_HOST=admin.example.com
 `AuthorizesAdminPanel` answers `true` only when all of these hold:
 
 1. The panel carries the Magic Starter plugin. Any other panel is denied, so it has to state its own rule.
-2. The user's email, lowercased and trimmed, is in `magic-starter.admin.emails` (the comma-separated `MAGIC_STARTER_ADMIN_EMAILS`).
-3. The email is verified.
+2. The user is not [suspended](../guides/account-suspension.md).
+3. The user's email, lowercased and trimmed, is in `magic-starter.admin.emails` (the comma-separated `MAGIC_STARTER_ADMIN_EMAILS`).
+4. The email is verified.
 
 An empty list admits nobody, and a user without an email never passes. To use your own rule instead, replace the allowlist:
 
@@ -97,7 +98,7 @@ MagicStarterPlugin::make()->authorizeUsing(
 )
 ```
 
-The callback decides alone and admits only on `true`.
+The callback decides alone and admits only on `true`. It is not asked about a suspended user, who never passes.
 
 ### Two-factor authentication at sign in
 
@@ -183,7 +184,7 @@ Every resource sits behind the feature that owns its data.
 
 | Resource | What staff can do | Needs |
 |----------|-------------------|-------|
-| Users | Edit profile fields; reset two-factor, revoke API tokens, resend the verification mail, schedule account deletion (optionally `immediately`) or cancel it. Tabs for tokens, social accounts, push devices, teams and audits | each tab needs its own feature: `sessions`, `social-login`, `onesignal`, `teams`, `audit` |
+| Users | Edit profile fields; reset two-factor, revoke API tokens, resend the verification mail, [suspend the account](../guides/account-suspension.md#the-panel) or lift its suspension, schedule account deletion (optionally `immediately`) or cancel it. Tabs for tokens, social accounts, push devices, teams and audits | each tab needs its own feature: `sessions`, `social-login`, `onesignal`, `teams`, `audit`; suspending needs `suspensions` |
 | Teams | Rename; delete; add, re-role and remove members; make a member the owner; invite, resend and cancel invitations | `teams` |
 | Subscriptions | Read every customer a billing rail has touched, whether it was a card, an App Store or Google Play purchase or a manual plan, with its plan, status, rail, store product and period end; filter by plan, status and rail; open a row's Billing tab to grant, revoke, cancel, resume, refund or sync; run "Reconcile now"; "Grant a plan" to a customer picked by name or email | `billing` |
 | Manual plans | Read every [manual grant](billing.md#manual-grants), open or ended; "Grant a plan" to a customer picked by name or email (revoke stays on the customer's Billing tab) | `billing` |
@@ -333,5 +334,6 @@ Each tool has one global auth closure, so with more than one panel the last to e
 - [Audit Trail](./audit.md): the admin actions the panel records.
 - [Billing](./billing.md): the Billing tab and manual grants.
 - [Remote Switches](../guides/remote-switches.md): registering what staff can turn off.
+- [Account Suspension](../guides/account-suspension.md): what a suspended account is refused.
 - [Account Deletion](./account-deletion.md): why the panel has no bulk delete.
 - [Action Contracts](../architecture/action-contracts.md): the contracts every panel write goes through.

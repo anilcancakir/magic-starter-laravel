@@ -68,6 +68,8 @@ Most apps override nothing. Extend a model with your domain relations (a `Team` 
 | `DisablesTwoFactorAuthentication` | `DisableTwoFactorAuthentication` | `disable(mixed $user): void` |
 | `GeneratesNewRecoveryCodes` | `GenerateNewRecoveryCodes` | `generate(mixed $user): array` |
 | `UpdatesRemoteSwitches` | `UpdateRemoteSwitch` | `update(Authenticatable $actor, array $input): RemoteSwitch` |
+| `SuspendsUsers` | `SuspendUser` | `suspend(Authenticatable $actor, Authenticatable $user, array $input): void` |
+| `LiftsSuspensions` | `LiftSuspension` | `lift(Authenticatable $actor, Authenticatable $user): bool` |
 
 `MagicStarterServiceProvider::register()` binds more (social sign-in, sign-in handoff, support, releases, campaigns, announcements, billing, AI prompts); read it for the full list.
 

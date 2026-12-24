@@ -79,7 +79,7 @@ Set every option before passing the plugin to `->plugin()`: Filament calls `regi
 `AuthorizesAdminPanel::canAccessPanel()` fails closed:
 
 1. It answers only for a panel carrying the plugin; any other panel gets `false`.
-2. With `authorizeUsing()` set, the callback decides alone.
+2. A suspended user is refused, whatever the callback would say. Otherwise, with `authorizeUsing()` set, the callback decides alone.
 3. Otherwise a guest is refused, the lowercased, trimmed email must be in `magic-starter.admin.emails` and the address must be verified. An empty list admits nobody, and an empty email is refused.
 
 Sign in asks for the API's TOTP code (or a recovery code) when the `twoFactorAuthentication` feature is on and the user confirmed two-factor: `AnilcanCakir\MagicStarter\Filament\Auth\TwoFactorAuthentication`, a Filament `MultiFactorAuthenticationProvider` over the `TwoFactorAuthenticatable` columns. Codes go through `TwoFactorAuthenticationProvider::verifyOnce()` and `redeemRecoveryCode()`, the same calls as the API challenge, so a code spent on one surface is spent on both. The plugin mounts it only on a panel with no `multiFactorAuthentication()` of its own when the panel is built; an app that configures one lists `TwoFactorAuthentication::make()` itself. It never writes a secret; the Users resource's `reset_two_factor` turns two-factor off and so also lifts the panel challenge.
@@ -88,7 +88,7 @@ Sign in asks for the API's TOTP code (or a recovery code) when the `twoFactorAut
 
 | Surface | Contents | Gate |
 |---|---|---|
-| Users | Edit profile fields; header actions: reset 2FA, revoke tokens, resend verification, schedule deletion (with `immediately`), cancel deletion; relation managers for tokens, social accounts, push devices, teams, audits | sessions, social-login, onesignal, teams, audit gate their own tab |
+| Users | Edit profile fields; header actions: reset 2FA, revoke tokens, resend verification, suspend, lift suspension, schedule deletion (with `immediately`), cancel deletion; relation managers for tokens, social accounts, push devices, teams, audits | sessions, social-login, onesignal, teams, audit gate their own tab; suspensions gates suspending |
 | Teams | Name only; delete through `DeletesTeams`; members (add, change role, remove, make owner); invitations (invite, cancel, resend) | `Features::hasTeamFeatures()` |
 | Subscriptions | Read-only list and a "Reconcile now" action | `Features::hasBillingFeatures()` |
 | Newsletter | Active toggle and CSV export | `Features::hasNewsletterSubscriptionFeatures()` |

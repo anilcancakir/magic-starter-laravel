@@ -109,6 +109,7 @@ The main features and their toggle methods:
 | `releases` | `Features::releases()` | `Features::hasReleaseFeatures()` | Release notes staff curate and clients read from `GET releases` |
 | `announcements` | `Features::announcements()` | `Features::hasAnnouncementFeatures()` | Time-boxed [notices](../basics/announcements.md) staff publish and clients read from `GET announcements` |
 | `remote-switches` | `Features::remoteSwitches()` | `Features::hasRemoteSwitchFeatures()` | Capabilities staff turn off in the admin panel and the server refuses on the route ([details](../guides/remote-switches.md)) |
+| `suspensions` | `Features::suspensions()` | `Features::hasSuspensionFeatures()` | Accounts staff suspend in the admin panel and the server refuses on every signed-in route ([details](../guides/account-suspension.md)) |
 | `campaigns` | `Features::campaigns()` | `Features::hasCampaignFeatures()` | Time-boxed Stripe promotion codes staff run from the admin panel, applied at checkout and served at `GET billing/campaign` (needs `billing`) |
 | `ai-models` | `Features::aiModels()` | `Features::hasAiModelFeatures()` | The model, fallback and limits of each AI task, chosen by staff ([details](../guides/ai-models.md)) |
 
@@ -226,6 +227,9 @@ Every key available in `config/magic-starter.php`:
 | `mail.brand.colors.dark.*` | all `null` | The same eight keys for dark mode: all eight or none |
 | `ai_prompts.previews_per_hour` | `20` | Prompt previews one staff member may run in an hour, see [Testing an Unsaved Body](../guides/ai-prompts.md#testing-an-unsaved-body) |
 | `ai_models.max_tokens_cap` | `32768` | Highest max tokens an AI task may be given, by its code defaults or by staff, see [AI Model Settings](../guides/ai-models.md#configuration) |
+| `suspensions.reasons` | `SuspensionReason::class` | Backed enum implementing `DescribesSuspension` that staff choose a suspension's reason from, see [Your Own Reasons](../guides/account-suspension.md#your-own-reasons) |
+| `suspensions.appeal_url` | `env('MAGIC_STARTER_SUSPENSION_APPEAL_URL')`, `null` | Address a suspended account is given for an appeal |
+| `suspensions.open_routes` | the user, sign-out, deletion and confirm-identity routes | Names of the routes a suspended account still reaches, see [What Stays Open](../guides/account-suspension.md#what-stays-open) |
 | `schedule.audit_prune` | `env('MAGIC_STARTER_SCHEDULE_AUDIT_PRUNE', '0 0 * * *')` | Cron expression for `magic-starter:audit:prune` (daily) |
 | `schedule.mail_prune_sends` | `env('MAGIC_STARTER_SCHEDULE_MAIL_PRUNE_SENDS', '0 0 * * *')` | Cron expression for `magic-starter:mail:prune-sends` (daily) |
 | `schedule.billing_prune` | `env('MAGIC_STARTER_SCHEDULE_BILLING_PRUNE', '0 0 * * *')` | Cron expression for `magic-starter:billing:prune` (daily) |
@@ -561,6 +565,7 @@ All environment variables recognized by the package:
 | `MAGIC_STARTER_AUTH_PHONE` | `auth.phone` | `false` | Enable phone-based authentication |
 | `MAGIC_STARTER_REGISTRATION_REQUIRES_NAME` | `registration.requires_name` | `true` | Refuse a registration without a name |
 | `MAGIC_STARTER_OTP_REGISTRATION` | `otp.registration` | `false` | Create an account from a right one-time code |
+| `MAGIC_STARTER_SUSPENSION_APPEAL_URL` | `suspensions.appeal_url` | `null` | Address a suspended account is given for an appeal |
 | `APP_NAME` | `two_factor.company_name` | `'Laravel'` | Company name in authenticator apps |
 | `CASHIER_PRICE_<KEY>` | `billing.products.<key>.refs.stripe_price` | `null` | Stripe price id of a product; `<KEY>` is the product key uppercased (`CASHIER_PRICE_PRO_MONTHLY`) |
 | `MAGIC_STARTER_BILLING_RECONCILE_CADENCE` | `billing.reconcile.cadence` | `'daily'` | How often `billing:reconcile` runs; `hourly` suits a store-heavy app |

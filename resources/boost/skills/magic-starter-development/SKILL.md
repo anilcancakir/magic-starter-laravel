@@ -98,6 +98,7 @@ MagicStarter::useTeamModel(\App\Models\Team::class);
 | Announcements | `Features::hasAnnouncementFeatures()` | `announcements` |
 | AI model settings | `Features::hasAiModelFeatures()` | `ai-models` |
 | Remote switches | `Features::hasRemoteSwitchFeatures()` | `remote-switches` |
+| Account suspension | `Features::hasSuspensionFeatures()` | `suspensions` |
 
 List a feature as `Features::teams()` (and so on) in the `features` array of `config/magic-starter.php`.
 
@@ -124,6 +125,7 @@ Read the matching file before you implement in that area:
 - `references/support-articles.md`: the knowledge base routes an in-app help page reads, the body's format, section labels, placeholders
 - `references/ai-models.md`: registering an AI task, resolving its model settings, the hash on a run, what staff may change
 - `references/remote-switches.md`: registering a capability staff can turn off, the route middleware, the client headers, `failClosed`
+- `references/account-suspension.md`: suspending an account, the `not-suspended` middleware, open routes, the app's own reasons
 - `references/billing-setup.md`: applying the billing catalogue to App Store Connect, Google Play, RevenueCat and Stripe with `asc`, `gplay`, `rc` and `stripe` from `billing:manifest`, then `billing:doctor`; vendor writes only on the owner's request
 
 The package's own documentation ships with it under `vendor/anilcancakir/magic-starter-laravel/doc/`.

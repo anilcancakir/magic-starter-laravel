@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Staff suspend an account from the admin panel, and the server refuses it.** With the new `suspensions` feature on (off by default), staff suspend an account on the user's page or in the user list for a reason, with an end or without one and with an internal note, and lift it again. The account still signs in; every signed-in route of the package then answers 403 `account_suspended` with `reason`, `message`, `until` and `appeal_url`, except reading the user, signing out, confirming an identity and deleting the account. `GET auth/user` carries the same under `suspension` while there is one, and a suspension ends by itself, without a job. The reasons are your own backed enum (`suspensions.reasons`), and `suspensions.open_routes` keeps routes of yours open. `UserSuspended` and `UserSuspensionLifted` say when it changes; the package sends no mail. A suspended user cannot enter the admin panel, link a social account or have a guest session claimed. To turn it on: run `magic-starter:install --features=suspensions` and `migrate`, add `suspension_note` to `$hidden` on your user model, and put the `not-suspended` middleware on your own signed-in routes and on the broadcasting auth route, which the package does not register. Nothing changes while it is off, except that `auth/user`, `auth/logout`, `DELETE user` and `user/confirm-identity` now have route names. ([#288](https://github.com/anilcancakir/magic-starter-laravel/issues/288)) (`src/Support/Suspensions/Suspension.php`, `src/Http/Middleware/EnforceSuspension.php`, `src/Actions/SuspendUser.php`, `src/Actions/LiftSuspension.php`, `config/magic-starter.php`, `doc/guides/account-suspension.md`)
+
 ## [1.9.0] - 2026-12-24
 
 ### Added
