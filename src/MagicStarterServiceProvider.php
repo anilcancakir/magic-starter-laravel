@@ -378,7 +378,8 @@ class MagicStarterServiceProvider extends ServiceProvider
                 // Encoded, because a `+` in the address would reach the client as a space.
                 return "{$frontendUrl}/auth/reset-password?" . http_build_query([
                     'token' => $token,
-                    'email' => $notifiable->getEmailForPasswordReset(),
+                    // An address cast to an object would otherwise be left out of the query.
+                    'email' => (string) $notifiable->getEmailForPasswordReset(),
                 ], '', '&', PHP_QUERY_RFC3986);
             },
         );
