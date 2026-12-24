@@ -317,6 +317,8 @@ Eight characters from `BCDFGHJKLMNPQRSTVWXZ` (twenty consonants: no vowel to spe
 
 A key left out or `null` keeps its default. With a shape that breaks a rule, issuing a code throws and stores nothing, and the lookup, the approval and the denial throw too.
 
+The approval screen of the app reads a code from `?code=` only. With a `verification_uri_complete` that carries it elsewhere, behind a `#` for example, the app handles that link itself and opens the screen with the code.
+
 The client reads the code by the same shape, so set `alphabet`, `length` and `group` in the app's `magic_starter.device_code` to the same values. After a change of `alphabet` or `length`, an app built with the old shape may refuse a code until it is updated, and a code issued before the change may no longer be found, so a device showing one asks for a new code. A change of `group` alone only moves the hyphens.
 
 ---
