@@ -190,6 +190,18 @@ class DeviceCodeTvTest extends TestCase
         );
     }
 
+    public function test_the_code_goes_into_the_query_in_front_of_a_fragment(): void
+    {
+        config()->set('magic-starter.device_code.verification_uri', 'https://example.test/tv?a=1#top');
+
+        $response = $this->postJson('/auth/device/code')->assertOk();
+
+        $response->assertJsonPath(
+            'verification_uri_complete',
+            'https://example.test/tv?a=1&code=' . $response->json('user_code') . '#top',
+        );
+    }
+
     public function test_an_unusable_shape_stores_no_code(): void
     {
         config()->set('magic-starter.device_code.user_code', ['group' => -1]);

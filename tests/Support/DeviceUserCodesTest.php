@@ -133,10 +133,20 @@ final class DeviceUserCodesTest extends TestCase
     {
         $this->shape($shape);
 
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage($named);
+        $uses = [
+            'draw' => fn (): string => DeviceUserCodes::draw(),
+            'normalise' => fn (): string => DeviceUserCodes::normalise('BCDF-GHJK'),
+            'display' => fn (): string => DeviceUserCodes::display('BCDFGHJK'),
+        ];
 
-        DeviceUserCodes::draw();
+        foreach ($uses as $name => $use) {
+            try {
+                $use();
+                $this->fail("{$name}() took an unusable shape.");
+            } catch (RuntimeException $exception) {
+                $this->assertStringContainsString($named, $exception->getMessage(), $name);
+            }
+        }
     }
 
     /**

@@ -69,11 +69,19 @@ class IssueDeviceCode implements IssuesDeviceCodes
             'user_code' => $userCode,
             'verification_uri' => $verificationUri,
             'verification_uri_complete' => $completeUri === null
-                ? $verificationUri . (str_contains($verificationUri, '?') ? '&' : '?') . 'code=' . $userCode
+                ? $this->withCodeInQuery($verificationUri, $userCode)
                 : str_replace(self::PLACE_OF_CODE, $userCode, $completeUri),
             'expires_in' => $lifetime,
             'interval' => $interval,
         ];
+    }
+
+    private function withCodeInQuery(string $uri, string $userCode): string
+    {
+        $address = explode('#', $uri, 2)[0];
+        $separator = str_contains($address, '?') ? '&' : '?';
+
+        return $address . $separator . 'code=' . $userCode . substr($uri, strlen($address));
     }
 
     /**

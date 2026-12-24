@@ -315,7 +315,7 @@ Eight characters from `BCDFGHJKLMNPQRSTVWXZ` (twenty consonants: no vowel to spe
 | `length` | `8` | At most `8`, the width of the column. With its alphabet it has to allow at least 2^28 codes. |
 | `group` | `4` | Characters between hyphens; `0` shows the code without one. |
 
-A key left out or `null` keeps its default. With a shape that breaks a rule, issuing a code throws and stores nothing, and the lookup, the approval and the denial throw too.
+A key left out or `null` keeps its default. With a shape that breaks a rule, issuing a code throws and stores nothing, and the lookup, the approval and the denial throw too. An app that published `config/magic-starter.php` before 1.9.0 has neither `user_code` nor `verification_uri_complete` in its `device_code` block, and the published block replaces the package's whole: add both keys there, or the env variable does nothing.
 
 The approval screen of the app reads a code from `?code=` only. With a `verification_uri_complete` that carries it elsewhere, behind a `#` for example, the app handles that link itself and opens the screen with the code.
 

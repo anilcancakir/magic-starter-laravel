@@ -14,8 +14,7 @@ use RuntimeException;
  *
  * The client types and reads the same code, so `magic_starter.device_code` there holds the same shape. A configured
  * shape that cannot work throws a {@see RuntimeException} rather than falling back: codes of another shape than the
- * client's would be refused with nothing to say why. Every method reads the shape, so issuing, looking up and
- * deciding all throw.
+ * client's would be refused with nothing to say why. Issuing, looking up and deciding all throw.
  */
 final class DeviceUserCodes
 {
@@ -41,18 +40,16 @@ final class DeviceUserCodes
     private const FEWEST_CODES = 2 ** 28;
 
     /**
-     * A fresh code in its stored form, drawn from a CSPRNG. Refuses an unusable group too, so no code is stored that
-     * cannot be shown.
+     * A fresh code in its stored form, drawn from a CSPRNG.
      */
     public static function draw(): string
     {
-        self::group();
+        ['alphabet' => $alphabet, 'length' => $length] = self::shape();
 
-        $alphabet = self::alphabet();
         $code = '';
         $last = strlen($alphabet) - 1;
 
-        for ($index = self::length($alphabet); $index > 0; $index--) {
+        for ($index = $length; $index > 0; $index--) {
             $code .= $alphabet[random_int(0, $last)];
         }
 
@@ -66,7 +63,7 @@ final class DeviceUserCodes
      */
     public static function normalise(string $typed): string
     {
-        $alphabet = self::alphabet();
+        ['alphabet' => $alphabet] = self::shape();
         $stored = array_combine(str_split(strtolower($alphabet)), str_split($alphabet));
 
         return implode('', array_map(
@@ -80,9 +77,26 @@ final class DeviceUserCodes
      */
     public static function display(string $code): string
     {
-        $group = self::group();
+        ['group' => $group] = self::shape();
 
         return $group === 0 ? $code : implode('-', str_split($code, $group));
+    }
+
+    /**
+     * The whole shape, checked together, so an unusable part stops every use of a code and not only the uses that
+     * read that part.
+     *
+     * @return array{alphabet: string, length: int, group: int<0, max>}
+     */
+    private static function shape(): array
+    {
+        $alphabet = self::alphabet();
+
+        return [
+            'alphabet' => $alphabet,
+            'length' => self::length($alphabet),
+            'group' => self::group(),
+        ];
     }
 
     /**
