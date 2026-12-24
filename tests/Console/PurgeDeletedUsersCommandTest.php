@@ -924,6 +924,9 @@ class PurgeDeletedUsersCommandTest extends TestCase
         $first = $this->createUser('Inserted First');
         $second = $this->createUser('Inserted Second');
 
+        // Read once: two reads can fall on either side of a second.
+        $joinedAt = now()->addSecond();
+
         foreach ([
             'ffffffff-ffff-4fff-8fff-ffffffffffff' => $first,
             '00000000-0000-4000-8000-000000000000' => $second,
@@ -933,8 +936,8 @@ class PurgeDeletedUsersCommandTest extends TestCase
                 'team_id' => $team->getKey(),
                 'user_id' => $member->getKey(),
                 'role' => 'admin',
-                'created_at' => now()->addSecond(),
-                'updated_at' => now()->addSecond(),
+                'created_at' => $joinedAt,
+                'updated_at' => $joinedAt,
             ]);
         }
 

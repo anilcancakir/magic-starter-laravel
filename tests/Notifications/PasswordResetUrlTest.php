@@ -5,7 +5,10 @@ namespace AnilcanCakir\MagicStarter\Tests\Notifications;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Stringable;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Locks the reset URL the package installs through `ResetPassword::createUrlUsing()`.
@@ -39,7 +42,7 @@ final class PasswordResetUrlTest extends TestCase
         config(['magic-starter.frontend_url' => 'https://app.example.test']);
 
         $this->assertSame(
-            'https://app.example.test/auth/reset-password?token=tok-123&email=ada@example.test',
+            'https://app.example.test/auth/reset-password?token=tok-123&email=ada%40example.test',
             $this->resetUrlFor('tok-123'),
         );
     }
@@ -49,7 +52,7 @@ final class PasswordResetUrlTest extends TestCase
         config(['magic-starter.frontend_url' => 'https://app.example.test/']);
 
         $this->assertSame(
-            'https://app.example.test/auth/reset-password?token=tok-123&email=ada@example.test',
+            'https://app.example.test/auth/reset-password?token=tok-123&email=ada%40example.test',
             $this->resetUrlFor('tok-123'),
         );
     }
@@ -68,7 +71,7 @@ final class PasswordResetUrlTest extends TestCase
         ]);
 
         $this->assertSame(
-            'https://fallback.example.test/auth/reset-password?token=tok-123&email=ada@example.test',
+            'https://fallback.example.test/auth/reset-password?token=tok-123&email=ada%40example.test',
             $this->resetUrlFor('tok-123'),
         );
     }
@@ -82,7 +85,7 @@ final class PasswordResetUrlTest extends TestCase
         config(['magic-starter.frontend_url' => '', 'app.frontend_url' => null]);
 
         $this->assertSame(
-            'https://api.example.test/auth/reset-password?token=tok-123&email=ada@example.test',
+            'https://api.example.test/auth/reset-password?token=tok-123&email=ada%40example.test',
             $this->resetUrlFor('tok-123'),
         );
     }
@@ -119,7 +122,7 @@ final class PasswordResetUrlTest extends TestCase
         config(['magic-starter.frontend_url' => '/', 'app.frontend_url' => null]);
 
         $this->assertSame(
-            'https://api.example.test/auth/reset-password?token=tok-123&email=ada@example.test',
+            'https://api.example.test/auth/reset-password?token=tok-123&email=ada%40example.test',
             $this->resetUrlFor('tok-123'),
         );
     }
@@ -132,8 +135,51 @@ final class PasswordResetUrlTest extends TestCase
         ]);
 
         $this->assertSame(
-            'https://fallback.example.test/auth/reset-password?token=tok-123&email=ada@example.test',
+            'https://fallback.example.test/auth/reset-password?token=tok-123&email=ada%40example.test',
             $this->resetUrlFor('tok-123'),
+        );
+    }
+
+    /**
+     * A `+` means a space in a query string, and `&` or `#` ends the value, so an
+     * address written into the link as it is reached the client as another one.
+     */
+    #[DataProvider('addressesWithReservedCharacters')]
+    public function test_the_address_arrives_as_written(string $email): void
+    {
+        config(['magic-starter.frontend_url' => 'https://app.example.test']);
+
+        $query = Request::create($this->resetUrlFor('tok-123', $email))->query();
+
+        $this->assertSame(['token' => 'tok-123', 'email' => $email], $query);
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function addressesWithReservedCharacters(): array
+    {
+        return [
+            'a sub-address' => ['ada+work@example.test'],
+            'an ampersand' => ['ada&co@example.test'],
+            'a hash' => ['ada#1@example.test'],
+            'a percent sign' => ['ada%2B@example.test'],
+        ];
+    }
+
+    /**
+     * `http_build_query()` reads an object's public properties, so an address a model
+     * casts to an object would leave the link without one.
+     */
+    public function test_an_address_cast_to_an_object_stays_in_the_link(): void
+    {
+        config(['magic-starter.frontend_url' => 'https://app.example.test']);
+
+        $url = $this->resetUrlFor('tok-123', new Stringable('ada+work@example.test'));
+
+        $this->assertSame(
+            ['token' => 'tok-123', 'email' => 'ada+work@example.test'],
+            Request::create($url)->query(),
         );
     }
 
@@ -141,9 +187,9 @@ final class PasswordResetUrlTest extends TestCase
      * Build the URL the delivered mail would carry, through the notification itself
      * rather than by calling the closure directly, so the registration is covered too.
      */
-    private function resetUrlFor(string $token): string
+    private function resetUrlFor(string $token, string|Stringable $email = 'ada@example.test'): string
     {
-        $notifiable = new PasswordResetUrlTestUser(['email' => 'ada@example.test']);
+        $notifiable = new PasswordResetUrlTestUser(['email' => $email]);
 
         return (string) (new ResetPassword($token))->toMail($notifiable)->actionUrl;
     }
@@ -159,7 +205,7 @@ final class PasswordResetUrlTestUser extends Model
 {
     protected $guarded = [];
 
-    public function getEmailForPasswordReset(): string
+    public function getEmailForPasswordReset(): string|Stringable
     {
         return $this->getAttribute('email');
     }

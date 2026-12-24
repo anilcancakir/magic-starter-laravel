@@ -375,8 +375,12 @@ class MagicStarterServiceProvider extends ServiceProvider
                 // a locked-out customer could not get back in from the mail.
                 $frontendUrl = FrontendUrl::baseOrNull() ?? rtrim(url('/'), '/');
 
-                return "{$frontendUrl}/auth/reset-password?token={$token}&email="
-                    . $notifiable->getEmailForPasswordReset();
+                // Encoded, because a `+` in the address would reach the client as a space.
+                return "{$frontendUrl}/auth/reset-password?" . http_build_query([
+                    'token' => $token,
+                    // An address cast to an object would otherwise be left out of the query.
+                    'email' => (string) $notifiable->getEmailForPasswordReset(),
+                ], '', '&', PHP_QUERY_RFC3986);
             },
         );
 
