@@ -3,6 +3,8 @@
 namespace AnilcanCakir\MagicStarter\Support;
 
 use AnilcanCakir\MagicStarter\Enums\SupportConversationSource;
+use Illuminate\Support\Facades\Lang;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Enum;
 
@@ -231,38 +233,65 @@ final class SupportRules
     }
 
     /**
-     * The sentences the support form requests answer in place of the framework's, which name keys the form
-     * does not show. A body that is `required` rather than `required_without` belongs to a door that takes
-     * no files, so its sentence offers none. A rule left out here keeps the framework's sentence.
+     * The sentences that answer a support refusal in place of the framework's, which name keys the form does
+     * not show. A body that is `required` rather than `required_without` belongs to a door that takes no
+     * files, so its sentence offers none. A rule that is not listed, or has no line by {@see self::packageKey()},
+     * keeps the framework's sentence.
      *
      * @return array<string, string>
      */
     public static function messages(): array
     {
-        $line = static fn (string $key): string => (string) __("magic-starter::support.validation.{$key}");
-
-        return [
-            'topic.required_without' => $line('topic'),
-            'topic.string' => $line('topic'),
-            'topic.max' => $line('topic'),
-            'topic.in' => $line('topic'),
-            'body.required' => $line('body_required'),
-            'body.required_without' => $line('body_or_file_required'),
-            'body.string' => $line('body_required'),
-            'body.max' => $line('body_too_long'),
-            'attachments.array' => $line('request'),
-            'attachments.max' => $line('too_many_files'),
-            'attachments.*.uploaded' => $line('file_not_uploaded'),
-            'attachments.*.file' => $line('file_required'),
-            'attachments.*.mimes' => $line('file_type'),
-            'attachments.*.extensions' => $line('file_type'),
-            'attachments.*.max' => $line('file_too_large'),
+        $lines = [
+            'topic.required_without' => 'topic',
+            'topic.string' => 'topic',
+            'topic.max' => 'topic_unavailable',
+            'topic.in' => 'topic_unavailable',
+            'body.required' => 'body_required',
+            'body.required_without' => 'body_or_file_required',
+            'body.string' => 'body_required',
+            'body.max' => 'body_too_long',
+            'attachments.array' => 'request',
+            'attachments.max' => 'too_many_files',
+            'attachments.*.uploaded' => 'file_not_uploaded',
+            'attachments.*.file' => 'file_required',
+            'attachments.*.mimes' => 'file_type',
+            'attachments.*.extensions' => 'file_type',
+            'attachments.*.max' => 'file_too_large',
             // Set by the client app, not typed by anyone, so there is no field to name.
-            'source.' . Enum::class => $line('request'),
-            'client_context.array' => $line('request'),
-            'client_context.*.string' => $line('request'),
-            'client_context.*.max' => $line('request'),
+            'source.' . Enum::class => 'request',
+            'client_context.array' => 'request',
+            'client_context.*.string' => 'request',
+            'client_context.*.max' => 'request',
         ];
+        $messages = [];
+
+        foreach ($lines as $field => $line) {
+            // The key ends in the rule's name, or in its class for a rule object.
+            $key = self::packageKey($line, strtolower(class_basename(Str::afterLast($field, '.'))));
+
+            if ($key !== null) {
+                $messages[$field] = (string) __($key);
+            }
+        }
+
+        return $messages;
+    }
+
+    /**
+     * The key of the package's `support.validation` line for a refusal, or null where the framework's
+     * `validation.{$rule}` should answer: the package has no line in the request's locale, and either the app
+     * has its own sentence in that locale or the fallback locale has no line of the package's either.
+     */
+    public static function packageKey(string $line, string $rule): ?string
+    {
+        $key = "magic-starter::support.validation.{$line}";
+
+        if (Lang::hasForLocale($key)) {
+            return $key;
+        }
+
+        return ! Lang::hasForLocale("validation.{$rule}") && Lang::has($key) ? $key : null;
     }
 
     /**

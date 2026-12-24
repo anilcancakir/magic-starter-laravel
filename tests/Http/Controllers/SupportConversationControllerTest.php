@@ -298,9 +298,15 @@ class SupportConversationControllerTest extends TestCase
         ];
     }
 
-    public function test_a_refused_value_the_app_sends_by_itself_is_not_named_to_the_customer(): void
-    {
+    #[DataProvider('unavailableValueSentences')]
+    public function test_a_long_body_an_unknown_topic_and_a_refused_source_read_as_sentences(
+        string $locale,
+        string $body,
+        string $topic,
+        string $source,
+    ): void {
         $opener = $this->user('opener@example.com', self::TEAM);
+        $this->app->setLocale($locale);
 
         $this->actingAs($opener, 'sanctum');
         $response = $this->postJson('/support/conversations', [
@@ -311,15 +317,36 @@ class SupportConversationControllerTest extends TestCase
 
         $this->assertEquals([
             'body' => [
-                'Your message is too long. The limit is 50 characters.',
+                $body,
             ],
             'topic' => [
-                'Choose a topic.',
+                $topic,
             ],
             'source' => [
-                'Your message could not be sent. Please try again.',
+                $source,
             ],
         ], $response->json('errors'));
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string, 2: string, 3: string}>
+     */
+    public static function unavailableValueSentences(): array
+    {
+        return [
+            'English' => [
+                'en',
+                'Your message is too long. The limit is 50 characters.',
+                'This topic is not available. Choose another one.',
+                'Your message could not be sent.',
+            ],
+            'Turkish' => [
+                'tr',
+                'Mesajınız çok uzun. Sınır 50 karakter.',
+                'Bu konu kullanılamıyor. Başka bir konu seçin.',
+                'Mesajınız gönderilemedi.',
+            ],
+        ];
     }
 
     public function test_a_staff_note_never_appears(): void
