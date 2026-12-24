@@ -619,6 +619,35 @@ class SocialTokenTest extends TestCase
             ->assertJsonMissingPath('data.confirmation_token');
     }
 
+    public function test_a_connect_with_a_bad_token_is_no_verdict_on_the_bearer(): void
+    {
+        $this->assertBadTokenAnswersForbidden('connect');
+    }
+
+    public function test_a_confirm_with_a_bad_token_is_no_verdict_on_the_bearer(): void
+    {
+        $this->assertBadTokenAnswersForbidden('confirm');
+    }
+
+    /**
+     * A client signs out on a 401, so one may only answer for the bearer.
+     */
+    private function assertBadTokenAnswersForbidden(string $intent): void
+    {
+        $this->fakeGoogleKeys();
+        $user = $this->makeUser('jane@example.com');
+
+        $this->postToken('google', [
+            'id_token' => $this->googleToken([], $this->rsaKey()),
+            'intent' => $intent,
+            'password' => 'Password123',
+        ], $user->createToken('t')->plainTextToken)
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'invalid_identity')
+            ->assertJsonMissingPath('data');
+        $this->assertSame(0, SocialAccount::query()->count());
+    }
+
     public function test_a_confirm_without_a_bearer_is_refused(): void
     {
         Http::fake();
