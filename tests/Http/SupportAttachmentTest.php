@@ -764,6 +764,32 @@ class SupportAttachmentTest extends TestCase
         ];
     }
 
+    /**
+     * The first bytes alone say JPEG, so the type check passes and only the missing header can refuse it.
+     */
+    public function test_an_image_without_a_readable_header_is_refused_as_unreadable(): void
+    {
+        $opener = $this->user('opener@example.com');
+        $conversation = $this->openWithFiles($opener, []);
+
+        $this->postJson("/support/conversations/{$conversation->getKey()}/messages", [
+            'body' => 'Here.',
+            'attachments' => [
+                $this->upload('cut.jpg', "\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xFF\xD9"),
+            ],
+        ])
+            ->assertUnprocessable()
+            ->assertExactJson([
+                'message' => 'This image could not be read. Attach another file.',
+                'errors' => [
+                    'attachments.0' => [
+                        'This image could not be read. Attach another file.',
+                    ],
+                ],
+            ]);
+        $this->assertSame([], $this->storedFiles());
+    }
+
     #[DataProvider('mismatchedNameSentences')]
     public function test_a_file_named_against_its_contents_is_told_the_extensions_its_contents_allow(
         string $locale,
