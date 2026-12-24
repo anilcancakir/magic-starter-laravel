@@ -594,7 +594,8 @@ lower-cased email address. The default reads the code from the Laravel cache (se
 shared store with atomic increments, such as Redis, Memcached or the database; the file store has
 none), passes it once, and refuses it after twice `otp.max_guesses` wrong guesses. The routes give one
 IP `otp.max_guesses` per code. A replacement, such as a third-party verification service, has to bound
-the guesses across IPs itself.
+the guesses across IPs itself. The send still answers `expires_in: 300`, the life of the code the
+package caches, so let the replacement's codes live as long.
 
 > [!NOTE]
 > Phone numbers must always be passed in **E.164 format** (e.g. `+14155552671`). Use the

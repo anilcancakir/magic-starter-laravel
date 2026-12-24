@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Actions\CacheOtpVerifier;
 use AnilcanCakir\MagicStarter\Actions\Exceptions\OtpSignInRefused;
 use AnilcanCakir\MagicStarter\Actions\LogOtpProvider;
 use AnilcanCakir\MagicStarter\Actions\SendEmailOtpCode;
@@ -149,6 +150,7 @@ final class OtpSignInTest extends TestCase
             ->assertOk()
             ->assertExactJson([
                 'message' => 'OTP sent successfully',
+                'expires_in' => CacheOtpVerifier::TTL_SECONDS,
             ]);
 
         $this->assertSame([self::EMAIL], array_keys($this->outbox->codes));
@@ -238,18 +240,40 @@ final class OtpSignInTest extends TestCase
             ->assertJsonValidationErrors(['email', 'phone']);
     }
 
-    public function test_the_send_answer_does_not_tell_whether_an_account_exists(): void
+    #[DataProvider('recipients')]
+    public function test_the_send_answer_does_not_tell_whether_an_account_exists(string $field, string $recipient): void
     {
         $this->makeUser([
             'email_verified_at' => now(),
+            'phone' => self::PHONE,
         ]);
+        $nobody = $field === 'email' ? 'nobody@example.com' : '+14155550000';
 
-        $known = $this->requestCode(['email' => self::EMAIL]);
-        $unknown = $this->requestCode(['email' => 'nobody@example.com']);
+        $known = $this->requestCode([$field => $recipient]);
+        $unknown = $this->requestCode([$field => $nobody]);
 
         $this->assertSame($known->status(), $unknown->status());
         $this->assertSame($known->getContent(), $unknown->getContent());
         $this->assertCount(2, $this->outbox->codes);
+    }
+
+    #[DataProvider('recipients')]
+    public function test_only_a_sent_code_says_how_long_it_works(string $field, string $recipient): void
+    {
+        $this->requestCode([$field => $recipient], '203.0.113.7')
+            ->assertOk()
+            ->assertExactJson([
+                'message' => 'OTP sent successfully',
+                'expires_in' => CacheOtpVerifier::TTL_SECONDS,
+            ]);
+
+        $this->requestCode([$field => $recipient], '203.0.113.7')
+            ->assertTooManyRequests()
+            ->assertJsonMissingPath('expires_in');
+
+        $this->requestCode([$field => 'nobody'])
+            ->assertUnprocessable()
+            ->assertJsonMissingPath('expires_in');
     }
 
     // Registration

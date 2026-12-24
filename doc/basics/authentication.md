@@ -652,9 +652,12 @@ With `phone-otp` alone, `phone` is required and an `email` beside it is ignored.
 
 ```json
 {
-  "message": "OTP sent successfully"
+  "message": "OTP sent successfully",
+  "expires_in": 300
 }
 ```
+
+`expires_in` is the seconds the code works, the same for every recipient. A client reads it instead of copying the number, for example to tell an expired code from a wrong one after a `401` from [Verify OTP](#verify-otp). It is the life of the code the package caches and is not read from a `VerifiesOtpCodes` of your own.
 
 ### Verify OTP
 
