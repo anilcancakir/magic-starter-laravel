@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-24
+
 ### Fixed
 
 - **A connect or a confirm with a bad provider token no longer reads as an ended session.** `POST auth/social/{provider}/token` answered 401 `invalid_identity` for an ID token that failed a check, whatever the `intent`, and a client that signs out on a 401 ended a session whose bearer was good. A `connect` and a `confirm` now answer 403 with the same `code`; a `signin` still answers 401, and so does a request without a bearer. A client that reads the status rather than the `code` for these two adds 403. ([#283](https://github.com/anilcancakir/magic-starter-laravel/issues/283), [#284](https://github.com/anilcancakir/magic-starter-laravel/pull/284))
