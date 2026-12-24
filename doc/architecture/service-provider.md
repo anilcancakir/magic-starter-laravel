@@ -236,8 +236,10 @@ The package customizes the password reset notification URL in `boot()` so that i
 ResetPassword::createUrlUsing(function (object $notifiable, string $token) {
     $frontendUrl = FrontendUrl::baseOrNull() ?? rtrim(url('/'), '/');
 
-    return "{$frontendUrl}/auth/reset-password?token={$token}&email="
-        . $notifiable->getEmailForPasswordReset();
+    return "{$frontendUrl}/auth/reset-password?" . http_build_query([
+        'token' => $token,
+        'email' => $notifiable->getEmailForPasswordReset(),
+    ], '', '&', PHP_QUERY_RFC3986);
 });
 ```
 
@@ -246,6 +248,8 @@ The URL is constructed as:
 ```
 {frontend_url}/auth/reset-password?token={token}&email={email}
 ```
+
+Both values are percent-encoded, so an address such as `ada+work@example.com` arrives as `ada%2Bwork%40example.com`. Any query parser on the client decodes it.
 
 Config resolution falls back from `magic-starter.frontend_url` → `app.frontend_url`, so either key works, and the URL is absolute in every configuration: with neither key usable it falls back to the application root rather than emitting a host-less `/auth/reset-password?token=...` that no mail client can resolve.
 

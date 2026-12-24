@@ -5,12 +5,14 @@ namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\CountingHasher;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Passwords\PasswordBrokerManager;
 use Illuminate\Auth\Passwords\TokenRepositoryInterface;
 use Illuminate\Contracts\Auth\CanResetPassword;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
@@ -98,6 +100,15 @@ final class CheckResetTokenTest extends TestCase
             ->assertExactJson(['data' => null, 'message' => __(Password::PASSWORD_RESET)]);
 
         $this->assertTrue(Hash::check(self::PASSWORD, CheckResetTokenTestUser::query()->sole()->password));
+    }
+
+    public function test_the_mailed_link_of_a_sub_address_passes_the_check(): void
+    {
+        $user = $this->makeUser('ada+work@example.com');
+        $mail = (new ResetPassword(Password::createToken($user)))->toMail($user);
+        $link = Request::create((string) $mail->actionUrl);
+
+        $this->check($link->query('token'), $link->query('email'))->assertNoContent();
     }
 
     #[DataProvider('routesAndDrivers')]
