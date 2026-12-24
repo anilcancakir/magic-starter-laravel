@@ -32,7 +32,7 @@ class OtpController
      * The answer never tells whether an account holds the recipient.
      *
      * @param  SendOtpRequest  $request  The validated OTP send request.
-     * @return JsonResponse 200 with success message.
+     * @return JsonResponse 200 with a message and `expires_in`, the seconds the code works.
      */
     public function send(SendOtpRequest $request): JsonResponse
     {
@@ -60,6 +60,7 @@ class OtpController
 
         return response()->json([
             'message' => __('magic-starter::auth.otp.sent'),
+            'expires_in' => CacheOtpVerifier::TTL_SECONDS,
         ]);
     }
 
