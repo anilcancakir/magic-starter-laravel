@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-24
+
 ### Fixed
 
 - **A password reset link works for an address with a `+` in it.** The link carried the address as it is, so the client read `ada+work@example.com` as `ada work@example.com` and every check and reset answered 422. The token and the address are now percent-encoded, which also covers `&`, `#` and `%`, and an `@` in the link reads `%40`. A client that reads the link with a query parser needs no change. ([#277](https://github.com/anilcancakir/magic-starter-laravel/issues/277), [#278](https://github.com/anilcancakir/magic-starter-laravel/pull/278)) (`src/MagicStarterServiceProvider.php`)
