@@ -309,7 +309,8 @@ A `signin` answers like the [exchange](#3-exchange) sign-in, 2FA challenge inclu
 
 | Status | Code | Cause |
 |--------|------|-------|
-| 401 | `invalid_identity` | The ID token failed a check. With `APP_DEBUG=true` the response adds `error` with the reason. |
+| 401 | `invalid_identity` | The ID token of a `signin` failed a check. With `APP_DEBUG=true` the response adds `error` with the reason. |
+| 403 | `invalid_identity` | The ID token of a `connect` or a `confirm` failed a check: the caller's bearer is good, so it is no 401. `error` is added as above. |
 | 503 | `provider_unavailable` | The provider's key set could not be fetched, or the provider answered without keys. The token is not at fault; retry later. |
 | 404 | `provider_not_supported` | The provider is not on the allowlist. |
 | 403 | `invalid_identity` | A confirm for an identity not linked to the caller. |

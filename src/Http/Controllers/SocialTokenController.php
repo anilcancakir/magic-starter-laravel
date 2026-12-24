@@ -77,7 +77,7 @@ class SocialTokenController
         try {
             $identity = $this->verify($request, $provider);
         } catch (InvalidIdentityException $exception) {
-            return $this->invalidIdentity($exception);
+            return $this->invalidIdentity($exception, status: $bearer === null ? 401 : 403);
         } catch (ConnectionException|RequestException|GuzzleException|KeySetUnavailableException $exception) {
             report($exception);
 
@@ -243,7 +243,11 @@ class SocialTokenController
         $request->json()->remove('user');
     }
 
-    private function invalidIdentity(InvalidIdentityException $exception): JsonResponse
+    /**
+     * The provider's token was refused. A 401 would tell the client that its own session ended,
+     * so a connect or a confirm, whose bearer is good, gets a 403.
+     */
+    private function invalidIdentity(InvalidIdentityException $exception, int $status): JsonResponse
     {
         $payload = [
             'message' => $exception->getMessage(),
@@ -254,7 +258,7 @@ class SocialTokenController
             $payload['error'] = $exception->reason;
         }
 
-        return response()->json($payload, 401);
+        return response()->json($payload, $status);
     }
 
     /**
