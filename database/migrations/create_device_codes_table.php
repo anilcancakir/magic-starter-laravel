@@ -9,8 +9,8 @@ use Illuminate\Support\Facades\Schema;
  * Device codes table: one row per device-code sign-in (RFC 8628), from the device's request through the person's
  * decision to the single token mint.
  *
- * The device code is kept only as its sha256 hex (`device_code_hash`); `user_code` is stored normalised (eight
- * consonants, no hyphen). `user_id` is the approving user and stays null until a decision. The `issue_*` columns
+ * The device code is kept only as its sha256 hex (`device_code_hash`); `user_code` is stored normalised (at most eight
+ * characters, no hyphen). `user_id` is the approving user and stays null until a decision. The `issue_*` columns
  * describe the request that started it, so the approving person can tell whether it is their own screen.
  *
  * Guarded by `hasTable`, so an application that built this table itself keeps its shape.

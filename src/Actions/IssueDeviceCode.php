@@ -42,7 +42,7 @@ class IssueDeviceCode implements IssuesDeviceCodes
             );
         }
 
-        $completeUri = $this->completeUri($verificationUri);
+        $completeUri = $this->completeUri();
 
         // 2. Only the hash is stored; the plain code leaves through the answer.
         $deviceCode = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
@@ -68,31 +68,32 @@ class IssueDeviceCode implements IssuesDeviceCodes
             'device_code' => $deviceCode,
             'user_code' => $userCode,
             'verification_uri' => $verificationUri,
-            'verification_uri_complete' => str_replace(self::PLACE_OF_CODE, $userCode, $completeUri),
+            'verification_uri_complete' => $completeUri === null
+                ? $verificationUri . (str_contains($verificationUri, '?') ? '&' : '?') . 'code=' . $userCode
+                : str_replace(self::PLACE_OF_CODE, $userCode, $completeUri),
             'expires_in' => $lifetime,
             'interval' => $interval,
         ];
     }
 
     /**
-     * The address the QR code carries, with {@see PLACE_OF_CODE} still in it: the host's own, else the verification
-     * uri with the code in its query.
+     * The host's own address for the QR code, with {@see PLACE_OF_CODE} still in it, or null for the verification uri
+     * with the code in its query.
      *
-     * @throws RuntimeException When the host's own has no place for the code.
+     * @throws RuntimeException When it has no place for the code.
      */
-    private function completeUri(string $verificationUri): string
+    private function completeUri(): ?string
     {
         $configured = config('magic-starter.device_code.verification_uri_complete');
 
         if ($configured === null || $configured === '') {
-            return $verificationUri
-                . (str_contains($verificationUri, '?') ? '&' : '?')
-                . 'code=' . self::PLACE_OF_CODE;
+            return null;
         }
 
         if (! is_string($configured) || ! str_contains($configured, self::PLACE_OF_CODE)) {
             throw new RuntimeException(
-                'magic-starter.device_code.verification_uri_complete has to hold ' . self::PLACE_OF_CODE . '.',
+                'magic-starter.device_code.verification_uri_complete has to hold ' . self::PLACE_OF_CODE
+                . '. In an .env file an address with a # in it stands in quotes, or the # starts a comment.',
             );
         }
 

@@ -16,6 +16,9 @@ use Illuminate\Database\Eloquent\Model;
  */
 interface ApprovesDeviceCodes
 {
+    // The default action reads a code by `magic-starter.device_code.user_code`, so with an unusable shape there every
+    // method below throws a RuntimeException.
+
     public const INVALID_CODE = 'invalid_code';
 
     /**

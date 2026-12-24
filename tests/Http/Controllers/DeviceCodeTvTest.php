@@ -178,6 +178,34 @@ class DeviceCodeTvTest extends TestCase
         $response->assertJsonPath('verification_uri_complete', 'https://app.example.test/s#' . $userCode);
     }
 
+    public function test_a_verification_uri_of_the_hosts_own_is_never_rewritten(): void
+    {
+        config()->set('magic-starter.device_code.verification_uri', 'https://example.test/{code}/tv');
+
+        $response = $this->postJson('/auth/device/code')->assertOk();
+
+        $response->assertJsonPath(
+            'verification_uri_complete',
+            'https://example.test/{code}/tv?code=' . $response->json('user_code'),
+        );
+    }
+
+    public function test_an_unusable_shape_stores_no_code(): void
+    {
+        config()->set('magic-starter.device_code.user_code', ['group' => -1]);
+
+        $this->withoutExceptionHandling();
+
+        try {
+            $this->postJson('/auth/device/code');
+            $this->fail('A device code was issued that cannot be shown.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('user_code.group', $exception->getMessage());
+        }
+
+        $this->assertSame(0, DeviceCode::query()->count());
+    }
+
     public function test_issuing_fails_loudly_when_the_complete_uri_has_no_place_for_the_code(): void
     {
         config()->set('magic-starter.device_code.verification_uri_complete', 'https://app.example.test/s');

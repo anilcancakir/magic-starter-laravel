@@ -102,7 +102,7 @@ final class DeviceUserCodesTest extends TestCase
     }
 
     /**
-     * @return array<string, array{0: array<string, mixed>, 1: string}>
+     * @return array<string, array{0: array<string, mixed>|string, 1: string}>
      */
     public static function unusableShapes(): array
     {
@@ -111,20 +111,25 @@ final class DeviceUserCodesTest extends TestCase
             'two cases of one letter' => [['alphabet' => 'BCDFGHJKLMNPQRSTVWXZb'], 'alphabet'],
             'a hyphen, which is dropped from a typed code' => [['alphabet' => 'BCDFGHJKLMNPQRSTVWXZ-'], 'alphabet'],
             'a letter of more than one byte' => [['alphabet' => 'BCDFGHJKLMNPQRSTVWXZÇ'], 'alphabet'],
+            // Its second byte is a letter in some locales.
+            'a letter whose bytes read as letters' => [['alphabet' => 'BCDFGHJKLMNPQRSTVWXZê'], 'alphabet'],
             'an empty alphabet' => [['alphabet' => ''], 'alphabet'],
             'no text' => [['alphabet' => ['B', 'C']], 'alphabet'],
             'longer than the column' => [['length' => 9], 'length'],
             'no length' => [['length' => 0], 'length'],
             'too few codes to guess among' => [['length' => 6], '2^28'],
+            'a length that is no whole number' => [['length' => '7.9'], 'length'],
             'a negative group' => [['group' => -1], 'group'],
+            'a group that is no whole number' => [['group' => '0.5'], 'group'],
+            'no list of keys' => ['BCDFGHJKLMNPQRSTVWXZ', 'user_code'],
         ];
     }
 
     /**
-     * @param  array<string, mixed>  $shape
+     * @param  array<string, mixed>|string  $shape
      */
     #[DataProvider('unusableShapes')]
-    public function test_an_unusable_shape_is_refused_and_named(array $shape, string $named): void
+    public function test_an_unusable_shape_is_refused_and_named(array|string $shape, string $named): void
     {
         $this->shape($shape);
 
@@ -135,9 +140,9 @@ final class DeviceUserCodesTest extends TestCase
     }
 
     /**
-     * @param  array<string, mixed>|null  $shape
+     * @param  array<string, mixed>|string|null  $shape
      */
-    private function shape(?array $shape): void
+    private function shape(array|string|null $shape): void
     {
         config()->set('magic-starter.device_code.user_code', $shape);
     }

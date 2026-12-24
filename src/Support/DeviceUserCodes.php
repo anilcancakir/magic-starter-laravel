@@ -14,7 +14,8 @@ use RuntimeException;
  *
  * The client types and reads the same code, so `magic_starter.device_code` there holds the same shape. A configured
  * shape that cannot work throws a {@see RuntimeException} rather than falling back: codes of another shape than the
- * client's would be refused with nothing to say why.
+ * client's would be refused with nothing to say why. Every method reads the shape, so issuing, looking up and
+ * deciding all throw.
  */
 final class DeviceUserCodes
 {
@@ -89,10 +90,11 @@ final class DeviceUserCodes
      */
     private static function alphabet(): string
     {
-        $alphabet = config('magic-starter.device_code.user_code.alphabet') ?? self::ALPHABET;
+        $alphabet = self::configured('alphabet') ?? self::ALPHABET;
 
+        // Not ctype_alnum(), which takes a byte of `ê` for a letter in some locales.
         if (! is_string($alphabet)
-            || ! ctype_alnum($alphabet)
+            || preg_match('/\A[A-Za-z0-9]+\z/', $alphabet) !== 1
             || strlen(count_chars(strtolower($alphabet), 3)) !== strlen($alphabet)
         ) {
             throw self::unusable('alphabet', 'has to be ASCII letters and digits, none of them twice in either case');
@@ -103,17 +105,17 @@ final class DeviceUserCodes
 
     private static function length(string $alphabet): int
     {
-        $length = config('magic-starter.device_code.user_code.length') ?? self::LENGTH;
+        $length = filter_var(self::configured('length') ?? self::LENGTH, FILTER_VALIDATE_INT);
 
-        if (! is_numeric($length) || (int) $length < 1 || (int) $length > self::LENGTH) {
-            throw self::unusable('length', 'has to be between 1 and ' . self::LENGTH);
+        if ($length === false || $length < 1 || $length > self::LENGTH) {
+            throw self::unusable('length', 'has to be a whole number between 1 and ' . self::LENGTH);
         }
 
-        if (strlen($alphabet) ** (int) $length < self::FEWEST_CODES) {
+        if (strlen($alphabet) ** $length < self::FEWEST_CODES) {
             throw self::unusable('length', 'is too short for its alphabet: a shape has to allow at least 2^28 codes');
         }
 
-        return (int) $length;
+        return $length;
     }
 
     /**
@@ -121,13 +123,29 @@ final class DeviceUserCodes
      */
     private static function group(): int
     {
-        $group = config('magic-starter.device_code.user_code.group') ?? self::GROUP;
+        $group = filter_var(self::configured('group') ?? self::GROUP, FILTER_VALIDATE_INT);
 
-        if (! is_numeric($group) || (int) $group < 0) {
-            throw self::unusable('group', 'has to be 0, for no hyphen, or a number of characters');
+        if ($group === false || $group < 0) {
+            throw self::unusable('group', 'has to be 0, for no hyphen, or a whole number of characters');
         }
 
-        return (int) $group;
+        return $group;
+    }
+
+    /**
+     * The host's value for a key of the shape, null where it gives none.
+     */
+    private static function configured(string $key): mixed
+    {
+        $shape = config('magic-starter.device_code.user_code') ?? [];
+
+        if (! is_array($shape)) {
+            throw new RuntimeException(
+                'magic-starter.device_code.user_code has to be an array of alphabet, length and group.',
+            );
+        }
+
+        return $shape[$key] ?? null;
     }
 
     private static function unusable(string $key, string $why): RuntimeException

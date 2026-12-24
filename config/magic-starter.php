@@ -1384,7 +1384,8 @@ return [
     | raised by `slow_down_step` seconds. `verification_uri` is the page the
     | device shows beside the code, and the QR it draws carries the code on
     | top of it: `verification_uri_complete` when you set one, with `{code}`
-    | where the code goes, else `verification_uri` with `?code=`.
+    | where the code goes, else `verification_uri` with `?code=`. In `.env`
+    | put an address with a `#` in quotes, or the `#` starts a comment.
     |
     | `user_code` is the shape of the code itself. `alphabet` is ASCII
     | letters and digits, each once in either case. `length` is at most 8,

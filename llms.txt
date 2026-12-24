@@ -67,7 +67,7 @@ class AppServiceProvider extends ServiceProvider
 - Keep `MAGIC_STARTER_EXTERNAL_ID_PREFIX` (default `user_`) equal to the client's `magic_starter.notifications.external_id_prefix`: a device with another prefix is refused with a 422 and gets no push.
 - Bind `SendsOtpCodes` before `phone-otp` serves real users: the default `LogOtpProvider` only logs the code.
 - With `device-code`, set `MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI` and schedule `model:prune --model="AnilcanCakir\MagicStarter\Models\DeviceCode"`: the package does neither.
-- Keep `device_code.user_code` (alphabet, length, group) equal to the client's `magic_starter.device_code`: a code of another shape cannot be approved.
+- Keep `device_code.user_code` (alphabet, length, group) equal to the client's `magic_starter.device_code`: the app may refuse a code of another alphabet or length.
 - Schedule `magic-starter:purge-deleted-users`, and `magic-starter:purge-trashed-teams` with `restorable-teams`: the package registers them and schedules neither.
 - Never run `vendor:publish --tag=cashier-migrations`: they target `users` with integer keys. The package's replacements follow `billing.billable` (`user` or `team`) and `use_uuids`.
 - Laravel Boost installs the `magic-starter-development` skill from `resources/boost/skills/magic-starter-development`; read it before extending the package.

@@ -151,6 +151,25 @@ class DeviceCodeApprovalTest extends TestCase
             ->assertJsonPath('same_network', false);
     }
 
+    public function test_a_code_of_the_hosts_own_shape_is_found_approved_and_polled(): void
+    {
+        config()->set('magic-starter.device_code.user_code', [
+            'alphabet' => '23456789abcdefghjkmnpqrstuvwxyz',
+            'length' => 6,
+            'group' => 0,
+        ]);
+        $this->seedRow('k7m2xp');
+        $user = $this->makeUser();
+
+        $this->lookup($user, code: 'K7M2XP')->assertOk()->assertJsonPath('user_code', 'k7m2xp');
+
+        $this->withToken($this->tokenFor($user))
+            ->postJson('/auth/device/K7M-2XP/approve', ['entry' => 'typed'])
+            ->assertNoContent();
+
+        $this->poll()->assertOk()->assertJsonPath('data.user.id', $user->getKey());
+    }
+
     public function test_lookup_has_no_side_effect(): void
     {
         $this->seedRow();
