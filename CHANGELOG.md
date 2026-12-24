@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-24
+
 ### Added
 
 - **The answer to a one-time code send says how long the code works.** `POST auth/otp/send` answers `expires_in` beside `message`: the seconds the code works, 300, the same for every recipient, so a client no longer copies the number. A refused send carries no such key. ([#280](https://github.com/anilcancakir/magic-starter-laravel/issues/280), [#281](https://github.com/anilcancakir/magic-starter-laravel/pull/281)) (`src/Http/Controllers/OtpController.php`, `doc/basics/authentication.md`)
