@@ -18,6 +18,26 @@ return [
         'daily_limit' => 'You have reached today\'s limit for attachments. Please try again tomorrow.',
     ],
 
+    /*
+     * Refusals of what a customer sends, for the rules whose framework sentence names a key the form does not show.
+     */
+    'validation' => [
+        'topic' => 'Choose a topic.',
+        'topic_unavailable' => 'This topic is not available. Choose another one.',
+        'body_required' => 'Write a message.',
+        'body_or_file_required' => 'Write a message or attach a file.',
+        'body_too_long' => 'Your message is too long. The limit is :max characters.',
+        'too_many_files' => 'Too many files. The limit is :max.',
+        'file_required' => 'Attach a file.',
+        'file_type' => 'Attach a file of one of these types: :values.',
+        'file_mismatch' => 'This file\'s name does not match its contents. Its name should end in one of: :values.',
+        'file_too_large' => 'Each file can be at most :max KB.',
+        'file_not_uploaded' => 'This file could not be uploaded. It may be too large.',
+        'file_unreadable' => 'This image could not be read. Attach another file.',
+        'image_too_large' => 'This image is too large. Attach a smaller one.',
+        'request' => 'Your message could not be sent.',
+    ],
+
     'rating' => [
         'not_resolved' => 'Only a resolved conversation can be rated.',
     ],

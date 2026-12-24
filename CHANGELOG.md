@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A refused support request reads as a sentence about what the person sees.** An empty conversation answered "The topic field is required when subject is not present." and "The body field is required when attachments is not present."; it now answers "Choose a topic." and "Write a message or attach a file.", and "Write a message." where no file is taken. An unknown topic is said to be unavailable. A message past the limit, too many files, and a file that is not a file, of the wrong type, named against its contents, too large, not uploaded or unreadable no longer name `body` or `attachments.0`, for the files staff attach in the panel too. A refused `source` or `client_context` value, which the app sets itself, says the message could not be sent. Field keys and status codes are unchanged, and the sentences are `magic-starter::support.validation.*`, in English and Turkish. Where one is used it replaces a `validation.custom` line of yours for the same field and rule; change it in `lang/vendor/magic-starter/<locale>/support.php`. A language file you published earlier needs nothing: a key it lacks is read from the package. If you added a language of your own, add `support.validation.*` to `lang/vendor/magic-starter/<locale>/support.php` to get these sentences. Until then a refusal reads your `validation.php` sentence for the rule, or, where you have none, the package's line in `app.fallback_locale`, and the framework's where that has none either. ([#275](https://github.com/anilcancakir/magic-starter-laravel/issues/275)) (`src/Support/SupportRules.php`, `src/Support/SupportAttachmentRules.php`, `src/Actions/StoreSupportAttachments.php`, `lang/en/support.php`, `lang/tr/support.php`)
+
 ## [1.7.0] - 2026-12-24
 
 ### Upgrading

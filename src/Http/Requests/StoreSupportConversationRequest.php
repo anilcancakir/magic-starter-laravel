@@ -46,4 +46,14 @@ class StoreSupportConversationRequest extends FormRequest
             pageContext: true,
         );
     }
+
+    /**
+     * Get the sentences that replace the framework's for this request.
+     *
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return SupportRules::messages();
+    }
 }

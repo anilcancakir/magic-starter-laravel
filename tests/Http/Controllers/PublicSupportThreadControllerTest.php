@@ -27,6 +27,7 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\SanctumServiceProvider;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * The public support door: a visitor with no account writes in, and follows the
@@ -177,6 +178,50 @@ class PublicSupportThreadControllerTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors('email');
 
         $this->assertSame(0, SupportConversation::query()->count());
+    }
+
+    #[DataProvider('refusalLocales')]
+    public function test_an_empty_public_conversation_and_reply_ask_for_a_message_and_offer_no_file(
+        string $locale,
+        string $body,
+    ): void {
+        [, $token] = $this->threadWithToken();
+        $this->app->setLocale($locale);
+
+        $open = $this->postJson('/support/public/conversations', [])->assertUnprocessable();
+        $reply = $this->postJson("/support/public/thread/{$token}", [])->assertUnprocessable();
+
+        // The email line is the framework's own, in the language the app's `validation` file holds.
+        $this->assertEquals([
+            'email' => [
+                'The email field is required.',
+            ],
+            'body' => [
+                $body,
+            ],
+        ], $open->json('errors'));
+        $this->assertSame([
+            'body' => [
+                $body,
+            ],
+        ], $reply->json('errors'));
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string}>
+     */
+    public static function refusalLocales(): array
+    {
+        return [
+            'English' => [
+                'en',
+                'Write a message.',
+            ],
+            'Turkish' => [
+                'tr',
+                'Bir mesaj yazın.',
+            ],
+        ];
     }
 
     public function test_an_extra_rule_class_is_resolved_from_the_container_and_enforced(): void

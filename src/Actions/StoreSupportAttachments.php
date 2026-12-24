@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Enums\SupportAttachmentOrigin;
 use AnilcanCakir\MagicStarter\Models\SupportMessage;
 use AnilcanCakir\MagicStarter\Support\SupportAttachmentResponse;
 use AnilcanCakir\MagicStarter\Support\SupportAttachmentRules;
+use AnilcanCakir\MagicStarter\Support\SupportRules;
 use ErrorException;
 use GdImage;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -89,6 +90,7 @@ class StoreSupportAttachments
                 'attachments' => $files,
             ],
             SupportAttachmentRules::attachments(),
+            SupportRules::messages(),
         )->validate();
 
         // 2. Re-encode each image, keep each PDF as sent.
@@ -439,7 +441,7 @@ class StoreSupportAttachments
     private function unreadable(string $attribute): ValidationException
     {
         return ValidationException::withMessages([
-            $attribute => __('validation.image', [
+            $attribute => __(SupportRules::packageKey('file_unreadable', 'image') ?? 'validation.image', [
                 'attribute' => $attribute,
             ]),
         ]);
