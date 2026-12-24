@@ -62,6 +62,7 @@ return [
         // \AnilcanCakir\MagicStarter\Features::aiPrompts(),
         // \AnilcanCakir\MagicStarter\Features::aiModels(),
         // \AnilcanCakir\MagicStarter\Features::remoteSwitches(),
+        // \AnilcanCakir\MagicStarter\Features::suspensions(),
         // \AnilcanCakir\MagicStarter\Features::campaigns(),
         // \AnilcanCakir\MagicStarter\Features::announcements(),
     ],
@@ -1654,6 +1655,41 @@ return [
         ),
         'hand_on_shared_teams' => (bool) env('MAGIC_STARTER_ACCOUNT_DELETION_HAND_ON_SHARED_TEAMS', false),
         'billing' => env('MAGIC_STARTER_ACCOUNT_DELETION_BILLING', 'refuse'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Account Suspensions
+    |--------------------------------------------------------------------------
+    |
+    | With the suspensions feature on, staff suspend an account from the admin
+    | panel. The account still signs in, and every signed-in route answers it
+    | 403 `account_suspended` until staff lift the suspension or its end passes.
+    |
+    | `reasons` is the backed enum staff choose from. Point it at your own enum
+    | that implements AnilcanCakir\MagicStarter\Contracts\DescribesSuspension;
+    | a value stored on an account must stay in the enum for its sentence to be
+    | shown.
+    |
+    | `appeal_url` is the address the refusal names for an appeal, a page or a
+    | `mailto:` link. Null sends none.
+    |
+    | `open_routes` are the route names a suspended account still reaches, `*`
+    | allowed. The four below let it read who it is, sign out and delete itself
+    | (`confirm-identity` is the proof a deletion without a password needs).
+    | Keep them, and add your own, a data export for example.
+    |
+    */
+
+    'suspensions' => [
+        'reasons' => \AnilcanCakir\MagicStarter\Enums\SuspensionReason::class,
+        'appeal_url' => env('MAGIC_STARTER_SUSPENSION_APPEAL_URL'),
+        'open_routes' => [
+            'magic-starter.auth.user',
+            'magic-starter.auth.logout',
+            'magic-starter.user.destroy',
+            'magic-starter.user.confirm-identity',
+        ],
     ],
 
     /*

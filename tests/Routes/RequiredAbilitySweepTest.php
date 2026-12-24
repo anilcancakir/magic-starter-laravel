@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Tests\Routes;
 
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
 use AnilcanCakir\MagicStarter\Http\Middleware\RequireTokenAbility;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
@@ -13,8 +14,8 @@ use ReflectionClass;
 use ReflectionMethod;
 
 /**
- * Every route behind a Sanctum guard carries the ability gate, with every
- * feature switched on.
+ * Every route behind a Sanctum guard carries the ability gate and the
+ * suspension check, with every feature switched on.
  *
  * Features register their routes when the provider boots, so a sweep with a
  * few of them on would pass while a route behind one of the others slipped
@@ -62,6 +63,18 @@ final class RequiredAbilitySweepTest extends TestCase
             ->all();
 
         $this->assertSame([], $ungated, 'a signed-in route without the ability gate');
+    }
+
+    public function test_every_signed_in_route_refuses_a_suspended_account(): void
+    {
+        $unguarded = collect(Route::getRoutes()->getRoutes())
+            ->filter(fn (LaravelRoute $route): bool => $this->guardedBySanctum($route))
+            ->reject(fn (LaravelRoute $route): bool => in_array(EnforceSuspension::class, $route->gatherMiddleware(), true))
+            ->map(fn (LaravelRoute $route): string => implode('|', $route->methods()) . ' ' . $route->uri())
+            ->values()
+            ->all();
+
+        $this->assertSame([], $unguarded, 'a signed-in route a suspended account still reaches');
     }
 
     public function test_the_routes_a_caller_reaches_without_a_token_carry_no_gate(): void

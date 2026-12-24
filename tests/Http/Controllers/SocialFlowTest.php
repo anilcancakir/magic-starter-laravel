@@ -692,6 +692,27 @@ class SocialFlowTest extends TestCase
         $this->assertSame(1, SocialFlowTestUser::query()->count());
     }
 
+    public function test_a_connect_exchange_by_a_suspended_bearer_is_refused(): void
+    {
+        config([
+            'magic-starter.features' => [...config('magic-starter.features'), Features::suspensions()],
+        ]);
+        (require __DIR__ . '/../../../database/migrations/add_suspension_columns_to_users_table.php')->up();
+        $user = $this->makeUser('jane@example.test');
+        [$verifier, $challenge] = $this->pkce();
+        $ticket = app(SocialFlowStore::class)->mintTicket($user, 'github', $challenge, SocialFlowStore::INTENT_CONNECT);
+        $code = $this->locationQuery($this->landOnCallback($this->providerRedirect('github', $challenge, [
+            'ticket' => $ticket,
+        ])))['code'];
+        $user->forceFill(['suspended_at' => now(), 'suspension_reason' => 'spam'])->save();
+
+        $this->exchange($code, $verifier, $user->createToken('t')->plainTextToken)
+            ->assertForbidden()
+            ->assertJsonPath('code', 'account_suspended');
+
+        $this->assertSame(0, SocialAccount::query()->count());
+    }
+
     public function test_a_connect_exchange_without_a_bearer_is_refused(): void
     {
         $user = $this->makeUser('jane@example.test');

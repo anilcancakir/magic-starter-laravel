@@ -9,6 +9,7 @@ use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\SupportConversation;
 use AnilcanCakir\MagicStarter\Models\SupportMessage;
 use AnilcanCakir\MagicStarter\Support\OwnedTeams;
+use AnilcanCakir\MagicStarter\Support\Suspensions\Suspension;
 use AnilcanCakir\MagicStarter\Support\TokenLife;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
@@ -140,6 +141,8 @@ class ClaimGuestAccount implements ClaimsGuestAccounts
      * @param  Authenticatable  $guest  The guest resolved from the presented token.
      * @param  Authenticatable  $target  The account the rows move to.
      * @return bool True when this call performed the transfer.
+     *
+     * @throws ValidationException When the guest is suspended.
      */
     private function transfer(Authenticatable $guest, Authenticatable $target): bool
     {
@@ -167,6 +170,12 @@ class ClaimGuestAccount implements ClaimsGuestAccounts
 
             if (! $locked instanceof Authenticatable || ! $this->isGuest($locked)) {
                 return false;
+            }
+
+            // A suspended guest would otherwise carry its rows into an account
+            // that is not suspended.
+            if (Suspension::of($locked) !== null) {
+                throw $this->refusal();
             }
 
             // 2. Has this claim already been made? The sentinel is the thing a

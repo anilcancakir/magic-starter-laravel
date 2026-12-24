@@ -5,6 +5,7 @@ namespace AnilcanCakir\MagicStarter\Http\Controllers;
 use AnilcanCakir\MagicStarter\Contracts\ConnectsSocialAccounts;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesSocialUsers;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
+use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
 use AnilcanCakir\MagicStarter\Http\Middleware\RequireTokenAbility;
 use AnilcanCakir\MagicStarter\Http\Requests\SocialTokenRequest;
 use AnilcanCakir\MagicStarter\Social\AppleProviderFactory;
@@ -64,12 +65,19 @@ class SocialTokenController
             return $this->socialRefusal('provider_not_supported', 404);
         }
 
-        // 2. A connect or a confirm without a bearer is refused before the token is spent.
+        // 2. A connect or a confirm without a bearer, and a connect by a suspended one, are refused before
+        //    the token is spent.
         $intent = $request->intent();
         $bearer = $intent === SocialFlowStore::INTENT_SIGNIN ? null : RequireTokenAbility::bearer();
 
         if ($intent !== SocialFlowStore::INTENT_SIGNIN && $bearer === null) {
             return $this->unauthenticated();
+        }
+
+        $suspended = $intent === SocialFlowStore::INTENT_CONNECT ? EnforceSuspension::refusalFor($bearer) : null;
+
+        if ($suspended !== null) {
+            return $suspended;
         }
 
         // 3. Verify. A provider that cannot be reached is an outage, not a verdict on the

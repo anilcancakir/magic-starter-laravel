@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Filament\Concerns;
 
 use AnilcanCakir\MagicStarter\Filament\MagicStarterPlugin;
+use AnilcanCakir\MagicStarter\Support\Suspensions\Suspension;
 use Filament\Panel;
 
 /**
@@ -10,9 +11,9 @@ use Filament\Panel;
  *
  * The consuming user model implements `Filament\Models\Contracts\FilamentUser`
  * and uses this trait. Access fails closed: a panel without the plugin, a
- * guest, an empty or absent allowlist, an empty address and an unverified
- * address all deny. A plugin `authorizeUsing()` callback replaces every check
- * after it, the guest refusal included.
+ * suspended account, a guest, an empty or absent allowlist, an empty address
+ * and an unverified address all deny. A plugin `authorizeUsing()` callback
+ * replaces every check after it, the guest refusal included.
  *
  * A guest is refused by name, because neither of the other checks keeps one
  * out: `hasVerifiedEmail()` is true for any guest (the starter's
@@ -31,7 +32,13 @@ trait AuthorizesAdminPanel
             return false;
         }
 
-        // 2. An application rule replaces the allowlist entirely.
+        // 2. A suspended member of staff, whatever the application rule says:
+        //    the panel is where a suspension is lifted.
+        if (Suspension::of($this) !== null) {
+            return false;
+        }
+
+        // 3. An application rule replaces the allowlist entirely.
         /** @var MagicStarterPlugin $plugin */
         $plugin = $panel->getPlugin(MagicStarterPlugin::ID);
 
@@ -39,12 +46,12 @@ trait AuthorizesAdminPanel
             return $callback($this, $panel) === true;
         }
 
-        // 3. A guest, whatever address it holds.
+        // 4. A guest, whatever address it holds.
         if (method_exists($this, 'isGuest') && $this->isGuest()) {
             return false;
         }
 
-        // 4. The candidate address, normalised on this side. An empty one is
+        // 5. The candidate address, normalised on this side. An empty one is
         //    refused so it can never meet an empty allowlist entry.
         $email = mb_strtolower(trim((string) $this->email));
 
@@ -52,7 +59,7 @@ trait AuthorizesAdminPanel
             return false;
         }
 
-        // 5. Allowlist membership, both sides normalised: the config value may
+        // 6. Allowlist membership, both sides normalised: the config value may
         //    arrive raw from a hand edit. An empty list admits nobody.
         $allowlist = array_map(
             static fn (mixed $entry): string => mb_strtolower(trim((string) $entry)),
@@ -63,7 +70,7 @@ trait AuthorizesAdminPanel
             return false;
         }
 
-        // 6. A verified address.
+        // 7. A verified address.
         return $this->hasVerifiedEmail();
     }
 }

@@ -5,6 +5,7 @@ namespace AnilcanCakir\MagicStarter\Http\Resources;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Support\IdentityCodeRecipient;
+use AnilcanCakir\MagicStarter\Support\Suspensions\Suspension;
 use AnilcanCakir\MagicStarter\Support\UserPassword;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
@@ -41,6 +42,7 @@ class UserResource extends JsonResource
         // The social fields ride on `HasSocialAccounts`: a user model without
         // it keeps serialising, minus them.
         $hasSocialAccounts = method_exists($this->resource, 'socialAccounts');
+        $suspension = Suspension::of($this->resource);
 
         return [
             'id' => $this->id,
@@ -81,6 +83,7 @@ class UserResource extends JsonResource
                 $hasSocialAccounts,
                 fn () => $this->deletion_scheduled_at,
             ),
+            'suspension' => $this->when($suspension !== null, fn () => $suspension?->toArray()),
             'current_team' => $this->when(
                 Features::hasTeamFeatures()
                     && method_exists($this->resource, 'getCurrentTeamOrPersonal')

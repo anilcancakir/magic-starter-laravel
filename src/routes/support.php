@@ -20,6 +20,7 @@ use AnilcanCakir\MagicStarter\Http\Controllers\SupportAttachmentDownloadControll
 use AnilcanCakir\MagicStarter\Http\Controllers\SupportConversationController;
 use AnilcanCakir\MagicStarter\Http\Controllers\SupportFeedbackController;
 use AnilcanCakir\MagicStarter\Http\Controllers\SupportRatingController;
+use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
 use AnilcanCakir\MagicStarter\Http\Middleware\RequireTokenAbility;
 use Illuminate\Support\Facades\Route;
 
@@ -27,7 +28,12 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
     ->middleware((array) config('magic-starter.route_middleware', []))
     ->group(function (): void {
         Route::prefix('support')
-            ->middleware(['auth:sanctum', RequireTokenAbility::class, 'throttle:magic-starter-support'])
+            ->middleware([
+                'auth:sanctum',
+                RequireTokenAbility::class,
+                EnforceSuspension::class,
+                'throttle:magic-starter-support',
+            ])
             ->group(function (): void {
                 Route::get('conversations', [SupportConversationController::class, 'index']);
                 Route::post('conversations', [SupportConversationController::class, 'store']);

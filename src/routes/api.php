@@ -44,6 +44,7 @@ use AnilcanCakir\MagicStarter\Http\Controllers\TimezoneController;
 use AnilcanCakir\MagicStarter\Http\Controllers\TwoFactorAuthenticationController;
 use AnilcanCakir\MagicStarter\Http\Controllers\TwoFactorChallengeController;
 use AnilcanCakir\MagicStarter\Http\Controllers\TwoFactorRecoveryCodeController;
+use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
 use AnilcanCakir\MagicStarter\Http\Middleware\RequireTokenAbility;
 use Illuminate\Support\Facades\Route;
 
@@ -174,10 +175,17 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
         // public ones above: it reads `magic-starter.required_ability` per
         // request, does nothing while that is unset, and must not sit in
         // `route_middleware`, which also wraps login and register.
-        Route::middleware(['auth:sanctum', RequireTokenAbility::class])->group(function (): void {
+        //
+        // The suspension check rides them too. The four named routes below are
+        // the ones `magic-starter.suspensions.open_routes` keeps open.
+        Route::middleware([
+            'auth:sanctum',
+            RequireTokenAbility::class,
+            EnforceSuspension::class,
+        ])->group(function (): void {
             Route::prefix('auth')->group(function (): void {
-                Route::post('logout', [AuthController::class, 'logout']);
-                Route::get('user', [AuthController::class, 'user']);
+                Route::post('logout', [AuthController::class, 'logout'])->name('magic-starter.auth.logout');
+                Route::get('user', [AuthController::class, 'user'])->name('magic-starter.auth.user');
 
                 // The other half of guest auth, and the only one that needs a
                 // session: the caller authenticates as the TARGET account and
@@ -250,7 +258,8 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 Route::put('password', [ProfileController::class, 'updatePassword'])
                     ->middleware('throttle:magic-starter-identity-check');
                 Route::match(['post', 'delete'], '/', [ProfileController::class, 'destroy'])
-                    ->middleware('throttle:magic-starter-identity-check');
+                    ->middleware('throttle:magic-starter-identity-check')
+                    ->name('magic-starter.user.destroy');
 
                 if (Features::enabled(Features::profilePhotos())) {
                     Route::post('profile-photo', [ProfilePhotoController::class, 'update']);
@@ -263,7 +272,8 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
 
                 if (Features::hasPhoneOtpFeatures() || Features::hasEmailOtpFeatures()) {
                     Route::post('confirm-identity', [ConfirmIdentityController::class, 'store'])
-                        ->middleware('throttle:magic-starter-confirm-identity');
+                        ->middleware('throttle:magic-starter-confirm-identity')
+                        ->name('magic-starter.user.confirm-identity');
                 }
 
                 // The profile's sign-in methods. The link ticket starts a
@@ -411,7 +421,12 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 ->name('verification.verify');
 
             // Protected route — requires Sanctum authentication and is rate-limited.
-            Route::middleware(['auth:sanctum', RequireTokenAbility::class, 'throttle:magic-starter-email-verification'])->group(function (): void {
+            Route::middleware([
+                'auth:sanctum',
+                RequireTokenAbility::class,
+                EnforceSuspension::class,
+                'throttle:magic-starter-email-verification',
+            ])->group(function (): void {
                 Route::post('email/verification-notification', [EmailVerificationController::class, 'sendVerificationNotification'])
                     ->name('verification.send');
             });
