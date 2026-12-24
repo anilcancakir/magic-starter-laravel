@@ -127,7 +127,9 @@ The sentence uses the locale the application has when the middleware runs, so yo
 
 Taking a scheduled deletion back needs no entry: a sign-in does it. The social flow's `confirm` intent, the other way to that proof, stays open too, while its `connect` intent is refused.
 
-Checkout and plan changes are refused. The policies still decide on an open route: only the owner of a billed team cancels its subscription.
+The package's checkout and plan change routes are refused. The policies still decide on an open route: only the owner of a billed team cancels its subscription.
+
+The portal is Stripe's page and offers what your Stripe portal configuration allows: renewing a cancelled subscription and changing the card by default, switching plans if you turned that on. The account stays refused in the app whatever it pays there. Leave `magic-starter.billing.portal` out of `open_routes` to keep only `POST billing/cancel`.
 
 Keep the defaults and add your own, a data export for example:
 
