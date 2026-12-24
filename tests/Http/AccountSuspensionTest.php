@@ -8,9 +8,9 @@ use AnilcanCakir\MagicStarter\Enums\SuspensionReason;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
-use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteTeam;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteTeamInvitation;
+use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteTokenUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Carbon;
@@ -64,15 +64,15 @@ final class AccountSuspensionTest extends TestCase
             Features::emailOtp(),
             Features::support(),
         ]);
-        $app['config']->set('auth.providers.users.model', ConcreteAdminUser::class);
-        $app['config']->set('magic-starter.models.user', ConcreteAdminUser::class);
+        $app['config']->set('auth.providers.users.model', ConcreteTokenUser::class);
+        $app['config']->set('magic-starter.models.user', ConcreteTokenUser::class);
     }
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        MagicStarter::useUserModel(ConcreteAdminUser::class);
+        MagicStarter::useUserModel(ConcreteTokenUser::class);
 
         foreach ([
             'create_users_table.php',
@@ -451,16 +451,16 @@ final class AccountSuspensionTest extends TestCase
     // Helpers
     // ------------------------------------------------------------------
 
-    private function member(string $email = 'member@example.test'): ConcreteAdminUser
+    private function member(string $email = 'member@example.test'): ConcreteTokenUser
     {
-        return ConcreteAdminUser::query()->create([
+        return ConcreteTokenUser::query()->create([
             'name' => 'Member',
             'email' => $email,
             'password' => bcrypt(self::PASSWORD),
         ]);
     }
 
-    private function sharedTeam(ConcreteAdminUser $owner, ConcreteAdminUser $other): SharedTeam
+    private function sharedTeam(ConcreteTokenUser $owner, ConcreteTokenUser $other): SharedTeam
     {
         $team = SharedTeam::query()->create([
             'name' => 'Shared',
@@ -472,9 +472,9 @@ final class AccountSuspensionTest extends TestCase
         return $team;
     }
 
-    private function staff(): ConcreteAdminUser
+    private function staff(): ConcreteTokenUser
     {
-        return ConcreteAdminUser::query()->firstOrCreate(['email' => 'staff@example.test'], [
+        return ConcreteTokenUser::query()->firstOrCreate(['email' => 'staff@example.test'], [
             'name' => 'Staff',
             'password' => bcrypt(self::PASSWORD),
         ]);
@@ -483,7 +483,7 @@ final class AccountSuspensionTest extends TestCase
     /**
      * @param  array<string, mixed>  $input
      */
-    private function suspend(ConcreteAdminUser $member, array $input = []): void
+    private function suspend(ConcreteTokenUser $member, array $input = []): void
     {
         $this->app->make(SuspendsUsers::class)->suspend($this->staff(), $member, ['reason' => 'spam', ...$input]);
     }
@@ -491,14 +491,14 @@ final class AccountSuspensionTest extends TestCase
     /**
      * The next request as the member, with a token of its own and no caller cached from the last one.
      */
-    private function as(ConcreteAdminUser $member): static
+    private function as(ConcreteTokenUser $member): static
     {
         $this->app['auth']->forgetGuards();
 
         return $this->withToken($member->createToken('phone')->plainTextToken);
     }
 
-    private function signIn(ConcreteAdminUser $member): TestResponse
+    private function signIn(ConcreteTokenUser $member): TestResponse
     {
         $this->app['auth']->forgetGuards();
 

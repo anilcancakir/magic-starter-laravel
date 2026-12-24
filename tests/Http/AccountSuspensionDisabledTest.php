@@ -5,7 +5,7 @@ namespace AnilcanCakir\MagicStarter\Tests\Http;
 use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
-use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
+use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteTokenUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Route;
@@ -36,15 +36,15 @@ final class AccountSuspensionDisabledTest extends TestCase
         parent::defineEnvironment($app);
 
         $app['config']->set('magic-starter.features', []);
-        $app['config']->set('auth.providers.users.model', ConcreteAdminUser::class);
-        $app['config']->set('magic-starter.models.user', ConcreteAdminUser::class);
+        $app['config']->set('auth.providers.users.model', ConcreteTokenUser::class);
+        $app['config']->set('magic-starter.models.user', ConcreteTokenUser::class);
     }
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        MagicStarter::useUserModel(ConcreteAdminUser::class);
+        MagicStarter::useUserModel(ConcreteTokenUser::class);
 
         foreach (['create_users_table.php', 'create_personal_access_tokens_table.php'] as $file) {
             (require __DIR__ . '/../../database/migrations/' . $file)->up();
@@ -86,9 +86,9 @@ final class AccountSuspensionDisabledTest extends TestCase
         $this->getJson('/auth/user')->assertOk()->assertJsonMissingPath('data.suspension');
     }
 
-    private function member(): ConcreteAdminUser
+    private function member(): ConcreteTokenUser
     {
-        return ConcreteAdminUser::query()->create([
+        return ConcreteTokenUser::query()->create([
             'name' => 'Member',
             'email' => 'member@example.test',
             'password' => 'secret',
