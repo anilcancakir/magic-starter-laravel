@@ -18,6 +18,15 @@ use AnilcanCakir\MagicStarter\Models\SupportConversation;
 final class SupportThreadToken
 {
     /**
+     * Whether `magic-starter.support.public.enabled` leaves the routes without sign-in open. Read with a default: a
+     * published config predating the key replaces the whole `support` array and keeps the door it had.
+     */
+    public static function publicDoorOpen(): bool
+    {
+        return (bool) config('magic-starter.support.public.enabled', true);
+    }
+
+    /**
      * Mint a new token for the conversation, replacing any live one.
      *
      * @return string the url-safe plaintext; returned once and never stored, so a caller puts it in the

@@ -150,7 +150,7 @@ Everything else lives under `social` in `config/magic-starter.php`:
 | `redirects.landing` | `MAGIC_STARTER_SOCIAL_LANDING_REDIRECT` | `null` | Where the browser lands for `platform=landing`: an https page on your own site that runs the flow itself. |
 | `audiences.google` | `MAGIC_STARTER_SOCIAL_GOOGLE_AUDIENCES` | empty | Comma-separated client ids accepted as an ID token audience. |
 | `audiences.apple` | `MAGIC_STARTER_SOCIAL_APPLE_AUDIENCES` | empty | Same, for Apple. |
-| `cache_store` | `MAGIC_STARTER_SOCIAL_CACHE_STORE` | app default | Cache store for flow state, codes and tickets. |
+| `cache_store` | `MAGIC_STARTER_SOCIAL_CACHE_STORE` | app default | Cache store for flow state, codes and tickets. An empty value counts as unset. |
 | `state_ttl` | `MAGIC_STARTER_SOCIAL_STATE_TTL` | `600` | Seconds a started flow stays valid. |
 | `code_ttl` | `MAGIC_STARTER_SOCIAL_CODE_TTL` | `60` | Seconds the one-time code can be exchanged. |
 | `link_ticket_ttl` | `MAGIC_STARTER_SOCIAL_LINK_TICKET_TTL` | `300` | Seconds a link ticket can start a connect. |

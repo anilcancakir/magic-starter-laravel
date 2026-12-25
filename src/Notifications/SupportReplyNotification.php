@@ -10,6 +10,7 @@ use AnilcanCakir\MagicStarter\Models\SupportMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
@@ -28,8 +29,9 @@ use onesignal\client\model\Notification as OneSignalNotification;
  * account is told in app (database) and by push, with generic text, ids and
  * the client route of the thread (`action_url`, see {@see SupportConversation::clientThreadPath()}) only, and reads the reply through the API; a visitor with no account gets a
  * mail carrying the reply itself and a fresh thread link (`$threadUrl`), since
- * the mail is their only way back in. Only ever built for a customer-visible
- * reply, never for a staff note.
+ * the mail is their only way back in. With `support.public.enabled` off that
+ * mail carries the reply alone. Only ever built for a customer-visible reply,
+ * never for a staff note.
  *
  * Encrypted on the queue because `$threadUrl` carries the live token, which
  * would otherwise sit readable in Redis and in Horizon's job history.
@@ -40,7 +42,7 @@ class SupportReplyNotification extends Notification implements ShouldBeEncrypted
 
     /**
      * @param  string|null  $threadUrl  the public thread link with a freshly minted token, for a visitor; null for
-     *                                  an opener with an account
+     *                                  an opener with an account, and for a visitor while the public door is off
      */
     public function __construct(
         public readonly SupportMessage $message,
@@ -54,7 +56,8 @@ class SupportReplyNotification extends Notification implements ShouldBeEncrypted
      */
     public function via(mixed $notifiable): array
     {
-        if ($this->threadUrl !== null) {
+        // A visitor is a bare mail address, with or without a link to send.
+        if ($this->threadUrl !== null || $notifiable instanceof AnonymousNotifiable) {
             return [
                 'mail',
             ];
@@ -141,20 +144,26 @@ class SupportReplyNotification extends Notification implements ShouldBeEncrypted
     }
 
     /**
-     * The visitor's mail: the reply and the link to answer it.
+     * The visitor's mail: the reply, and the link to answer it when there is one.
      */
     public function toMail(mixed $notifiable): MailMessage
     {
         $conversation = $this->message->conversation;
 
-        return (new MailMessage)
+        $mail = (new MailMessage)
             ->subject(Lang::get('magic-starter::admin_support.notifications.reply.mail_subject', [
                 'number' => $conversation->number,
                 'subject' => $conversation->subject,
             ]))
             ->line(Lang::get('magic-starter::admin_support.notifications.reply.mail_intro'))
-            ->line($this->message->body)
-            ->action(Lang::get('magic-starter::admin_support.notifications.reply.mail_action'), (string) $this->threadUrl)
+            ->line($this->message->body);
+
+        if ($this->threadUrl === null) {
+            return $mail;
+        }
+
+        return $mail
+            ->action(Lang::get('magic-starter::admin_support.notifications.reply.mail_action'), $this->threadUrl)
             ->line(Lang::get('magic-starter::admin_support.notifications.reply.mail_footer'));
     }
 

@@ -46,10 +46,12 @@ use Illuminate\Validation\ValidationException;
  * then only for a conversation the in-app or public door just created, never a
  * continued one or one filed through {@see self::continueOrCreate()} by the
  * feedback card. A visitor gets a thread link minted once the conversation
- * commits (none without `support.public.thread_url`), an account holder the
+ * commits (nothing without `support.public.thread_url`, nor with
+ * `support.public.enabled` off), an account holder the
  * in-app route, and only with a verified address. Either mail carries the
  * conversation number and package copy alone, never what the submitter typed.
- * Otherwise a visitor's thread link goes out with the first staff reply.
+ * Otherwise a visitor's thread link goes out with the first staff reply, while
+ * `support.public.enabled` is on.
  *
  * A contact-sales conversation is always filed under the `sales` topic, and a
  * conversation opened without a subject gets the first line of its body.
@@ -464,15 +466,18 @@ class OpenSupportConversation implements OpensSupportConversations
      * The token is minted here, in the request, and travels in the encrypted
      * notification. Minting in the queued job would race a staff reply (the later
      * mint retires the reply's link) and mint again on every retry. Without a
-     * `support.public.thread_url` there is no page to link to, so nothing is sent.
-     * A refused queue push is reported and never fails the request; the mint stays
+     * `support.public.thread_url`, or with `support.public.enabled` off, there is no
+     * page to link to, so nothing is sent. A refused queue push is reported and never fails the request; the mint stays
      * outside the rescue, since a mint that fails is a bug to see, not to report past.
      */
     private function confirmToVisitor(SupportConversation $conversation): void
     {
         $template = config('magic-starter.support.public.thread_url');
 
-        if (! $this->confirmsNewConversations() || ! is_string($template) || trim($template) === '') {
+        if (! SupportThreadToken::publicDoorOpen()
+            || ! $this->confirmsNewConversations()
+            || ! is_string($template)
+            || trim($template) === '') {
             return;
         }
 

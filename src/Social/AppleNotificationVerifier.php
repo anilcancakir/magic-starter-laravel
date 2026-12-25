@@ -172,6 +172,6 @@ class AppleNotificationVerifier
 
     protected function cache(): Repository
     {
-        return Cache::store(config('magic-starter.social.cache_store'));
+        return Cache::store(SocialFlowStore::cacheStoreName());
     }
 }

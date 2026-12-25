@@ -28,7 +28,7 @@ Customer conversations the package records and staff answer from the admin panel
 |:-----|:------|
 | Feature | `Features::support()`, then `php artisan magic-starter:install --features=support` and `php artisan migrate`. |
 | Signed in | `GET` and `POST {prefix}/support/conversations`, `GET {prefix}/support/conversations/{conversation}`, `POST` to its `messages` and `seen`. |
-| Visitor | `POST {prefix}/support/public/conversations`, then the thread at `{prefix}/support/public/thread/{token}`. |
+| Visitor | `POST {prefix}/support/public/conversations`, then the thread at `{prefix}/support/public/thread/{token}`, while `support.public.enabled` is on (the default). |
 | Opening a conversation | A `topic` from `support.topics` and a `body`. |
 | Help page | `GET {prefix}/support/article-sections` and `GET {prefix}/support/articles/{slug}`, while `support.articles.enabled` is on (see [Knowledge Base](#knowledge-base)). |
 | Staff | Answer from the admin panel; the reply action does not authorize its staff argument, the panel gate does. |
@@ -40,7 +40,7 @@ The optional features sit on top of `support` and are off by default: `support-c
 <a name="introduction"></a>
 ## Introduction
 
-With the support feature on, every customer contact becomes a recorded conversation and staff answer it from the [admin panel](admin-panel.md). A conversation has one opener, and only the opener reads it: a team mate cannot, whatever the team. A visitor with no account follows the thread through a link mailed to them.
+With the support feature on, every customer contact becomes a recorded conversation and staff answer it from the [admin panel](admin-panel.md). A conversation has one opener, and only the opener reads it: a team mate cannot, whatever the team. A visitor with no account follows the thread through a link mailed to them, while `support.public.enabled` is on (the default).
 
 Throughout this document `{prefix}` is `config('magic-starter.route_prefix')`.
 
@@ -111,6 +111,19 @@ The public limits:
 - Thread reads allow 60 a minute per IP.
 - Thread writes allow 10 an hour per token.
 
+An app that only takes support from signed-in users turns this door off:
+
+```php
+// config/magic-starter.php
+'support' => [
+    'public' => [
+        'enabled' => false,
+    ],
+],
+```
+
+Off, the three routes are not registered (they answer 404), no confirmation is mailed to a visitor, and a staff reply to a conversation that has no account is mailed with the reply alone, no link, so `support.public.thread_url` is not needed. The signed-in routes are unchanged. Where routes are cached, run `php artisan route:cache` again after changing it.
+
 The per-email cap bounds how much one address can put in front of staff, but it has a cost. The throttle counts a request before validation runs, so anyone who knows an address can use up its 3 for the day, and the owner of that address cannot open a public conversation until the next day. The owner can still sign in and write from the app, where the per-user limiter applies instead. An app that would rather not carry that cost can rebind `magic-starter-support-public` in its own service provider.
 
 Opening in the app now requires a `topic` from `support.topics` (32 characters at most, the width of its column). The server derives a missing `subject` from the first line of the body (80 characters at most; the topic travels beside it, as its own field and as a column and filter in the staff table), and a `contact_sales` conversation is always filed under `sales`, so it needs no topic. A client older than the topic picker, which sends a `subject` and no `topic`, is still accepted and its conversation is filed under `other`. Rules for every door come from one place, `SupportRules`. A refused `topic`, `body`, `attachments`, `source` or `client_context` answers a line of `magic-starter::support.validation.*`, in English and Turkish, under the same field key; `email`, `name`, `subject`, `score` and `comment` keep the framework's sentence.
@@ -134,20 +147,21 @@ A conversation belongs to its opener alone. When a visitor verifies an address t
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `support.message_max_length` | `2000` | Characters allowed in one message, a staff reply included |
+| `support.public.enabled` | `true` | The door without sign-in: the three `support/public` routes and the links mailed to visitors |
 | `support.public.link_ttl_days` | `14` | Days a mailed thread link lives (`MAGIC_STARTER_SUPPORT_LINK_TTL_DAYS`) |
 | `support.public.thread_url` | `null` | The frontend page that opens a thread; `{token}` is replaced (`MAGIC_STARTER_SUPPORT_THREAD_URL`) |
 | `support.public.extra_rules` | `[]` | Field of the public form mapped to rule class names, for a captcha or a blocklist |
-| `support.mail.ticket_created` | `false` | Confirms a new conversation to its opener: a visitor gets a freshly minted thread link (needs `support.public.thread_url`), an account holder an in-app link (a user model implementing `MustVerifyEmail` with `Features::emailVerification()` enabled, and a verified address; a guest never gets it). Only the package copy and the conversation number are mailed, never the submitter's text. With it on, every caller of `openPublic()`, not only the package route, mails any address typed into it, so each must carry a captcha (`support.public.extra_rules` for the package route) |
+| `support.mail.ticket_created` | `false` | Confirms a new conversation to its opener: a visitor gets a freshly minted thread link (needs `support.public.thread_url`, and nothing is mailed to them with `support.public.enabled` off), an account holder an in-app link (a user model implementing `MustVerifyEmail` with `Features::emailVerification()` enabled, and a verified address; a guest never gets it). Only the package copy and the conversation number are mailed, never the submitter's text. With it on, every caller of `openPublic()`, not only the package route, mails any address typed into it, so each must carry a captcha (`support.public.extra_rules` for the package route) |
 | `support.mail.csat_invitation` | `false` | On a transition to resolved, mails the account holder (a `MustVerifyEmail` user model with `Features::emailVerification()` enabled, and a verified, non-blank address) a link to rate the thread, when `support-csat` is on and the conversation is not yet rated for this resolution. Never a visitor or a guest |
 | `support.topics` | `billing`, `technical`, `account`, `sales`, `other` | What an opener may file under; labels are `magic-starter::support.topics.<topic>` |
-| `support.client_thread_path` | `/support/{id}` | The in-app route of a thread, used for `action_url` |
+| `support.client_thread_path` | `/support/{id}` | The in-app route of a thread, used for `action_url` and for the links mailed to account holders (under `frontend_url`). An app that mounts the desk elsewhere sets it to match, such as `/settings/support/{id}` for a client whose `routes.support_prefix` is `/settings/support` |
 | `support.page_context.*` | see [Page Context](#page-context) | The page kinds a message may name, and how many |
 | `support.ai.*` | see [The AI Desk](#the-ai-desk) | The AI desk's queue, timeouts, limits and quotas |
 | `support.attachments.*` | see [Attachments](#attachments) | The disk, count, size, type and daily limits of a file |
 | `support.articles.*` | see [Knowledge Base](#knowledge-base) | The knowledge base's switch, image disk and size, public page and section labels |
 | `support.feedback.*` | see [In-app Feedback](#in-app-feedback) | The pacing and the low-score rules of the feedback card |
 
-Replying to a visitor refuses until `support.public.thread_url` is set, because the reply mail carries the link.
+While `support.public.enabled` is on, replying to a visitor refuses until `support.public.thread_url` is set, because the reply mail carries the link. A published config without `enabled` keeps the door open.
 
 > **A published config must add the new keys.** The package merges its config shallowly: a host that published `config/magic-starter.php` keeps its own whole `support` block, so `support.topics`, `support.client_thread_path`, `support.attachments`, `support.feedback` and the entire `support.ai` block are absent there. The attachment and feedback keys fall back to the defaults in their tables below, `support.ai.image_reservation_tokens` to `1600`, and `support.ai.cache_weights` to read `0.0` and write `1.0`. Copy them from the package config. A missing `support.mail` reads as both mails off, so add `ticket_created` and `csat_invitation` under `mail` before turning either on. With `ticket_created` on, give `support.public.extra_rules` a captcha first: the public form then mails any address typed into it. Topics fall back to the defaults above, `support.ai.pool_reservation_tokens` to `6000` and `support.ai.quotas.user_daily_tokens` to `60000`, but any other missing quota key reads as `0`, which refuses every turn: with the responder bound, each AI turn is handed to staff as `quota`. The `support.expectation` key and its `magic-starter::support.expectation` line are gone: nothing read them, and the client shows its own copy.
 
@@ -499,7 +513,7 @@ With the extra features on, the panel also carries:
 $this->app->bind(DescribesSupportCustomer::class, MyCustomerDescription::class);
 ```
 
-A reply to a pending conversation takes it from the AI desk. A reply reaches the customer once: an opener with an account by a database notification (and push with the OneSignal feature) plus a realtime nudge, a visitor by a mail carrying a newly minted thread link (which retires the link in every earlier mail). A note is stored and audited and goes nowhere. Resolving a conversation revokes its public link.
+A reply to a pending conversation takes it from the AI desk. A reply reaches the customer once: an opener with an account by a database notification (and push with the OneSignal feature) plus a realtime nudge, a visitor by a mail carrying a newly minted thread link (which retires the link in every earlier mail), or the reply alone with `support.public.enabled` off. A note is stored and audited and goes nowhere. Resolving a conversation revokes its public link.
 
 ---
 
@@ -542,7 +556,7 @@ The reply action does not authorize its `$staff` argument: the panel gate is the
 | Mistake | Fix |
 |:--------|:----|
 | Expecting a team mate to read a conversation | Only the opener reads it, whatever the team. |
-| Replying to a visitor before `support.public.thread_url` is set | The reply is refused, because the reply mail carries the link. Set it first. |
+| Replying to a visitor before `support.public.thread_url` is set | The reply is refused while `support.public.enabled` is on, because the reply mail carries the link. Set it first. |
 | Keeping a published `config/magic-starter.php` and expecting new `support` keys | The config merges shallowly, so a published `support` block hides keys added later. Copy the new keys in. |
 | Expecting the AI desk to answer without a responder | It stays off until the host binds `RespondsToSupport`; the package ships no model and no prompt. |
 | Putting staff notes in a prompt | Read the thread through `customerVisible()`, which leaves them out. |
