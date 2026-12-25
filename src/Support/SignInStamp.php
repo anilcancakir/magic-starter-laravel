@@ -19,9 +19,11 @@ use Illuminate\Support\Facades\DB;
  * longer matches. A request that was already running then has the same problem
  * with the user it loaded, which is what {@see self::guard()} settles.
  *
- * An API sign-out and a password change leave the token alone; a session guard's
- * logout rotates it. A user model whose `getRememberTokenName()` is empty has
- * nothing to rotate, so every stamp of it matches and this protection is off.
+ * With the `pending-email` feature on a password change rotates it too, except a
+ * guest's first password; with the feature off it leaves the token alone, as an
+ * API sign-out always does. A session guard's logout rotates it. A user model
+ * whose `getRememberTokenName()` is empty has nothing to rotate, so every stamp
+ * of it matches and this protection is off.
  */
 final class SignInStamp
 {

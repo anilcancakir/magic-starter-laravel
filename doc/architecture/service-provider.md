@@ -75,6 +75,7 @@ All bindings are registered in `register()`. Each entry maps an interface from `
 | `Contracts\CreatesUsers` | `Actions\CreateUser` | Auth |
 | `Contracts\UpdatesUserProfiles` | `Actions\UpdateUserProfile` | Auth / Profile |
 | `Contracts\UpdatesUserPasswords` | `Actions\UpdateUserPassword` | Auth |
+| `Contracts\ConfirmsPendingEmails` | `Actions\ConfirmPendingEmail` | Auth / Profile |
 | `Contracts\DeletesUsers` | `Actions\DeleteUser` | Auth |
 | `Contracts\SchedulesUserDeletion` | `Actions\ScheduleUserDeletion` | Account deletion |
 | `Contracts\ReleasesUserBilling` | `Actions\ReleaseUserBilling` | Account deletion |
@@ -175,6 +176,11 @@ The route prefix is read from `config('magic-starter.route_prefix')` (default: `
 | `magic-starter-identity-check` | 10 / minute and 30 / hour | `user.id\|token.id` |
 | `magic-starter-identity-check` | 100 / hour | `user.id` |
 | `magic-starter-contact-change` | `profile.contact_changes_per_hour` / hour, only for a changed email or phone | `user.id` |
+| the same, with `pending-email` on | half of `profile.contact_changes_per_hour`, rounded up / hour | `user.id\|token.id` |
+| the same, with `pending-email` on | `profile.contact_changes_per_hour_per_ip` / hour | `ip` |
+| the same, with `pending-email` on | `profile.email_changes_per_address_per_day` / day | the new email |
+| `magic-starter-pending-email` | 10 / minute and 30 / hour | `user.id\|token.id` |
+| `magic-starter-pending-email` | 60 / hour | `user.id` |
 | `magic-starter-settings` | 30 / minute | `ip` |
 | `magic-starter-email-verification` | 1 / minute | `user.id` or `ip` |
 | `magic-starter-auth-handoff` | 10 / minute | `user.id\|ip` |
@@ -190,7 +196,7 @@ The request field in a key counts as empty unless it is a string: a limiter runs
 
 The two-factor challenge counts every request with a live challenge for an account, right codes included. A person who has used the 20 of an hour waits for it to end; their other devices stay signed in. The challenge a [sign-in handoff](../basics/sign-in-handoff.md) returns counts apart from a sign-in's, with the same numbers. `Retry-After` names the limit that refused, so it can say a minute first and the rest of the hour on the next try.
 
-`magic-starter-identity-check` covers every signed-in route that asks for the password or a code: the password change, setting a password, the account deletion, ending sessions, the two-factor and recovery-code routes, the link ticket and a native social connect. They share one budget per session and a wider one per account, and right proofs count too. The sessions a handoff or a device code opened (their token carries `MagicStarter::OPENED_SESSION_ABILITY`) count as one session. A token without the `required_ability` spends only its session budget on a route that refuses it. The approval of a device code has its own limit.
+`magic-starter-identity-check` covers every signed-in route that asks for the password or a code: the password change, setting a password, the account deletion, a change of email address with `pending-email` on, ending sessions, the two-factor and recovery-code routes, the link ticket and a native social connect. They share one budget per session and a wider one per account, and right proofs count too. The sessions a handoff or a device code opened (their token carries `MagicStarter::OPENED_SESSION_ABILITY`) count as one session. A token without the `required_ability` spends only its session budget on a route that refuses it. The approval of a device code has its own limit.
 
 The support routes carry their own limiters, described with the [support desk](../basics/support.md).
 

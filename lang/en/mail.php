@@ -37,4 +37,33 @@ return [
         'discard' => 'If you did not ask for this code, you can ignore this email. Do not share the code with anyone.',
     ],
 
+    /*
+     * The mail that proves the address an account asked to move to, by a code or
+     * by a link. The subject stays free of the code because mail logs keep subjects.
+     */
+    'pending_email' => [
+        'subject' => 'Confirm your new email address',
+        'code' => 'Your code to confirm this email address is **:code**.',
+        'code_expires' => 'Enter it in the app where you asked for the change. '
+            . 'It works once and expires in :minutes minutes.',
+        'link' => 'Please click the button below to use this email address for your account.',
+        'action' => 'Confirm Email Address',
+        'link_expires' => 'The link expires in :minutes minutes. '
+            . 'Your account keeps its current address until you open it.',
+        'discard' => 'If you did not ask for this change, you can ignore this email. '
+            . 'Do not share the code or the link with anyone.',
+    ],
+
+    /*
+     * Sent instead of `pending_email` when another account holds the address. Its
+     * reader owns that account and did not necessarily ask for anything.
+     */
+    'email_in_use' => [
+        'subject' => 'This email address already has an account',
+        'intro' => 'Somebody asked to move their account to this email address, but it already belongs to an account. '
+            . 'Nothing has changed.',
+        'sign_in' => 'If it was you, sign in to the account that uses this address.',
+        'discard' => 'If it was not you, you can ignore this email.',
+    ],
+
 ];

@@ -55,6 +55,7 @@ final class IdentityCheckLimitTest extends TestCase
         $app['config']->set('magic-starter.models.user', IdentityCheckLimitTestUser::class);
         $app['config']->set('magic-starter.features', [
             'device-code',
+            'pending-email',
             'sessions',
             'social-login',
             'two-factor-authentication',

@@ -19,13 +19,16 @@ class ProfileController
 {
     /**
      * Update the authenticated user's profile.
+     *
+     * With the `pending-email` feature a new address is answered as `pending_email` while `email` stays, and the
+     * answer is the same whether or not another account holds it.
      */
     public function update(UpdateProfileRequest $request): UserResource
     {
         $user = $request->user();
 
         app(UpdatesUserProfiles::class)
-            ->update($user, $request->validated());
+            ->update($user, $request->profileInput());
 
         return new UserResource($user->fresh());
     }

@@ -25,6 +25,7 @@ use AnilcanCakir\MagicStarter\Http\Controllers\NotificationController;
 use AnilcanCakir\MagicStarter\Http\Controllers\NotificationPreferenceController;
 use AnilcanCakir\MagicStarter\Http\Controllers\OtpController;
 use AnilcanCakir\MagicStarter\Http\Controllers\PasswordResetController;
+use AnilcanCakir\MagicStarter\Http\Controllers\PendingEmailController;
 use AnilcanCakir\MagicStarter\Http\Controllers\ProfileController;
 use AnilcanCakir\MagicStarter\Http\Controllers\ProfilePhotoController;
 use AnilcanCakir\MagicStarter\Http\Controllers\PushDeviceController;
@@ -257,8 +258,20 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
             }
 
             Route::prefix('user')->group(function (): void {
+                // With `pending-email` on a new address needs a proof; the second limiter counts only that save.
                 Route::put('profile', [ProfileController::class, 'update'])
-                    ->middleware('throttle:magic-starter-contact-change');
+                    ->middleware([
+                        'throttle:magic-starter-contact-change',
+                        ...Features::hasPendingEmailFeatures() ? ['throttle:magic-starter-identity-check'] : [],
+                    ]);
+
+                // Without emailed codes the new address is sent a link, which `email/verify` answers.
+                if (Features::hasPendingEmailFeatures() && Features::hasEmailOtpFeatures()) {
+                    Route::post('pending-email/confirm', [PendingEmailController::class, 'confirm'])
+                        ->middleware('throttle:magic-starter-pending-email')
+                        ->name('magic-starter.user.pending-email.confirm');
+                }
+
                 Route::put('password', [ProfileController::class, 'updatePassword'])
                     ->middleware('throttle:magic-starter-identity-check');
                 Route::match(['post', 'delete'], '/', [ProfileController::class, 'destroy'])
@@ -417,7 +430,7 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
             }
         });
 
-        if (Features::hasEmailVerificationFeatures()) {
+        if (Features::hasEmailVerificationFeatures() || Features::hasPendingEmailFeatures()) {
             // Public route — signed URL acts as authentication. The signature
             // covers the path, not the host: the mail goes out from whichever
             // host the request came in on (the staff panel resends from its own),
@@ -425,7 +438,9 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
             Route::get('email/verify/{id}/{hash}', [EmailVerificationController::class, 'verify'])
                 ->middleware('signed:relative')
                 ->name('verification.verify');
+        }
 
+        if (Features::hasEmailVerificationFeatures()) {
             // Protected route — requires Sanctum authentication and is rate-limited.
             Route::middleware([
                 'auth:sanctum',

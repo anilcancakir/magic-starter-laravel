@@ -16,6 +16,14 @@
 
 `PUT user/profile` takes `profile.contact_changes_per_hour` (5) requests an hour per account that name another email or phone, refused ones included; every other save is free (`magic-starter-contact-change`).
 
+### Pending email change (`pending-email`)
+
+- A new `email` needs a proof in the same request (`password`, or `code` or `confirmation_token` without a password; a guest without one needs none). The answer is 200 with `email` unchanged and `pending_email`, the same whether or not an account holds the address. `email: null` needs the proof too, takes effect at once and drops a pending change.
+- With `email-otp` the client posts the mailed code to `POST user/pending-email/confirm` (refusals are one 422 `pending_email_code_invalid`); without it the mail carries the `email/verify/{id}/{hash}` link, a route then registered even without `email-verification`.
+- `PUT user/password` ends every other session and every sign-in still under way, and drops a pending change; a guest's first password does none of this.
+- The proof is checked by the request, not by `UpdateUserProfile`. A replacement of `UpdatesUserProfiles` starts the pending change itself while `PendingEmail::isRequired()` or extends the default, and one of `UpdatesUserPasswords` ends the sessions itself. The admin panel's user form changes an address at once and drops a pending change; a staff tool of your own wraps the call in `PendingEmail::withoutProof()`.
+- Setup: `magic-starter:install --features=pending-email`, `migrate`, `pending_email_secret` in the user model's `$hidden`, a queue worker for the mails, and `route:cache` again. Limits: `profile.contact_changes_per_hour` (half per session), `contact_changes_per_hour_per_ip` and `email_changes_per_address_per_day`. See `doc/basics/profile.md`.
+
 ### Guest conversion
 
 A guest becomes a registered account when it has an email or a phone and a password. `UpdateUserProfile`, `UpdateUserPassword` and `SetUserPassword` check this after they save and promote the user (`is_guest` false, `device_id` released) and dispatch `GuestConverted`. `UpdateUserPassword` skips the `current_password` check for a guest that has no password yet.

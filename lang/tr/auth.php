@@ -85,6 +85,14 @@ return [
     ],
 
     /*
+     * The code that proves a new address. `invalid_code` is the one refusal
+     * whatever the cause, so it stays true in every case; see the English file.
+     */
+    'pending_email' => [
+        'invalid_code' => 'Bu kod geçersiz veya süresi dolmuş.',
+    ],
+
+    /*
      * Two-factor authentication. `not_enabled` and `not_yet_enabled` say the
      * same thing in two voices and are kept apart deliberately; see the English
      * file for which endpoint raises which.

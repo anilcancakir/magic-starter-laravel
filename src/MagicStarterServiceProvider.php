@@ -25,6 +25,7 @@ use AnilcanCakir\MagicStarter\Mail\RoutingTransport;
 use AnilcanCakir\MagicStarter\Support\FrontendUrl;
 use AnilcanCakir\MagicStarter\Support\MailBrand;
 use AnilcanCakir\MagicStarter\Support\NetworkAddress;
+use AnilcanCakir\MagicStarter\Support\PendingEmail;
 use AnilcanCakir\MagicStarter\Support\Suspensions\SuspensionReasons;
 use Filament\Panel;
 use Illuminate\Auth\Events\Registered;
@@ -89,6 +90,7 @@ class MagicStarterServiceProvider extends ServiceProvider
         // Consuming apps can override any of these with singleton() in their AppServiceProvider.
         $this->app->bind(Contracts\CreatesUsers::class, Actions\CreateUser::class);
         $this->app->bind(Contracts\UpdatesUserProfiles::class, Actions\UpdateUserProfile::class);
+        $this->app->bind(Contracts\ConfirmsPendingEmails::class, Actions\ConfirmPendingEmail::class);
         $this->app->bind(Contracts\UpdatesUserPasswords::class, Actions\UpdateUserPassword::class);
         $this->app->bind(Contracts\DeletesUsers::class, Actions\DeleteUser::class);
         $this->app->bind(Contracts\SchedulesUserDeletion::class, Actions\ScheduleUserDeletion::class);
@@ -1418,6 +1420,42 @@ class MagicStarterServiceProvider extends ServiceProvider
     }
 
     /**
+     * Whether a request names another email address than the account has, as the profile request reads it.
+     */
+    private function changesEmail(Request $request, Authenticatable $caller): bool
+    {
+        return $request->exists('email') && PendingEmail::changes($caller, $request->input('email'));
+    }
+
+    /**
+     * Whether the request saves the profile, on the package's route or on one of the host's to the same action.
+     */
+    private function isProfileUpdate(Request $request): bool
+    {
+        $route = $request->route();
+
+        return is_a((string) $route?->getControllerClass(), Http\Controllers\ProfileController::class, true)
+            && $route->getActionMethod() === 'update';
+    }
+
+    /**
+     * What one caller may guess at a secret: the session's share first, then what the account has over all of them.
+     *
+     * @return list<Limit>
+     */
+    private function guessLimits(Request $request, Authenticatable $caller, int $accountPerHour): array
+    {
+        $account = $caller::class . '|' . $caller->getAuthIdentifier();
+        $session = $account . '|' . $this->sessionKey($request, $caller);
+
+        return [
+            Limit::perMinute(10)->by('session-minute|' . $session),
+            Limit::perHour(30)->by('session-hour|' . $session),
+            Limit::perHour($accountPerHour)->by('account-hour|' . $account),
+        ];
+    }
+
+    /**
      * The recipient an OTP request names, spelled as the endpoints read it.
      *
      * The phone comes first: with the phone channel alone an email beside it is
@@ -1681,12 +1719,14 @@ class MagicStarterServiceProvider extends ServiceProvider
                 return Limit::none();
             }
 
-            $account = $caller::class . '|' . $caller->getAuthIdentifier();
-            $session = $account . '|' . $this->sessionKey($request, $caller);
-            $limits = [
-                Limit::perMinute(10)->by('session-minute|' . $session),
-                Limit::perHour(30)->by('session-hour|' . $session),
-            ];
+            // A profile save proves nothing unless it asks for a new address that has to be proven.
+            if ($this->isProfileUpdate($request)
+                && ! (Features::hasPendingEmailFeatures() && $this->changesEmail($request, $caller))
+            ) {
+                return Limit::none();
+            }
+
+            $limits = $this->guessLimits($request, $caller, 100);
 
             // A token without the required ability is refused before a proof is
             // checked, where the route asks for the ability, so there it must not
@@ -1698,13 +1738,32 @@ class MagicStarterServiceProvider extends ServiceProvider
             );
 
             return $asksForAbility && ! Http\Middleware\RequireTokenAbility::allows($caller)
-                ? $limits
-                : [...$limits, Limit::perHour(100)->by('account-hour|' . $account)];
+                ? array_slice($limits, 0, 2)
+                : $limits;
+        });
+
+        // The code that proves a new address. One change takes `otp.max_guesses`; this bounds them over all changes.
+        // A token the route refuses anyway must not spend what the account has.
+        RateLimiter::for('magic-starter-pending-email', function ($request) {
+            $caller = $request->user();
+
+            if ($caller === null) {
+                return Limit::none();
+            }
+
+            $limits = $this->guessLimits($request, $caller, 60);
+
+            return Http\Middleware\RequireTokenAbility::allows($caller) ? $limits : array_slice($limits, 0, 2);
         });
 
         // A new email address is sent a mail and is looked up, so a profile save
         // that changes it or the phone is limited per account; any other save is
         // not. A token the route refuses anyway must not spend what the account has.
+        //
+        // With a pending email the new address is mailed whoever holds it. A session
+        // has half of the account's changes, so no single one uses them all, and the
+        // receiving address is counted last, so a request that another limit refuses
+        // costs it nothing.
         RateLimiter::for('magic-starter-contact-change', function ($request) {
             $caller = $request->user();
 
@@ -1715,8 +1774,27 @@ class MagicStarterServiceProvider extends ServiceProvider
                 return Limit::none();
             }
 
-            return Limit::perHour((int) config('magic-starter.profile.contact_changes_per_hour', 5))
-                ->by($caller::class . '|' . $caller->getAuthIdentifier());
+            $account = $caller::class . '|' . $caller->getAuthIdentifier();
+            $hourly = (int) config('magic-starter.profile.contact_changes_per_hour', 5);
+
+            if (! Features::hasPendingEmailFeatures()) {
+                return Limit::perHour($hourly)->by($account);
+            }
+
+            $limits = [
+                Limit::perHour(intdiv($hourly + 1, 2))
+                    ->by('session|' . $account . '|' . $this->sessionKey($request, $caller)),
+                Limit::perHour((int) config('magic-starter.profile.contact_changes_per_hour_per_ip', 30))
+                    ->by('ip|' . $this->addressKey($request)),
+                Limit::perHour($hourly)->by('account|' . $account),
+            ];
+
+            if ($this->changesEmail($request, $caller) && trim($this->inputKey($request, 'email')) !== '') {
+                $limits[] = Limit::perDay((int) config('magic-starter.profile.email_changes_per_address_per_day', 10))
+                    ->by('address|' . $this->emailKey($request));
+            }
+
+            return $limits;
         });
 
         // Public settings

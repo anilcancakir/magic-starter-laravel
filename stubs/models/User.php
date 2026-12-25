@@ -57,6 +57,7 @@ class User extends Authenticatable implements MustVerifyEmailContract
         'two_factor_secret',
         'two_factor_recovery_codes',
         'suspension_note',
+        'pending_email_secret',
     ];
 
     /**

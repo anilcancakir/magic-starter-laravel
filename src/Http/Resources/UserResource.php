@@ -5,6 +5,7 @@ namespace AnilcanCakir\MagicStarter\Http\Resources;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Support\IdentityCodeRecipient;
+use AnilcanCakir\MagicStarter\Support\PendingEmail;
 use AnilcanCakir\MagicStarter\Support\Suspensions\Suspension;
 use AnilcanCakir\MagicStarter\Support\UserPassword;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -43,6 +44,7 @@ class UserResource extends JsonResource
         // it keeps serialising, minus them.
         $hasSocialAccounts = method_exists($this->resource, 'socialAccounts');
         $suspension = Suspension::of($this->resource);
+        $pendingEmail = PendingEmail::of($this->resource);
 
         return [
             'id' => $this->id,
@@ -51,6 +53,15 @@ class UserResource extends JsonResource
             'phone' => $this->phone,
             'is_guest' => (bool) $this->is_guest,
             'email_verified_at' => $this->email_verified_at,
+            // The address waiting to be proven; `email` signs in until then.
+            'pending_email' => $this->when(
+                Features::hasPendingEmailFeatures(),
+                fn () => $pendingEmail?->address,
+            ),
+            'pending_email_expires_at' => $this->when(
+                Features::hasPendingEmailFeatures(),
+                fn () => $pendingEmail?->expiresAt,
+            ),
             // Always sent, so a client can tell "no" from an older server; a model
             // without the package's `MustVerifyEmail` verifies nothing.
             'requires_email_verification' => method_exists($this->resource, 'requiresEmailVerification') &&

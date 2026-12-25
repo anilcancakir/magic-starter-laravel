@@ -46,7 +46,7 @@ A wildcard listener on `eloquent.created`, `eloquent.updated` and `eloquent.dele
 ```
 
 - `audit.exclude` lists model classes, subclasses included, that are never recorded. The default holds Sanctum's `PersonalAccessToken`, which stamps `last_used_at` on every API call. Keep it when you add your own entries. The package also always skips `Audit` itself, `AiPromptOverrideVersion` and `AnnouncementChange` (histories already), every `Pivot`, the membership model and `DeviceCode` (a live sign-in credential: its user code, poll times and issuing address never reach the trail).
-- A value is stored as `[redacted]` (the key stays) when the model lists it in `$hidden`, casts it `encrypted*` or `hashed`, names it in the model's own `$auditExclude`, or when it is `password`, `remember_token`, `two_factor_secret`, `two_factor_recovery_codes`, `token`, `device_id` (a guest's sign-in credential for `POST auth/guest`) or listed in `audit.redact`. `audit.redact` extends the built-in list and can never shorten it.
+- A value is stored as `[redacted]` (the key stays) when the model lists it in `$hidden`, casts it `encrypted*` or `hashed`, names it in the model's own `$auditExclude`, or when it is `password`, `remember_token`, `two_factor_secret`, `two_factor_recovery_codes`, `token`, `device_id` (a guest's sign-in credential for `POST auth/guest`), `pending_email_secret` or listed in `audit.redact`. `audit.redact` extends the built-in list and can never shorten it.
 
 ```php
 class Invoice extends Model
@@ -75,7 +75,7 @@ class Monitor extends Model
 - `audit.ignore` maps a model class (subclasses included, matched like `exclude`) to attributes; the model's `$auditIgnore` property adds to it (`Redactor::ignoredKeys()`).
 - An update whose changes are all ignored, apart from `updated_at`, writes no row. A mixed update is recorded without the ignored keys.
 - A model with no ignore list is audited in full, including a bare `touch()`. On a model with one, the skip needs an ignored key to have moved, so its bare `touch()` is recorded too.
-- The built-in credential columns (`password`, `remember_token`, `two_factor_secret`, `two_factor_recovery_codes`, `token`, `device_id`) are dropped from any ignore list: their change is always recorded, redacted.
+- The built-in credential columns (`password`, `remember_token`, `two_factor_secret`, `two_factor_recovery_codes`, `token`, `device_id`, `pending_email_secret`) are dropped from any ignore list: their change is always recorded, redacted.
 
 ## Recording and Suppressing
 

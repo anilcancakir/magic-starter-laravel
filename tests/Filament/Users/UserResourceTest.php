@@ -16,12 +16,14 @@ use AnilcanCakir\MagicStarter\Filament\Resources\Users\RelationManagers\TeamsRel
 use AnilcanCakir\MagicStarter\Filament\Resources\Users\RelationManagers\TokensRelationManager;
 use AnilcanCakir\MagicStarter\Filament\Resources\Users\UserResource;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Notifications\PendingEmailNotification;
 use AnilcanCakir\MagicStarter\Notifications\VerifyEmailNotification;
 use AnilcanCakir\MagicStarter\Tests\Filament\FilamentTestCase;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use Filament\Actions\Action;
 use Filament\Resources\RelationManagers\RelationManager;
+use Filament\Support\Exceptions\Halt;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Notifications\RoutesNotifications;
@@ -154,6 +156,80 @@ class UserResourceTest extends FilamentTestCase
         $this->assertSame('moved@example.com', $member->email);
         $this->assertNull($member->email_verified_at);
         Notification::assertSentTo($member, VerifyEmailNotification::class);
+    }
+
+    /**
+     * Staff act on somebody who may have lost the old mailbox, and who then has no session to enter a code in.
+     */
+    public function test_staff_change_an_address_at_once_with_pending_email_on(): void
+    {
+        config()->set('magic-starter.features', [
+            Features::pendingEmail(),
+            Features::emailOtp(),
+        ]);
+        Notification::fake();
+        $member = $this->member();
+        app(UpdatesUserProfiles::class)->update($member, ['email' => 'asked@example.com']);
+        $this->assertSame('asked@example.com', $member->refresh()->getAttribute('pending_email'));
+        $page = Livewire::actingAs($this->staff())->test(EditUser::class, ['record' => $member->getKey()]);
+
+        $page->fillForm(['name' => 'Renamed'])->call('save')->assertHasNoFormErrors();
+        $this->assertSame('asked@example.com', $member->refresh()->getAttribute('pending_email'));
+
+        $page->fillForm(['email' => 'moved@example.com'])->call('save')->assertHasNoFormErrors();
+        $member->refresh();
+        $this->assertSame('moved@example.com', $member->email);
+        $this->assertNull($member->email_verified_at);
+        $this->assertNull($member->getAttribute('pending_email'));
+        $this->assertNull($member->getAttribute('pending_email_secret'));
+        Notification::assertSentOnDemandTimes(PendingEmailNotification::class, 1);
+
+        // Only that save: the account's own next change waits again.
+        app(UpdatesUserProfiles::class)->update($member, ['email' => 'later@example.com']);
+        $this->assertSame('moved@example.com', $member->refresh()->email);
+        $this->assertSame('later@example.com', $member->getAttribute('pending_email'));
+    }
+
+    public function test_staff_who_rename_an_account_without_an_address_leave_its_pending_one(): void
+    {
+        config()->set('magic-starter.features', [
+            Features::pendingEmail(),
+            Features::emailOtp(),
+        ]);
+        Notification::fake();
+        $member = $this->member();
+        $member->forceFill(['email' => null])->save();
+        app(UpdatesUserProfiles::class)->update($member, ['email' => 'first@example.com']);
+
+        Livewire::actingAs($this->staff())->test(EditUser::class, ['record' => $member->getKey()])
+            ->fillForm(['name' => 'Renamed'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $member->refresh();
+        $this->assertSame(['Renamed', null], [$member->name, $member->email]);
+        $this->assertSame('first@example.com', $member->getAttribute('pending_email'));
+    }
+
+    public function test_a_refused_save_by_staff_leaves_the_next_change_waiting(): void
+    {
+        config()->set('magic-starter.features', [
+            Features::pendingEmail(),
+            Features::emailOtp(),
+        ]);
+        Notification::fake();
+        $member = $this->member();
+        $this->actingAs($this->staff());
+
+        try {
+            UserResource::updateRecordUsing($member, ['email' => 'no address'], $this->staff());
+            $this->fail('The save was not refused.');
+        } catch (Halt) {
+            app(UpdatesUserProfiles::class)->update($member, ['email' => 'later@example.com']);
+        }
+
+        $this->assertSame('member@example.com', $member->refresh()->email);
+        $this->assertSame('later@example.com', $member->getAttribute('pending_email'));
     }
 
     public function test_keeping_the_email_keeps_verification(): void

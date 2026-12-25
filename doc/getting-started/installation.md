@@ -58,7 +58,7 @@ The package ships feature-gated routes, migrations, and resources: you enable on
 > [!TIP]
 > For IP geolocation in session management, the optional `geoip2/geoip2` package is suggested but not required.
 
-The users table needs the `remember_token` column (`$table->rememberToken()`), which Laravel's own migration and the package's both create, also in an application that never offers "remember me". A password reset and a [claim of an unverified account](../basics/social-login.md#claiming-an-unverified-account) rotate it, and that is what ends the sign-ins and requests still under way. Without the column a reset or a claim fails when it saves the user. To go without it, override `getRememberTokenName()` on the user model to return an empty string. Everything then works, but this protection is off: a sign-in code issued before a claim or a reset stays valid until it expires.
+The users table needs the `remember_token` column (`$table->rememberToken()`), which Laravel's own migration and the package's both create, also in an application that never offers "remember me". A password reset and a [claim of an unverified account](../basics/social-login.md#claiming-an-unverified-account) rotate it, and so does a password change with [`pending-email`](../basics/profile.md#pending-email-change) on; that is what ends the sign-ins and requests still under way. Without the column any of these fails when it saves the user. To go without it, override `getRememberTokenName()` on the user model to return an empty string. Everything then works, but this protection is off: a sign-in code issued before stays valid until it expires.
 
 <a name="installing-the-package"></a>
 ## Installing the Package
@@ -131,7 +131,7 @@ php artisan magic-starter:install \
 | `--frontend-url=` | Frontend application URL for email links |
 | `--force` | Overwrite existing published files |
 
-The `--features` option accepts: `two-factor-authentication`, `teams`, `profile-photos`, `sessions`, `social-login`, `newsletter-subscription`, `analytics-preference`, `extended-profile`, `notifications`, `guest-auth`, `phone-otp`, `email-otp`, `email-verification`, `timezones`, `billing`, `audit`, `support`, `releases`, `campaigns`, `announcements`, `ai-runs`, `ai-prompts`, `ai-models`, `remote-switches`, `suspensions`. A name outside that list is dropped silently.
+The `--features` option accepts: `two-factor-authentication`, `teams`, `profile-photos`, `sessions`, `social-login`, `newsletter-subscription`, `analytics-preference`, `extended-profile`, `notifications`, `guest-auth`, `phone-otp`, `email-otp`, `email-verification`, `pending-email`, `timezones`, `billing`, `audit`, `support`, `releases`, `campaigns`, `announcements`, `ai-runs`, `ai-prompts`, `ai-models`, `remote-switches`, `suspensions`. A name outside that list is dropped silently.
 
 When `--all` is passed, every feature is enabled regardless of `--features`. With neither flag and no terminal to prompt on, every feature is enabled as well.
 
@@ -255,6 +255,9 @@ class User extends Authenticatable
 | `HasNotifications` | `AnilcanCakir\MagicStarter\Traits` | `notifications` feature is enabled |
 | `TwoFactorAuthenticatable` | `AnilcanCakir\MagicStarter\Traits` | `two-factor-authentication` feature is enabled |
 | `HasGuestSupport` | `AnilcanCakir\MagicStarter\Traits` | `guest-auth` feature is enabled |
+
+> [!NOTE]
+> With the [`pending-email`](../basics/profile.md#pending-email-change) feature on, add `pending_email_secret` to `$hidden`. A `User` model the installer kept does not list it.
 
 > [!IMPORTANT]
 > When `use_uuids` is `true` (the default for fresh installs), you **must** add the `HasUuids` trait to your User model. Without it, user creation will fail with a `NOT NULL constraint` error on the `id` column. If you opted for auto-incrementing integers (`--no-uuid`), omit `HasUuids`.

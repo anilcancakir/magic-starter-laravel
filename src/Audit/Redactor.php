@@ -35,6 +35,7 @@ class Redactor
         'two_factor_recovery_codes',
         'token',
         'device_id',
+        'pending_email_secret',
     ];
 
     /**

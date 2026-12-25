@@ -54,6 +54,7 @@ return [
         // \AnilcanCakir\MagicStarter\Features::phoneOtp(),
         // \AnilcanCakir\MagicStarter\Features::emailOtp(),
         // \AnilcanCakir\MagicStarter\Features::emailVerification(),
+        // \AnilcanCakir\MagicStarter\Features::pendingEmail(),
         // \AnilcanCakir\MagicStarter\Features::timezones(),
         // \AnilcanCakir\MagicStarter\Features::billing(),
         // \AnilcanCakir\MagicStarter\Features::audit(),
@@ -611,10 +612,18 @@ return [
     | email address or phone number, a refused one included. Saving anything else,
     | or the same address and number again, is not limited. A positive whole number.
     |
+    | With the `pending-email` feature on, one session gets half of that, rounded
+    | up, `contact_changes_per_hour_per_ip` caps what one network address may ask
+    | for over all accounts, and `email_changes_per_address_per_day` is how many
+    | changes a day may name one receiving address, whoever asks. Each of them is
+    | counted whether or not an account holds the address.
+    |
     */
 
     'profile' => [
         'contact_changes_per_hour' => 5,
+        'contact_changes_per_hour_per_ip' => 30,
+        'email_changes_per_address_per_day' => 10,
     ],
 
     /*

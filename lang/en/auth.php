@@ -93,6 +93,15 @@ return [
     ],
 
     /*
+     * The code that proves a new address. `invalid_code` is the one refusal
+     * whatever the cause, an address another account holds included, so it is
+     * worded to stay true in every case and never says why.
+     */
+    'pending_email' => [
+        'invalid_code' => 'This code is invalid or has expired.',
+    ],
+
+    /*
      * Two-factor authentication.
      *
      * `not_enabled` and `not_yet_enabled` say the same thing in two voices and

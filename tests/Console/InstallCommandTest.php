@@ -738,6 +738,28 @@ final class InstallCommandTest extends TestCase
         $this->assertSame([], glob(database_path('migrations/*_suspension_*.php')) ?: []);
     }
 
+    public function test_pending_email_feature_publishes_its_migration_and_enables_the_flag(): void
+    {
+        $this->artisan('magic-starter:install', [
+            '--features' => ['pending-email'],
+        ])->assertExitCode(0);
+
+        $this->assertCount(1, glob(database_path('migrations/*_add_pending_email_to_users_table.php')) ?: []);
+        $this->assertStringContainsString(
+            "\n        \\AnilcanCakir\\MagicStarter\\Features::pendingEmail(),",
+            (string) file_get_contents(config_path('magic-starter.php')),
+        );
+    }
+
+    public function test_without_pending_email_its_migration_is_skipped(): void
+    {
+        $this->artisan('magic-starter:install', [
+            '--features' => ['teams'],
+        ])->assertExitCode(0);
+
+        $this->assertSame([], glob(database_path('migrations/*_add_pending_email_to_users_table.php')) ?: []);
+    }
+
     public function test_without_ai_runs_the_ai_run_migrations_are_skipped(): void
     {
         $this->artisan('magic-starter:install', [

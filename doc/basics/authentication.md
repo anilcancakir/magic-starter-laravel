@@ -433,7 +433,7 @@ One answer for a wrong, expired, used or replaced token and for an address witho
 
 Resets the user's password using the token from the email.
 
-A reset signs the account out everywhere: every API token is revoked, an approved [device code](device-code-sign-in.md) that was not exchanged yet is deleted, and every sign-in still under way ends. The person signs in again on each device with the new password. A password change by a signed-in user leaves the other sessions alone.
+A reset signs the account out everywhere: every API token is revoked, an approved [device code](device-code-sign-in.md) that was not exchanged yet is deleted, and every sign-in still under way ends. The person signs in again on each device with the new password. A password change by a signed-in user leaves the other sessions alone, unless [`pending-email`](profile.md#pending-email-change) is on: then it ends them. With the feature on, a reset also drops a pending email change.
 
 **Endpoint:** `POST {prefix}/auth/reset-password`
 
@@ -758,7 +758,7 @@ Event::listen(UnverifiedAccountClaimed::class, function (UnverifiedAccountClaime
 
 A listener that throws rolls the claim back and the sign-in answers 500. The code is spent by then, so the person asks for a new one. What rolls back, how to change the user in the listener, and why a password reset does not dispatch the event are described under [Data the first registrant saved](social-login.md#claimed-account-data).
 
-An account with confirmed two-factor is not claimed and meets the challenge. The sign-in is refused with `409 email_unconfirmed` when a provider already proved another owner for the account, when a guest account holds the address, and when the code went to a lookalike of the stored address, which a MySQL collation calls equal (`gmàil.com` and `gmail.com`). A user model that does not implement `MustVerifyEmail` cannot be claimed: its account signs in by an email code only while `email_verified_at` is set. With `email-otp` on, changing the address through `PUT user/profile` clears that column, with or without `email-verification`. A phone has no verified state, so a phone code signs in the account as it is.
+An account with confirmed two-factor is not claimed and meets the challenge. The sign-in is refused with `409 email_unconfirmed` when a provider already proved another owner for the account, when a guest account holds the address, and when the code went to a lookalike of the stored address, which a MySQL collation calls equal (`gmàil.com` and `gmail.com`). A user model that does not implement `MustVerifyEmail` cannot be claimed: its account signs in by an email code only while `email_verified_at` is set. With `email-otp` on, changing the address through `PUT user/profile` clears that column, with or without `email-verification`. With [`pending-email`](profile.md#pending-email-change) on, the address changes only once it is proven, and is then marked verified. A phone has no verified state, so a phone code signs in the account as it is.
 
 <a name="otp-confirm-identity"></a>
 ### Confirming Identity with a Code
@@ -775,7 +775,7 @@ An account a code created has no password, so it confirms a [sensitive action](s
 The code is checked against the account's own address, never one from the request. A wrong code answers `422` on `code`, not `401`, because the caller stays signed in. The channel is `null`, and every code is refused, for an account with a password, a guest, an account with confirmed two-factor (it sends a TOTP code) and an account whose only address is an unverified email. The email comes before the phone when both would do. The route exists while `email-otp` or `phone-otp` is on.
 
 > [!WARNING]
-> `PUT {prefix}/user/profile` changes the email and the phone without a proof. Whoever holds a session can point either at themselves and then confirm with a code, as they can already reset the password through a changed email. If that is too weak for your app, require a proof in your own `UpdatesUserProfiles` action.
+> `PUT {prefix}/user/profile` changes the phone without a proof, and the email too unless [`pending-email`](profile.md#pending-email-change) is on. A code sent to the account's phone, or to its verified email, confirms a sensitive action. If that is too weak for your app, require a proof in your own `UpdatesUserProfiles` action.
 
 ---
 

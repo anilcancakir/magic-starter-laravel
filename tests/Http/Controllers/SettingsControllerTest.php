@@ -99,6 +99,7 @@ class SettingsControllerTest extends TestCase
             ->assertJsonPath('features.guest_auth', false)
             ->assertJsonPath('features.phone_otp', false)
             ->assertJsonPath('features.email_otp', false)
+            ->assertJsonPath('features.pending_email', false)
             ->assertJsonPath('features.otp_registration', false)
             ->assertJsonPath('features.newsletter', false)
             ->assertJsonPath('features.extended_profile', false)
@@ -172,6 +173,22 @@ class SettingsControllerTest extends TestCase
         config(['magic-starter.otp.registration' => true]);
 
         $this->getJson('/settings')->assertOk()->assertJsonPath('features.otp_registration', true);
+    }
+
+    /**
+     * A client asks for a code, or says that a link was mailed, only when an address change waits for proof.
+     */
+    public function test_settings_reflects_the_pending_email_feature(): void
+    {
+        $this->getJson('/settings')->assertOk()->assertJsonPath('features.pending_email', false);
+
+        config([
+            'magic-starter.features' => [
+                Features::pendingEmail(),
+            ],
+        ]);
+
+        $this->getJson('/settings')->assertOk()->assertJsonPath('features.pending_email', true);
     }
 
     public function test_settings_reports_no_code_registration_without_a_code_channel(): void

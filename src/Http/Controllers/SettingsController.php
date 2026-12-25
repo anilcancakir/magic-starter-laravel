@@ -64,6 +64,7 @@ class SettingsController
                 'guest_auth' => Features::hasGuestAuthFeatures(),
                 'phone_otp' => Features::hasPhoneOtpFeatures(),
                 'email_otp' => Features::hasEmailOtpFeatures(),
+                'pending_email' => Features::hasPendingEmailFeatures(),
                 'otp_registration' => Features::hasOtpRegistration(),
                 'newsletter' => Features::hasNewsletterSubscriptionFeatures(),
                 'extended_profile' => Features::hasExtendedProfileFeatures(),

@@ -88,6 +88,7 @@ MagicStarter::useTeamModel(\App\Models\Team::class);
 | Notifications | `Features::hasNotificationFeatures()` | `notifications` |
 | Two-factor auth | `Features::hasTwoFactorAuthenticationFeatures()` | `two-factor-authentication` |
 | Email verification | `Features::hasEmailVerificationFeatures()` | `email-verification` |
+| Pending email change | `Features::hasPendingEmailFeatures()` | `pending-email` |
 | Guest auth | `Features::hasGuestAuthFeatures()` | `guest-auth` |
 | Phone OTP | `Features::hasPhoneOtpFeatures()` | `phone-otp` |
 | Email OTP | `Features::hasEmailOtpFeatures()` | `email-otp` |

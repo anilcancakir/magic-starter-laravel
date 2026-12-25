@@ -253,6 +253,19 @@ class FeaturesTest extends TestCase
         $this->assertFalse(Features::hasPhoneOtpFeatures());
     }
 
+    public function test_the_pending_email_feature_is_off_until_it_is_listed(): void
+    {
+        config(['magic-starter.features' => [Features::emailVerification()]]);
+
+        $this->assertSame('pending-email', Features::pendingEmail());
+        $this->assertFalse(Features::hasPendingEmailFeatures());
+
+        config(['magic-starter.features' => [Features::pendingEmail()]]);
+
+        $this->assertTrue(Features::hasPendingEmailFeatures());
+        $this->assertFalse(Features::hasEmailVerificationFeatures());
+    }
+
     public function test_email_identity_returns_true_by_default(): void
     {
         $this->assertTrue(Features::emailIdentity());

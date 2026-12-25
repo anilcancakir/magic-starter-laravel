@@ -1,10 +1,12 @@
 # Profile Management
 
-The JSON endpoints a signed-in user manages their own profile with: details, password, photo, account deletion, email verification, sessions, the newsletter and the analytics opt-out, plus the public settings API.
+The JSON endpoints a signed-in user manages their own profile with: details, password, email change, photo, account deletion, email verification, sessions, the newsletter and the analytics opt-out, plus the public settings API.
 
 - [Quick Reference](#quick-reference)
 - [Update Profile](#update-profile)
 - [Update Password](#update-password)
+- [Pending Email Change](#pending-email-change)
+  - [Limits](#pending-email-limits)
 - [Delete Account](#delete-account)
 - [Profile Photo](#profile-photo)
 - [HasProfilePhoto Trait](#has-profile-photo-trait)
@@ -35,9 +37,10 @@ All endpoints are JSON-only (no views or redirects) and sit under the configured
 |:---------------|:------|:-----|
 | `PUT user/profile` | | Updates the profile fields. |
 | `PUT user/password` | | Changes the password. |
+| `POST user/pending-email/confirm` | `pending-email` and `email-otp` | Confirms a new address with the mailed code. |
 | `POST` or `DELETE user` | | Schedules the account for deletion. |
 | `POST user/profile-photo`, `DELETE user/profile-photo` | `profile-photos` | Uploads or removes the photo. |
-| `GET email/verify/{id}/{hash}` | `email-verification`, no auth | Verifies the address through a signed link. |
+| `GET email/verify/{id}/{hash}` | `email-verification` or `pending-email`, no auth | Verifies the address through a signed link. |
 | `POST email/verification-notification` | `email-verification` | Sends a new verification link. |
 | `GET settings` | no auth | The public settings the client reads before sign-in. |
 | `GET user/newsletter`, `PUT user/newsletter` | `newsletter-subscription` | Reads or changes the subscription. |
@@ -54,7 +57,7 @@ Updates the authenticated user's profile information.
 | **Method** | `PUT` |
 | **URI** | `user/profile` |
 | **Auth** | `auth:sanctum` |
-| **Middleware** | `throttle:magic-starter-contact-change` |
+| **Middleware** | `throttle:magic-starter-contact-change`, and `throttle:magic-starter-identity-check` with `pending-email` on |
 | **Controller** | `ProfileController@update` |
 | **Request** | `UpdateProfileRequest` |
 | **Response** | `UserResource` |
@@ -72,6 +75,8 @@ Updates the authenticated user's profile information.
 Guest users may additionally pass `password` and `password_confirmation` to upgrade their account in a single call. The password must be at least 8 characters with letters, numbers, and mixed case. When a guest provides an email/phone and a password, they are automatically converted to a full user (`is_guest` becomes `false`). The conversion dispatches `AnilcanCakir\MagicStarter\Events\GuestConverted` once, after the transaction commits, from this endpoint or from a guest setting a first password; listen to it for anything a host does for a new registered account, such as a welcome message.
 
 When the email changes and the `email-verification` feature is enabled, `email_verified_at` is reset to `null` and a new verification notification is sent. With `email-otp` on and `email-verification` off it is reset too, without the notification: a sign-in by code proves the new address.
+
+With the `pending-email` feature on, a new email needs a proof of the account, waits until it is confirmed, and is no longer refused as already taken. More rate limits apply too: see [Pending Email Change](#pending-email-change).
 
 A field that is not sent keeps its value, so one field can be updated alone.
 
@@ -142,6 +147,8 @@ Updates the authenticated user's password.
 
 The `current_password` is verified against the stored hash via `Hash::check()`. Guest users who have no password set yet can skip the `current_password` field. An account with no password at all (a social-only one) answers 422 `password_not_set`; it sets its first password through [Set a Password](social-login.md#set-a-password).
 
+With the `pending-email` feature on, a password change also ends the account's other sessions: see [Pending Email Change](#pending-email-change). The response is the same.
+
 ### Request Example
 
 ```http
@@ -164,6 +171,137 @@ Content-Type: application/json
     "message": "Password updated successfully."
 }
 ```
+
+---
+
+<a name="pending-email-change"></a>
+## Pending Email Change
+
+With the `pending-email` feature on, a new email address replaces the old one only after it is proven, and a password change ends the account's other sessions.
+
+```bash
+php artisan magic-starter:install --features=pending-email
+php artisan migrate
+```
+
+Besides that:
+
+- The installer publishes `add_pending_email_to_users_table`. An application that switches the feature on by hand publishes that migration itself.
+- Add `pending_email_secret` to `$hidden` on your user model.
+- Run `php artisan route:cache` again where routes are cached.
+- Run a queue worker: the mails are queued.
+- A published `config/magic-starter.php` that lacks one of the keys under [Limits](#pending-email-limits) gets the default.
+- Turn it on together with a `magic_starter` client that sends the proof. An older client gets a `422` when it changes the address.
+
+### Asking for a Change
+
+`PUT user/profile` with an `email` other than the account's needs a proof:
+
+| Account | Sends | When wrong or missing |
+|:--------|:------|:----------------------|
+| With a password | `password` | `422` on `password` |
+| Without a password | `code` (authenticator) or `confirmation_token`, as for [`DELETE user`](#delete-account) | `422` `step_up_required` with `accepts` |
+| Guest without a password | Nothing | Not refused |
+
+A request that does not change the address reads no proof. `email: null` on an account that has an address needs the proof too, takes effect at once and drops a pending change.
+
+```json
+{
+    "email": "jane.new@example.com",
+    "password": "CurrentP@ssw0rd"
+}
+```
+
+The answer is `200` with the user. `email` and `email_verified_at` are unchanged, and the other fields of the request (`name`, for one) are saved at once. `pending_email` is the new address and `pending_email_expires_at` is when its code or link stops working. Both keys are in the payload only with the feature on, and are `null` when nothing is pending or the change expired.
+
+```json
+{
+    "data": {
+        "id": 1,
+        "email": "jane@example.com",
+        "email_verified_at": "2025-01-15T10:30:00.000000Z",
+        "pending_email": "jane.new@example.com",
+        "pending_email_expires_at": "2025-01-16T09:15:00.000000Z"
+    }
+}
+```
+
+The answer is the same whether or not an account holds the new address. A free address is mailed a 6-digit code that works for 15 minutes with `email-otp` on, or a link that works for 60 minutes with it off. An address in use is mailed a notice that it already belongs to an account.
+
+To resend, send the same request again with the proof. A second change replaces the first, and the earlier code or link stops working. There is no cancel route: an unconfirmed change expires by itself.
+
+### Confirming with a Code
+
+With `email-otp` on as well, the signed-in user posts the code:
+
+| Property | Value |
+|:---------|:------|
+| **Method** | `POST` |
+| **URI** | `user/pending-email/confirm` |
+| **Auth** | `auth:sanctum` |
+| **Middleware** | `throttle:magic-starter-pending-email` |
+| **Route Name** | `magic-starter.user.pending-email.confirm` |
+
+```json
+{
+    "code": "123456"
+}
+```
+
+The answer is `200` with the user: `email` is the new address, `email_verified_at` is now and `pending_email` is `null`. Every refusal is the same `422`, for a wrong, expired, replaced or used-up code and for an address that another account has:
+
+```json
+{
+    "message": "...",
+    "code": "pending_email_code_invalid",
+    "errors": {
+        "code": ["..."]
+    }
+}
+```
+
+A code takes `otp.max_guesses` guesses. The route allows 10 requests a minute and 30 an hour per session, and 60 an hour per account. A [suspended account](../guides/account-suspension.md) is refused here, as on `PUT user/profile`.
+
+### Confirming with a Link
+
+With `email-otp` off, the mail carries the [verification link](#email-verification) clients already open: `{frontend}/auth/verify-email?id=&hash=&expires=&signature=`, replayed as `GET email/verify/{id}/{hash}?expires=&signature=`. It answers `200` `Email verified successfully.` once the address is swapped, also when opened twice. A link that was replaced, whose address another account has by now, or whose account is [suspended](../guides/account-suspension.md) answers `403` `Invalid verification link.`; an expired one answers `403` `Invalid signature.`. The route is registered when `email-verification` or `pending-email` is on.
+
+### After the Swap
+
+By code or by link, the swap fires `Illuminate\Auth\Events\Verified`, promotes a guest that has a password, and drops the provider links that were never confirmed, so [Verifying Can Sign Out](#verifying-can-sign-out) applies.
+
+### Password Changes
+
+`PUT user/password` ends every other session of the account:
+
+- Their tokens are deleted through `RevokesApiTokens`, one call per token, with their push devices.
+- Approved device codes not yet exchanged are deleted.
+- Sign-ins still waiting (a two-factor challenge, a handoff code, a social one-time code) stop working.
+- A pending email change is dropped.
+
+The token that made the request keeps working. A guest's first password does none of this. A password reset and a [claim of an unverified account](social-login.md#claiming-an-unverified-account) drop a pending change too.
+
+<a name="pending-email-limits"></a>
+### Limits
+
+These apply to requests that change the email or the phone, and refused requests count:
+
+| Key | Default | Counted |
+|:----|:--------|:--------|
+| `profile.contact_changes_per_hour` | `5` | Per account in an hour, and half of it, rounded up, per session |
+| `profile.contact_changes_per_hour_per_ip` | `30` | Per network address in an hour |
+| `profile.email_changes_per_address_per_day` | `10` | Per receiving address in a day, over all accounts |
+
+A change of address also counts against `magic-starter-identity-check`. A refusal is a `429` with `Retry-After`.
+
+### Clients and Your Own Code
+
+`GET settings` always carries `features.pending_email`. With `features.email_otp` it tells the client whether to ask for a code or to say that a link was mailed.
+
+- Your own `UpdatesUserProfiles` has to start the pending change itself, or extend the default action. The request checks the proof before the action runs; the action does not.
+- `ConfirmsPendingEmails` (default `Actions\ConfirmPendingEmail`) confirms the code and the link.
+- Your own `UpdatesUserPasswords` ends the sessions itself.
+- Staff change an address at once in the [admin panel](admin-panel.md)'s user form, which drops a pending change of that account and resets the verification as it does without the feature. `Support\PendingEmail::isRequired()` is `false` during that save, so your own action can ask it. A staff tool of your own wraps its call of the contract in `PendingEmail::withoutProof(fn () => ...)`.
 
 ---
 
@@ -313,7 +451,7 @@ Available when the `email-verification` feature is enabled.
 | **Route Name** | `verification.verify` |
 | **Controller** | `EmailVerificationController@verify` |
 
-This is a public endpoint protected by a signed URL (not `auth:sanctum`). The `{hash}` parameter is a SHA-1 of the user's email address. The link is validated to ensure it matches the user's current email, preventing reuse after an email change.
+This is a public endpoint protected by a signed URL (not `auth:sanctum`). The `{hash}` parameter is a SHA-1 of the user's email address. The link is validated to ensure it matches the user's current email, preventing reuse after an email change. With `pending-email` on, the same route also confirms a [pending email change](#pending-email-change).
 
 The mailed link depends on `magic-starter.frontend_url`. Without it, the mail carries this signed route and the API answers it with the JSON below. With it, the mail opens the client's verify page, `{frontend}/auth/verify-email?id=&hash=&expires=&signature=`, and that page replays the four values as `GET email/verify/{id}/{hash}?expires=&signature=` against the API. The signature is relative: it covers the path and expiry, not the host, because the mail goes out from whichever host the request came in on (a staff resend comes from the panel host) and the client calls the API host. `magic_starter` 0.0.53 and later ships that page.
 
@@ -416,6 +554,7 @@ When you gate a group of your own that also holds the package's actions, leave t
 | `GET auth/user` | The client asks whether the address is proven by now. |
 | `POST auth/logout` | Leaving. |
 | `PUT user/profile` | Correcting a mistyped address. |
+| `POST user/pending-email/confirm` | Proving the corrected address by code, with `pending-email` on. |
 | `POST email/verification-notification`, `GET email/verify/{id}/{hash}` | Sending and opening the link. |
 | `DELETE user` and `POST user` | Deleting the account; both do the same. |
 | `POST user/confirm-identity` | Confirms a deletion on an account without a password. |
@@ -455,6 +594,7 @@ This endpoint intentionally does not require authentication. It only exposes all
         "guest_auth": false,
         "phone_otp": false,
         "email_otp": false,
+        "pending_email": false,
         "otp_registration": false,
         "newsletter": true,
         "extended_profile": true,
@@ -852,6 +992,8 @@ A key of yours that collides with one of the package's wins, so a value you own 
 | Sending extended profile fields with the feature off | `UserResource` always carries `locale`, `timezone` and `phone`, but the update endpoint accepts them only when the feature is on. |
 | Adding a column to `users` and expecting `UserResource` to publish it | Register it with `MagicStarter::serializeUserUsing()`; its array is merged over the package fields. |
 | Rendering a generated image for `profile_photo_url: null` | `null` means no photo is stored. The client draws its own initials. |
+| Expecting `email` to change in the answer with `pending-email` on | The new address is in `pending_email` until it is confirmed. |
+| Turning `pending-email` on without a queue worker | The code and the link go out by queued mail, so without a worker they are never sent. |
 
 <a name="related-documentation"></a>
 ## Related Documentation
