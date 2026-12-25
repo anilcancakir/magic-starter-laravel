@@ -526,7 +526,7 @@ MAGIC_STARTER_BILLING_PROMOTION_CODES=true
 
 With it `true`, every `POST billing/checkout` session, trial or not, is created with `allow_promotion_codes` through Cashier's `allowPromotionCodes()`, and Stripe Checkout renders its own code field. With it `false` the key is not sent at all. The package never creates a code: coupons and promotion codes are made by the operator in the Stripe dashboard (or API).
 
-A code is a Stripe coupon plus a customer-facing string, so the coupon's settings decide what it does. Stripe accepts `allow_promotion_codes` together with `subscription_data.trial_period_days`, an explicit `currency` and `payment_method_collection=always`, the options a package checkout sends. What follows was measured against the Stripe API (version `2026-08-26.dahlia`, test mode, test clocks) unless a Stripe page is named. The measurements attached each code when the subscription was created through the Subscriptions API, which is what Checkout does when the customer completes it; the swap used `proration_behavior=always_invoice` and `billing_cycle_anchor=now`.
+A code is a Stripe coupon plus a customer-facing string, so the coupon's settings decide what it does. Stripe accepts `allow_promotion_codes` together with `subscription_data.trial_period_days`, an explicit `currency` and `payment_method_collection=always`, the options a package checkout sends. What follows is how the Stripe API (version `2026-08-26.dahlia`) treats a code attached when the subscription is created, which is what Checkout does when the customer completes it. A swap here means one with `proration_behavior=always_invoice` and `billing_cycle_anchor=now`.
 
 ### Before you hand out a code
 
