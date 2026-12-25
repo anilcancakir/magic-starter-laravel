@@ -258,10 +258,12 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
             }
 
             Route::prefix('user')->group(function (): void {
-                // The second limiter counts only a new address with `pending-email` on, the one save that
-                // checks a proof.
+                // With `pending-email` on a new address needs a proof; the second limiter counts only that save.
                 Route::put('profile', [ProfileController::class, 'update'])
-                    ->middleware(['throttle:magic-starter-contact-change', 'throttle:magic-starter-identity-check']);
+                    ->middleware([
+                        'throttle:magic-starter-contact-change',
+                        ...Features::hasPendingEmailFeatures() ? ['throttle:magic-starter-identity-check'] : [],
+                    ]);
 
                 // Without emailed codes the new address is sent a link, which `email/verify` answers.
                 if (Features::hasPendingEmailFeatures() && Features::hasEmailOtpFeatures()) {

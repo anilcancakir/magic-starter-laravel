@@ -57,7 +57,7 @@ Updates the authenticated user's profile information.
 | **Method** | `PUT` |
 | **URI** | `user/profile` |
 | **Auth** | `auth:sanctum` |
-| **Middleware** | `throttle:magic-starter-contact-change` |
+| **Middleware** | `throttle:magic-starter-contact-change`, and `throttle:magic-starter-identity-check` with `pending-email` on |
 | **Controller** | `ProfileController@update` |
 | **Request** | `UpdateProfileRequest` |
 | **Response** | `UserResource` |
@@ -264,7 +264,7 @@ A code takes `otp.max_guesses` guesses. The route allows 10 requests a minute an
 
 ### Confirming with a Link
 
-With `email-otp` off, the mail carries the [verification link](#email-verification) clients already open: `{frontend}/auth/verify-email?id=&hash=&expires=&signature=`, replayed as `GET email/verify/{id}/{hash}?expires=&signature=`. It answers `200` `Email verified successfully.` once the address is swapped, also when opened twice, and `403` `Invalid verification link.` for a link that was replaced or expired. The route is registered when `email-verification` or `pending-email` is on.
+With `email-otp` off, the mail carries the [verification link](#email-verification) clients already open: `{frontend}/auth/verify-email?id=&hash=&expires=&signature=`, replayed as `GET email/verify/{id}/{hash}?expires=&signature=`. It answers `200` `Email verified successfully.` once the address is swapped, also when opened twice. A link that was replaced, whose address another account has by now, or whose account is [suspended](../guides/account-suspension.md) answers `403` `Invalid verification link.`; an expired one answers `403` `Invalid signature.`. The route is registered when `email-verification` or `pending-email` is on.
 
 ### After the Swap
 

@@ -1761,9 +1761,9 @@ class MagicStarterServiceProvider extends ServiceProvider
         // not. A token the route refuses anyway must not spend what the account has.
         //
         // With a pending email the new address is mailed whoever holds it. A session
-        // has half of the account's changes, so one that somebody else holds leaves
-        // the owner some, and the receiving address is counted last, so a request
-        // that another limit refuses costs it nothing.
+        // has half of the account's changes, so no single one uses them all, and the
+        // receiving address is counted last, so a request that another limit refuses
+        // costs it nothing.
         RateLimiter::for('magic-starter-contact-change', function ($request) {
             $caller = $request->user();
 

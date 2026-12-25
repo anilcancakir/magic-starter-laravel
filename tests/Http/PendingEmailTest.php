@@ -29,6 +29,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Http\Request;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Notifications\ChannelManager;
 use Illuminate\Notifications\Notifiable;
@@ -41,6 +42,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
@@ -693,7 +695,7 @@ final class PendingEmailTest extends TestCase
         $eve->forceDelete();
 
         $this->travel(61)->minutes();
-        $this->open($link)->assertForbidden();
+        $this->open($link)->assertForbidden()->assertJsonPath('message', 'Invalid signature.');
         $this->assertSame('ada@example.com', $this->row($ada)->email);
 
         $this->save($ada, ['email' => 'new@example.com', 'password' => self::PASSWORD])->assertOk();
@@ -701,6 +703,27 @@ final class PendingEmailTest extends TestCase
         $ada->tokens()->delete();
         $ada->delete();
         $this->open($link)->assertNotFound();
+    }
+
+    /**
+     * The link's route has no session, so nothing before the action asks whether the account is suspended.
+     */
+    #[DefineEnvironment('linkMode')]
+    public function test_a_link_moves_no_suspended_account(): void
+    {
+        config(['magic-starter.features' => [...$this->features, 'suspensions']]);
+        (require __DIR__ . '/../../database/migrations/add_suspension_columns_to_users_table.php')->up();
+        $ada = $this->makeUser('ada@example.com');
+        $this->save($ada, ['email' => 'new@example.com', 'password' => self::PASSWORD])->assertOk();
+        $link = $this->link('new@example.com');
+        DB::table('users')->where('id', $ada->getKey())->update(['suspended_at' => now()]);
+
+        $this->open($link)->assertForbidden()->assertExactJson(['message' => 'Invalid verification link.']);
+        $this->assertSame('ada@example.com', $this->row($ada)->email);
+
+        DB::table('users')->where('id', $ada->getKey())->update(['suspended_at' => null]);
+        $this->open($link)->assertOk();
+        $this->assertSame('new@example.com', $this->row($ada)->email);
     }
 
     #[DefineEnvironment('linkMode')]
@@ -819,6 +842,10 @@ final class PendingEmailTest extends TestCase
     #[DefineEnvironment('featureOff')]
     public function test_nothing_changes_with_the_feature_off(): void
     {
+        $this->assertNotContains(
+            'throttle:magic-starter-identity-check',
+            Route::getRoutes()->match(Request::create('/user/profile', 'PUT'))->gatherMiddleware(),
+        );
         $this->makeUser('taken@example.com');
         $ada = $this->makeUser('ada@example.com');
 

@@ -8,6 +8,7 @@ use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Social\UnconfirmedLinks;
 use AnilcanCakir\MagicStarter\Support\PendingEmail;
 use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use AnilcanCakir\MagicStarter\Support\Suspensions\Suspension;
 use AnilcanCakir\MagicStarter\Support\TeamKey;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -65,7 +66,11 @@ class ConfirmPendingEmail implements ConfirmsPendingEmails
         $moved = DB::transaction(function () use ($id, $token): Authenticatable|bool {
             $locked = MagicStarter::userModel()::query()->lockForUpdate()->find($id);
 
-            if (! $locked instanceof Model || ! $locked instanceof Authenticatable) {
+            // No middleware asks here: the route that opens the link has no session.
+            if (! $locked instanceof Model
+                || ! $locked instanceof Authenticatable
+                || Suspension::of($locked) !== null
+            ) {
                 return false;
             }
 
