@@ -299,7 +299,7 @@ A change of address also counts against `magic-starter-identity-check`. A refusa
 `GET settings` always carries `features.pending_email`. With `features.email_otp` it tells the client whether to ask for a code or to say that a link was mailed.
 
 - Your own `UpdatesUserProfiles` has to start the pending change itself, or extend the default action. The request checks the proof before the action runs; the action does not.
-- `ConfirmsPendingEmails` (default `Actions\ConfirmPendingEmail`) confirms the code.
+- `ConfirmsPendingEmails` (default `Actions\ConfirmPendingEmail`) confirms the code and the link.
 - Your own `UpdatesUserPasswords` ends the sessions itself.
 - The admin panel's user form still changes an address directly.
 

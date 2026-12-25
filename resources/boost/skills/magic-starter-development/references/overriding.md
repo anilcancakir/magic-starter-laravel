@@ -73,7 +73,7 @@ Most apps override nothing. Extend a model with your domain relations (a `Team` 
 
 `MagicStarterServiceProvider::register()` binds more (social sign-in, sign-in handoff, the pending email confirmation, support, releases, campaigns, announcements, billing, AI prompts); read it for the full list.
 
-With `pending-email` on, a replacement of `UpdatesUserProfiles` starts the pending change itself or extends the default, a replacement of `UpdatesUserPasswords` ends the other sessions itself, and `ConfirmsPendingEmails` (default `ConfirmPendingEmail`) confirms the mailed code (see `profile.md`).
+With `pending-email` on, a replacement of `UpdatesUserProfiles` starts the pending change itself or extends the default, a replacement of `UpdatesUserPasswords` ends the other sessions itself, and `ConfirmsPendingEmails` (default `ConfirmPendingEmail`) confirms with `confirmCode(Authenticatable $user, string $code): bool` and `confirmLink(string $id, string $token): bool` (see `profile.md`).
 
 Announcements have one optional contract with no default binding: `ResolvesAnnouncementAudience::includes(?Authenticatable $user, string $audience): bool` decides the audiences listed in `magic-starter.announcements.audiences` (`'paid' => 'Paid members'`). Without the binding, or when it throws, those notices are hidden. To serve the live notices from your own endpoint, call `AnnouncementFeed::liveFor(?Authenticatable $user, ?AnnouncementPlatform $platform = null)` and wrap the result in `AnnouncementResource::collection()`; `title` and `body` are plain text, never HTML.
 

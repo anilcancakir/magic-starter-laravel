@@ -223,7 +223,9 @@ default action also ends the account's other sessions, and a replacement does th
 Namespace: `AnilcanCakir\MagicStarter\Contracts\ConfirmsPendingEmails`
 Default action: `Actions\ConfirmPendingEmail`
 
-Confirms a [pending email change](../basics/profile.md#pending-email-change) with the mailed code.
+Confirms a [pending email change](../basics/profile.md#pending-email-change): `confirmCode(Authenticatable $user, string $code): bool`
+for the signed-in route and `confirmLink(string $id, string $token): bool` for the mailed link. Both answer
+`false` for every refusal.
 
 ---
 
