@@ -301,7 +301,7 @@ A change of address also counts against `magic-starter-identity-check`. A refusa
 - Your own `UpdatesUserProfiles` has to start the pending change itself, or extend the default action. The request checks the proof before the action runs; the action does not.
 - `ConfirmsPendingEmails` (default `Actions\ConfirmPendingEmail`) confirms the code and the link.
 - Your own `UpdatesUserPasswords` ends the sessions itself.
-- The admin panel's user form still changes an address directly.
+- Staff change an address at once in the [admin panel](admin-panel.md)'s user form, which drops a pending change of that account and resets the verification as it does without the feature. `Support\PendingEmail::isRequired()` is `false` during that save, so your own action can ask it. A staff tool of your own wraps its call of the contract in `PendingEmail::withoutProof(fn () => ...)`.
 
 ---
 

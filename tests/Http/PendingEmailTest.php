@@ -832,6 +832,29 @@ final class PendingEmailTest extends TestCase
         Notification::assertSentOnDemandTimes(VerifyEmailNotification::class, 0);
     }
 
+    #[DefineEnvironment('linkMode')]
+    #[TestWith(['en', '60 minutes', 'Confirm Email Address'])]
+    #[TestWith(['tr', '60 dakika', 'E-posta adresini onaylayın'])]
+    public function test_the_link_mail_carries_the_link_and_how_long_it_works(
+        string $locale,
+        string $minutes,
+        string $action,
+    ): void {
+        $this->app->setLocale($locale);
+        $ada = $this->makeUser('ada@example.com');
+        $this->save($ada, ['email' => 'new@example.com', 'password' => self::PASSWORD])->assertOk();
+
+        $mail = $this->mailTo('new@example.com', PendingEmailNotification::class)->toMail(new AnonymousNotifiable);
+
+        $this->assertSame([$action, $this->link('new@example.com')], [$mail->actionText, $mail->actionUrl]);
+        $this->assertStringContainsString($minutes, implode(' ', $mail->outroLines));
+        $this->assertStringNotContainsString('magic-starter::', implode(' ', [
+            $mail->subject,
+            ...$mail->introLines,
+            ...$mail->outroLines,
+        ]));
+    }
+
     // ------------------------------------------------------------------
     // Off
     // ------------------------------------------------------------------

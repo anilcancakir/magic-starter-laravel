@@ -21,6 +21,7 @@ use AnilcanCakir\MagicStarter\Filament\Resources\Users\Schemas\UserForm;
 use AnilcanCakir\MagicStarter\Filament\Resources\Users\Tables\UsersTable;
 use AnilcanCakir\MagicStarter\Filament\Support\ContractAction;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Support\PendingEmail;
 use BackedEnum;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -110,7 +111,8 @@ class UserResource extends MagicStarterResource
 
     /**
      * Saved through the profile contract, which validates the input and resets
-     * the verification when the address changes.
+     * the verification when the address changes. Staff change an address at
+     * once, also with `pending-email` on.
      */
     public static function updateRecordUsing(Model $record, array $data, Authenticatable $actor): Model
     {
@@ -119,7 +121,9 @@ class UserResource extends MagicStarterResource
 
         ContractAction::run(
             null,
-            static fn () => app(UpdatesUserProfiles::class)->update($user, $data),
+            static fn () => PendingEmail::withoutProof(
+                static fn () => app(UpdatesUserProfiles::class)->update($user, $data),
+            ),
             'user.updated',
             $user,
         );

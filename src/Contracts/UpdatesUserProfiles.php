@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Contracts;
 
+use AnilcanCakir\MagicStarter\Support\PendingEmail;
 use Illuminate\Contracts\Auth\Authenticatable;
 
 /**
@@ -9,7 +10,8 @@ use Illuminate\Contracts\Auth\Authenticatable;
  *
  * With `Features::pendingEmail()` on, an `email` other than the user's own is not saved: the default action keeps the
  * current address and mails the new one a code or a link, which {@see ConfirmsPendingEmails} takes. An action of the
- * host's own has to do the same, or the address changes without that proof.
+ * host's own has to do the same, or the address changes without that proof. A save by staff in the admin panel is the
+ * exception: {@see PendingEmail::isRequired()} is false there, and the address is saved at once.
  */
 interface UpdatesUserProfiles
 {

@@ -199,7 +199,8 @@ public function update(Authenticatable $user, array $input): void;
 Validates and persists profile changes (name, email, avatar, locale, timezone) for the given user.
 With the [`pending-email`](../basics/profile.md#pending-email-change) feature on, a replacement
 starts the pending change itself or extends the default action. The request checks the proof before
-the action runs; the action does not.
+the action runs; the action does not. In a save by staff in the admin panel
+`Support\PendingEmail::isRequired()` is `false`, and the address is saved at once.
 
 ---
 

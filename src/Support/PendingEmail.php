@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Support;
 
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use Closure;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -16,21 +17,56 @@ use SensitiveParameter;
  * The columns are read raw and written with `forceFill`, so the user model needs no cast and no `$fillable` entry.
  * Nothing here saves or locks: a caller that decides on what it reads holds the row's lock.
  */
-final readonly class PendingEmail
+final class PendingEmail
 {
     public const CODE_SECONDS = 900;
 
     public const LINK_SECONDS = 3600;
 
     /**
+     * Whether the write that runs now saves a new address at once.
+     */
+    private static bool $savesAtOnce = false;
+
+    /**
      * @param  string|null  $secret  The code or the link's token, known only to whoever just started the change.
      */
     private function __construct(
-        public string $address,
-        public Carbon $expiresAt,
+        public readonly string $address,
+        public readonly Carbon $expiresAt,
         #[SensitiveParameter]
-        public ?string $secret = null,
+        public readonly ?string $secret = null,
     ) {}
+
+    /**
+     * Whether a new address has to wait for its proof in the write that runs now.
+     */
+    public static function isRequired(): bool
+    {
+        return Features::hasPendingEmailFeatures() && ! self::$savesAtOnce;
+    }
+
+    /**
+     * Run a write that saves a new address at once, for staff who act on the account of somebody else.
+     *
+     * The person may have lost the old mailbox, and then has no session to enter a code in.
+     *
+     * @template TResult
+     *
+     * @param  Closure(): TResult  $write
+     * @return TResult
+     */
+    public static function withoutProof(Closure $write): mixed
+    {
+        $before = self::$savesAtOnce;
+        self::$savesAtOnce = true;
+
+        try {
+            return $write();
+        } finally {
+            self::$savesAtOnce = $before;
+        }
+    }
 
     /**
      * The change this user waits for, or null when there is none, it has expired or the feature is off.

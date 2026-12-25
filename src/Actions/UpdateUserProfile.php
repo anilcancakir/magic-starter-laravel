@@ -36,7 +36,7 @@ use Illuminate\Validation\ValidationException;
  *
  * With Features::pendingEmail() enabled a new address is not saved: it
  * waits as a {@see PendingEmail} until the code or link mailed to it
- * comes back.
+ * comes back, except in a {@see PendingEmail::withoutProof()} write.
  */
 class UpdateUserProfile implements UpdatesUserProfiles
 {
@@ -55,7 +55,7 @@ class UpdateUserProfile implements UpdatesUserProfiles
     {
         // 1. Build validation rules based on enabled features.
         $isGuest = (bool) ($user->is_guest ?? false);
-        $holdsEmail = Features::hasPendingEmailFeatures();
+        $holdsEmail = PendingEmail::isRequired();
         $userTable = (new (MagicStarter::userModel()))->getTable();
         $rules = [
             'name' => [
@@ -251,8 +251,9 @@ class UpdateUserProfile implements UpdatesUserProfiles
         }
 
         // 2a. Without an address there is nothing to move from, and the account may
-        //     have moved to the new one already.
-        if (array_key_exists('email', $validated) && $validated['email'] === null) {
+        //     have moved to the new one already. An address saved at once is what
+        //     staff decided, so a change started before it is over.
+        if ($emailChanged || (array_key_exists('email', $validated) && $validated['email'] === null)) {
             PendingEmail::clear($locked);
         }
 
