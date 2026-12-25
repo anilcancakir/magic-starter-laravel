@@ -78,6 +78,7 @@ Features follow a toggle pattern inspired by Jetstream. Enable features by addin
     \AnilcanCakir\MagicStarter\Features::notifications(),
     \AnilcanCakir\MagicStarter\Features::twoFactorAuthentication(),
     \AnilcanCakir\MagicStarter\Features::emailVerification(),
+    \AnilcanCakir\MagicStarter\Features::pendingEmail(),
     \AnilcanCakir\MagicStarter\Features::guestAuth(),
     \AnilcanCakir\MagicStarter\Features::phoneOtp(),
     \AnilcanCakir\MagicStarter\Features::emailOtp(),
@@ -102,6 +103,7 @@ The main features and their toggle methods:
 | `notifications` | `Features::notifications()` | `Features::hasNotificationFeatures()` | Notification preference management |
 | `two-factor-authentication` | `Features::twoFactorAuthentication()` | `Features::hasTwoFactorAuthenticationFeatures()` | TOTP-based two-factor authentication with recovery codes |
 | `email-verification` | `Features::emailVerification()` | `Features::hasEmailVerificationFeatures()` | Email verification flow after registration |
+| `pending-email` | `Features::pendingEmail()` | `Features::hasPendingEmailFeatures()` | A new email address waits until it is proven, and a password change ends the other sessions ([details](../basics/profile.md#pending-email-change)) |
 | `guest-auth` | `Features::guestAuth()` | `Features::hasGuestAuthFeatures()` | Anonymous guest user authentication |
 | `phone-otp` | `Features::phoneOtp()` | `Features::hasPhoneOtpFeatures()` | Phone-based OTP verification flow |
 | `email-otp` | `Features::emailOtp()` | `Features::hasEmailOtpFeatures()` | Sign-in with a one-time code mailed to the address ([details](../basics/authentication.md#one-time-codes)) |
@@ -135,6 +137,7 @@ Features::hasExtendedProfileFeatures();              // bool
 Features::hasNotificationFeatures();                 // bool
 Features::hasTwoFactorAuthenticationFeatures();      // bool
 Features::hasEmailVerificationFeatures();            // bool
+Features::hasPendingEmailFeatures();                 // bool
 Features::hasGuestAuthFeatures();                    // bool
 Features::hasPhoneOtpFeatures();                     // bool
 Features::hasEmailOtpFeatures();                     // bool
@@ -191,7 +194,9 @@ Every key available in `config/magic-starter.php`:
 | `otp.send_window_minutes` | `15` | Minutes the send limit counts over |
 | `otp.resend_seconds` | `30` | Seconds one recipient waits between two codes |
 | `otp.max_guesses` | `5` | Guesses one IP has at one code; a newly sent code starts from zero. Twice as many wrong ones from all IPs together kill the code |
-| `profile.contact_changes_per_hour` | `5` | Requests an hour in which one account may send another email or phone to `PUT user/profile`; any other save is not limited |
+| `profile.contact_changes_per_hour` | `5` | Requests an hour in which one account may send another email or phone to `PUT user/profile`; any other save is not limited. With `pending-email` on, one session gets half of it, rounded up |
+| `profile.contact_changes_per_hour_per_ip` | `30` | With `pending-email` on, requests an hour from one network address that change an email or phone, over all accounts |
+| `profile.email_changes_per_address_per_day` | `10` | With `pending-email` on, changes a day that may name one receiving address, over all accounts, see [Pending Email Change](../basics/profile.md#pending-email-change) |
 | `two_factor.company_name` | `env('APP_NAME', 'Laravel')` | Company name displayed in authenticator apps (Google Authenticator, Authy, etc.) |
 | `two_factor.recovery_codes_count` | `8` | Number of recovery codes generated when a user enables 2FA |
 | `two_factor.geoip_db_path` | `null` | Absolute path to MaxMind GeoIP2 `.mmdb` database file; read only for the location shown in the sessions list, and `null` disables it |

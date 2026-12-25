@@ -51,6 +51,7 @@ Each flag is a static method on `Features` returning its string; list it in `con
 | `Features::phoneOtp()` | `'phone-otp'` | `Features::hasPhoneOtpFeatures()` |
 | `Features::emailOtp()` | `'email-otp'` | `Features::hasEmailOtpFeatures()` |
 | `Features::emailVerification()` | `'email-verification'` | `Features::hasEmailVerificationFeatures()` |
+| `Features::pendingEmail()` | `'pending-email'` | `Features::hasPendingEmailFeatures()` |
 | `Features::newsletterSubscription()` | `'newsletter-subscription'` | `Features::hasNewsletterSubscriptionFeatures()` |
 | `Features::analyticsPreference()` | `'analytics-preference'` | `Features::hasAnalyticsPreferenceFeatures()` |
 | `Features::timezones()` | `'timezones'` | `Features::hasTimezoneFeatures()` |
@@ -69,6 +70,7 @@ Each flag is a static method on `Features` returning its string; list it in `con
 - `CreatesUsers`: `CreateUser`
 - `UpdatesUserProfiles`: `UpdateUserProfile`
 - `UpdatesUserPasswords`: `UpdateUserPassword`
+- `ConfirmsPendingEmails`: `ConfirmPendingEmail` (confirms a pending email change by code)
 - `DeletesUsers`: `DeleteUser`; `SchedulesUserDeletion`: `ScheduleUserDeletion`
 - `CreatesTeams`: `CreateTeam`; `UpdatesTeams`: `UpdateTeam`; `DeletesTeams`: `SubscriptionGuardedDeleteTeam` (wraps `DeleteTeam` with the billing guard)
 - `AddsTeamMembers`: `AddTeamMember`; `RemovesTeamMembers`: `RemoveTeamMember`

@@ -84,6 +84,7 @@ Every feature is off until its key is in the `features` array of `config/magic-s
 | `phone-otp` | Phone sign-in with a one-time code | yes |
 | `email-otp` | Email sign-in with a one-time code | yes |
 | `email-verification` | Signed verification links and resending them | yes |
+| `pending-email` | A new email address waits until it is proven, and a password change ends the other sessions | yes |
 | `timezones` | A paginated, searchable timezone list | yes |
 | `billing` | Subscriptions on Stripe and the stores with one entitlement | yes |
 | `campaigns` | Time-boxed Stripe promotion codes staff run from the admin panel | yes |
@@ -117,7 +118,7 @@ A device without a keyboard (a TV) asks `POST auth/device/code` for a code pair,
 
 ## Profile, sessions and account deletion
 
-Profile and password updates, profile photos, the extended profile fields, and the list of signed-in devices with revocation of one or all the others. Deleting an account schedules it: every token is revoked at once, a sign-in during the grace period (`MAGIC_STARTER_ACCOUNT_DELETION_GRACE_DAYS`, 30 by default) cancels it, and `immediately: true` asks for deletion at once unless `MAGIC_STARTER_ACCOUNT_DELETION_ALLOW_IMMEDIATE` is `false`. A config file published before that switch existed has to add `'allow_immediate' => filter_var(env('MAGIC_STARTER_ACCOUNT_DELETION_ALLOW_IMMEDIATE', true), FILTER_VALIDATE_BOOL),` to its `account_deletion` block first; `features.immediate_account_deletion` in `GET settings` shows whether it took effect. The purge itself is `magic-starter:purge-deleted-users`, which the package registers and does not schedule: without your schedule line nobody is ever deleted. See [Profile](https://anilcancakir.com/magic-starter-laravel/docs/basics/profile) and [Account deletion](https://anilcancakir.com/magic-starter-laravel/docs/basics/account-deletion).
+Profile and password updates, profile photos, the extended profile fields, and the list of signed-in devices with revocation of one or all the others. With `pending-email` on, a new email address needs a proof of the account and takes effect only once confirmed by a mailed code or link, and a password change ends the other sessions. Deleting an account schedules it: every token is revoked at once, a sign-in during the grace period (`MAGIC_STARTER_ACCOUNT_DELETION_GRACE_DAYS`, 30 by default) cancels it, and `immediately: true` asks for deletion at once unless `MAGIC_STARTER_ACCOUNT_DELETION_ALLOW_IMMEDIATE` is `false`. A config file published before that switch existed has to add `'allow_immediate' => filter_var(env('MAGIC_STARTER_ACCOUNT_DELETION_ALLOW_IMMEDIATE', true), FILTER_VALIDATE_BOOL),` to its `account_deletion` block first; `features.immediate_account_deletion` in `GET settings` shows whether it took effect. The purge itself is `magic-starter:purge-deleted-users`, which the package registers and does not schedule: without your schedule line nobody is ever deleted. See [Profile](https://anilcancakir.com/magic-starter-laravel/docs/basics/profile) and [Account deletion](https://anilcancakir.com/magic-starter-laravel/docs/basics/account-deletion).
 
 ## Teams
 

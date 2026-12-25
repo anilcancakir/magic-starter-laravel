@@ -67,6 +67,7 @@ class AppServiceProvider extends ServiceProvider
 - A push goes only to the devices the client reported to `POST devices/push-state` (`push_devices`), never to the account's OneSignal alias: a client that does not report gets no push. A device's row is deleted with its access token.
 - Keep `MAGIC_STARTER_EXTERNAL_ID_PREFIX` (default `user_`) equal to the client's `magic_starter.notifications.external_id_prefix`: a device with another prefix is refused with a 422 and gets no push.
 - Bind `SendsOtpCodes` before `phone-otp` serves real users: the default `LogOtpProvider` only logs the code.
+- With `pending-email`, a new email on `PUT user/profile` needs a proof and stays in `pending_email` until confirmed: add `pending_email_secret` to the user model's `$hidden` and run a queue worker for the mails.
 - With `device-code`, set `MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI` and schedule `model:prune --model="AnilcanCakir\MagicStarter\Models\DeviceCode"`: the package does neither.
 - Keep `device_code.user_code` (alphabet, length, group) equal to the client's `magic_starter.device_code`: the app may refuse a code of another alphabet or length.
 - Schedule `magic-starter:purge-deleted-users`, and `magic-starter:purge-trashed-teams` with `restorable-teams`: the package registers them and schedules neither.
@@ -82,7 +83,7 @@ class AppServiceProvider extends ServiceProvider
 - [Sign-in handoff](https://anilcancakir.com/magic-starter-laravel/docs/basics/sign-in-handoff.md): minting and exchanging a one-time sign-in code.
 - [Device-code sign-in](https://anilcancakir.com/magic-starter-laravel/docs/basics/device-code-sign-in.md): the TV code, the poll, approval, proximity and step-up.
 - [Two-factor authentication](https://anilcancakir.com/magic-starter-laravel/docs/basics/two-factor-authentication.md): enrolment, confirmation, recovery codes, the challenge.
-- [Profile](https://anilcancakir.com/magic-starter-laravel/docs/basics/profile.md): profile, password, photos, sessions.
+- [Profile](https://anilcancakir.com/magic-starter-laravel/docs/basics/profile.md): profile, password, pending email change, photos, sessions.
 - [Account deletion](https://anilcancakir.com/magic-starter-laravel/docs/basics/account-deletion.md): scheduling, the grace period, the purge.
 - [Teams](https://anilcancakir.com/magic-starter-laravel/docs/basics/teams.md): teams, invitations, roles, restorable delete.
 - [Notifications](https://anilcancakir.com/magic-starter-laravel/docs/basics/notifications.md): listing, read state, preferences, push.

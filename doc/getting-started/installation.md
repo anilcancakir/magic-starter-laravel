@@ -131,7 +131,7 @@ php artisan magic-starter:install \
 | `--frontend-url=` | Frontend application URL for email links |
 | `--force` | Overwrite existing published files |
 
-The `--features` option accepts: `two-factor-authentication`, `teams`, `profile-photos`, `sessions`, `social-login`, `newsletter-subscription`, `analytics-preference`, `extended-profile`, `notifications`, `guest-auth`, `phone-otp`, `email-otp`, `email-verification`, `timezones`, `billing`, `audit`, `support`, `releases`, `campaigns`, `announcements`, `ai-runs`, `ai-prompts`, `ai-models`, `remote-switches`, `suspensions`. A name outside that list is dropped silently.
+The `--features` option accepts: `two-factor-authentication`, `teams`, `profile-photos`, `sessions`, `social-login`, `newsletter-subscription`, `analytics-preference`, `extended-profile`, `notifications`, `guest-auth`, `phone-otp`, `email-otp`, `email-verification`, `pending-email`, `timezones`, `billing`, `audit`, `support`, `releases`, `campaigns`, `announcements`, `ai-runs`, `ai-prompts`, `ai-models`, `remote-switches`, `suspensions`. A name outside that list is dropped silently.
 
 When `--all` is passed, every feature is enabled regardless of `--features`. With neither flag and no terminal to prompt on, every feature is enabled as well.
 
@@ -255,6 +255,9 @@ class User extends Authenticatable
 | `HasNotifications` | `AnilcanCakir\MagicStarter\Traits` | `notifications` feature is enabled |
 | `TwoFactorAuthenticatable` | `AnilcanCakir\MagicStarter\Traits` | `two-factor-authentication` feature is enabled |
 | `HasGuestSupport` | `AnilcanCakir\MagicStarter\Traits` | `guest-auth` feature is enabled |
+
+> [!NOTE]
+> With the [`pending-email`](../basics/profile.md#pending-email-change) feature on, add `pending_email_secret` to `$hidden`. A `User` model the installer kept does not list it.
 
 > [!IMPORTANT]
 > When `use_uuids` is `true` (the default for fresh installs), you **must** add the `HasUuids` trait to your User model. Without it, user creation will fail with a `NOT NULL constraint` error on the `id` column. If you opted for auto-incrementing integers (`--no-uuid`), omit `HasUuids`.

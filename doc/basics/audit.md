@@ -126,7 +126,7 @@ class Monitor extends Model
 }
 ```
 
-`ignore` maps a model class (subclasses included) to its attributes, and the model's own `$auditIgnore` adds to that list. An update whose changes are all ignored, apart from `updated_at`, writes no row. A mixed update is recorded without the ignored keys. A model with no ignore list is audited in full, so even a bare `touch()` on it writes a row; on a model with one, a `touch()` that moved no ignored attribute is recorded too. Credential columns (`password`, `remember_token`, `two_factor_secret`, `two_factor_recovery_codes`, `token`, `device_id`) cannot be ignored: a change to one is always recorded, redacted.
+`ignore` maps a model class (subclasses included) to its attributes, and the model's own `$auditIgnore` adds to that list. An update whose changes are all ignored, apart from `updated_at`, writes no row. A mixed update is recorded without the ignored keys. A model with no ignore list is audited in full, so even a bare `touch()` on it writes a row; on a model with one, a `touch()` that moved no ignored attribute is recorded too. Credential columns (`password`, `remember_token`, `two_factor_secret`, `two_factor_recovery_codes`, `token`, `device_id`, `pending_email_secret`) cannot be ignored: a change to one is always recorded, redacted.
 
 ---
 
@@ -138,7 +138,7 @@ A sensitive value is stored as `[redacted]`; the key stays, so a reader can see 
 - the model lists it in `$hidden`;
 - it is cast `encrypted`, `encrypted:array` (and the other encrypted casts) or `hashed`;
 - the model names it in its own `$auditExclude` property (`AiPromptOverride` does so for its `body`, which its [versions](../guides/ai-prompts.md#versions) keep);
-- it is `password`, `remember_token`, `two_factor_secret`, `two_factor_recovery_codes`, `token` or `device_id` (a guest's `device_id` signs that guest in through `POST auth/guest`, so it is a credential);
+- it is `password`, `remember_token`, `two_factor_secret`, `two_factor_recovery_codes`, `token`, `pending_email_secret` or `device_id` (a guest's `device_id` signs that guest in through `POST auth/guest`, so it is a credential);
 - it is listed in `audit.redact`.
 
 ```php

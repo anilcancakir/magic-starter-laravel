@@ -82,6 +82,7 @@ No constructor injection, no direct references to `CreateUser::class`. The contr
 $this->app->bind(Contracts\CreatesUsers::class,           Actions\CreateUser::class);
 $this->app->bind(Contracts\UpdatesUserProfiles::class,    Actions\UpdateUserProfile::class);
 $this->app->bind(Contracts\UpdatesUserPasswords::class,   Actions\UpdateUserPassword::class);
+$this->app->bind(Contracts\ConfirmsPendingEmails::class,  Actions\ConfirmPendingEmail::class);
 $this->app->bind(Contracts\DeletesUsers::class,           Actions\DeleteUser::class);
 $this->app->bind(Contracts\SchedulesUserDeletion::class,  Actions\ScheduleUserDeletion::class);
 $this->app->bind(Contracts\ReleasesUserBilling::class,    Actions\ReleaseUserBilling::class);
@@ -196,6 +197,9 @@ public function update(Authenticatable $user, array $input): void;
 ```
 
 Validates and persists profile changes (name, email, avatar, locale, timezone) for the given user.
+With the [`pending-email`](../basics/profile.md#pending-email-change) feature on, a replacement
+starts the pending change itself or extends the default action. The request checks the proof before
+the action runs; the action does not.
 
 ---
 
@@ -209,7 +213,17 @@ public function update(Authenticatable $user, array $input): void;
 ```
 
 Validates `current_password` / `password` / `password_confirmation` and persists the new hashed
-password.
+password. With the [`pending-email`](../basics/profile.md#pending-email-change) feature on, the
+default action also ends the account's other sessions, and a replacement does that itself.
+
+---
+
+#### `ConfirmsPendingEmails`
+
+Namespace: `AnilcanCakir\MagicStarter\Contracts\ConfirmsPendingEmails`
+Default action: `Actions\ConfirmPendingEmail`
+
+Confirms a [pending email change](../basics/profile.md#pending-email-change) with the mailed code.
 
 ---
 

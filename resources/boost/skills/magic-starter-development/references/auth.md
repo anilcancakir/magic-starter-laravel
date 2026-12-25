@@ -36,7 +36,7 @@
 ### A password reset signs every device out
 
 - `POST auth/reset-password` replaces the password, rotates the remember token, deletes approved device codes and revokes every API token (`RevokesApiTokens`) in one transaction, then fires `PasswordReset` and deletes the provisional provider links. The client signs in again with the new password.
-- `PUT user/password` by a signed-in user revokes nothing.
+- `PUT user/password` by a signed-in user revokes nothing, unless `pending-email` is on: then it ends every other session and every sign-in still under way (see `profile.md`). With the feature on, a reset and a claim of an unverified account also drop a pending email change.
 
 ### A reset token can be checked before it is spent
 
