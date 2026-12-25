@@ -253,7 +253,7 @@ class UpdateUserProfile implements UpdatesUserProfiles
         // 2a. Without an address there is nothing to move from, and the account may
         //     have moved to the new one already. An address saved at once is what
         //     staff decided, so a change started before it is over.
-        if ($emailChanged || (array_key_exists('email', $validated) && $validated['email'] === null)) {
+        if (array_key_exists('email', $validated) && $locked->isDirty('email')) {
             PendingEmail::clear($locked);
         }
 

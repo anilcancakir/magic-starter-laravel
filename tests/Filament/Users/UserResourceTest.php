@@ -190,6 +190,27 @@ class UserResourceTest extends FilamentTestCase
         $this->assertSame('later@example.com', $member->getAttribute('pending_email'));
     }
 
+    public function test_staff_who_rename_an_account_without_an_address_leave_its_pending_one(): void
+    {
+        config()->set('magic-starter.features', [
+            Features::pendingEmail(),
+            Features::emailOtp(),
+        ]);
+        Notification::fake();
+        $member = $this->member();
+        $member->forceFill(['email' => null])->save();
+        app(UpdatesUserProfiles::class)->update($member, ['email' => 'first@example.com']);
+
+        Livewire::actingAs($this->staff())->test(EditUser::class, ['record' => $member->getKey()])
+            ->fillForm(['name' => 'Renamed'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $member->refresh();
+        $this->assertSame(['Renamed', null], [$member->name, $member->email]);
+        $this->assertSame('first@example.com', $member->getAttribute('pending_email'));
+    }
+
     public function test_a_refused_save_by_staff_leaves_the_next_change_waiting(): void
     {
         config()->set('magic-starter.features', [
