@@ -51,6 +51,7 @@ final class RedactorTest extends TestCase
             $table->string('two_factor_recovery_codes')->nullable();
             $table->string('token')->nullable();
             $table->string('device_id')->nullable();
+            $table->string('pending_email_secret')->nullable();
             $table->string('nickname')->nullable();
             $table->string('internal')->nullable();
             $table->timestamps();
@@ -101,6 +102,7 @@ final class RedactorTest extends TestCase
             'two_factor_recovery_codes' => 'old-codes',
             'token' => 'old-token',
             'device_id' => 'old-device',
+            'pending_email_secret' => 'old-pending',
             'nickname' => 'old-nick',
             'internal' => 'old-internal',
         ]);
@@ -118,6 +120,7 @@ final class RedactorTest extends TestCase
             'two_factor_recovery_codes',
             'token',
             'device_id',
+            'pending_email_secret',
             'nickname',
             'internal',
         ] as $key) {
