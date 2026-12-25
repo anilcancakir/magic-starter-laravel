@@ -46,10 +46,12 @@ use Illuminate\Validation\ValidationException;
  * then only for a conversation the in-app or public door just created, never a
  * continued one or one filed through {@see self::continueOrCreate()} by the
  * feedback card. A visitor gets a thread link minted once the conversation
- * commits (none without `support.public.thread_url`), an account holder the
+ * commits (nothing without `support.public.thread_url`, nor with
+ * `support.public.enabled` off), an account holder the
  * in-app route, and only with a verified address. Either mail carries the
  * conversation number and package copy alone, never what the submitter typed.
- * Otherwise a visitor's thread link goes out with the first staff reply.
+ * Otherwise a visitor's thread link goes out with the first staff reply, while
+ * `support.public.enabled` is on.
  *
  * A contact-sales conversation is always filed under the `sales` topic, and a
  * conversation opened without a subject gets the first line of its body.

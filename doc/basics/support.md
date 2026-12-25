@@ -40,7 +40,7 @@ The optional features sit on top of `support` and are off by default: `support-c
 <a name="introduction"></a>
 ## Introduction
 
-With the support feature on, every customer contact becomes a recorded conversation and staff answer it from the [admin panel](admin-panel.md). A conversation has one opener, and only the opener reads it: a team mate cannot, whatever the team. A visitor with no account follows the thread through a link mailed to them.
+With the support feature on, every customer contact becomes a recorded conversation and staff answer it from the [admin panel](admin-panel.md). A conversation has one opener, and only the opener reads it: a team mate cannot, whatever the team. A visitor with no account follows the thread through a link mailed to them, while `support.public.enabled` is on (the default).
 
 Throughout this document `{prefix}` is `config('magic-starter.route_prefix')`.
 
@@ -151,7 +151,7 @@ A conversation belongs to its opener alone. When a visitor verifies an address t
 | `support.public.link_ttl_days` | `14` | Days a mailed thread link lives (`MAGIC_STARTER_SUPPORT_LINK_TTL_DAYS`) |
 | `support.public.thread_url` | `null` | The frontend page that opens a thread; `{token}` is replaced (`MAGIC_STARTER_SUPPORT_THREAD_URL`) |
 | `support.public.extra_rules` | `[]` | Field of the public form mapped to rule class names, for a captcha or a blocklist |
-| `support.mail.ticket_created` | `false` | Confirms a new conversation to its opener: a visitor gets a freshly minted thread link (needs `support.public.thread_url`), an account holder an in-app link (a user model implementing `MustVerifyEmail` with `Features::emailVerification()` enabled, and a verified address; a guest never gets it). Only the package copy and the conversation number are mailed, never the submitter's text. With it on, every caller of `openPublic()`, not only the package route, mails any address typed into it, so each must carry a captcha (`support.public.extra_rules` for the package route) |
+| `support.mail.ticket_created` | `false` | Confirms a new conversation to its opener: a visitor gets a freshly minted thread link (needs `support.public.thread_url`, and nothing is mailed to them with `support.public.enabled` off), an account holder an in-app link (a user model implementing `MustVerifyEmail` with `Features::emailVerification()` enabled, and a verified address; a guest never gets it). Only the package copy and the conversation number are mailed, never the submitter's text. With it on, every caller of `openPublic()`, not only the package route, mails any address typed into it, so each must carry a captcha (`support.public.extra_rules` for the package route) |
 | `support.mail.csat_invitation` | `false` | On a transition to resolved, mails the account holder (a `MustVerifyEmail` user model with `Features::emailVerification()` enabled, and a verified, non-blank address) a link to rate the thread, when `support-csat` is on and the conversation is not yet rated for this resolution. Never a visitor or a guest |
 | `support.topics` | `billing`, `technical`, `account`, `sales`, `other` | What an opener may file under; labels are `magic-starter::support.topics.<topic>` |
 | `support.client_thread_path` | `/support/{id}` | The in-app route of a thread, used for `action_url` and for the links mailed to account holders (under `frontend_url`). An app that mounts the desk elsewhere sets it to match, such as `/settings/support/{id}` for a client whose `routes.support_prefix` is `/settings/support` |
@@ -513,7 +513,7 @@ With the extra features on, the panel also carries:
 $this->app->bind(DescribesSupportCustomer::class, MyCustomerDescription::class);
 ```
 
-A reply to a pending conversation takes it from the AI desk. A reply reaches the customer once: an opener with an account by a database notification (and push with the OneSignal feature) plus a realtime nudge, a visitor by a mail carrying a newly minted thread link (which retires the link in every earlier mail). A note is stored and audited and goes nowhere. Resolving a conversation revokes its public link.
+A reply to a pending conversation takes it from the AI desk. A reply reaches the customer once: an opener with an account by a database notification (and push with the OneSignal feature) plus a realtime nudge, a visitor by a mail carrying a newly minted thread link (which retires the link in every earlier mail), or the reply alone with `support.public.enabled` off. A note is stored and audited and goes nowhere. Resolving a conversation revokes its public link.
 
 ---
 
@@ -556,7 +556,7 @@ The reply action does not authorize its `$staff` argument: the panel gate is the
 | Mistake | Fix |
 |:--------|:----|
 | Expecting a team mate to read a conversation | Only the opener reads it, whatever the team. |
-| Replying to a visitor before `support.public.thread_url` is set | The reply is refused, because the reply mail carries the link. Set it first. |
+| Replying to a visitor before `support.public.thread_url` is set | The reply is refused while `support.public.enabled` is on, because the reply mail carries the link. Set it first. |
 | Keeping a published `config/magic-starter.php` and expecting new `support` keys | The config merges shallowly, so a published `support` block hides keys added later. Copy the new keys in. |
 | Expecting the AI desk to answer without a responder | It stays off until the host binds `RespondsToSupport`; the package ships no model and no prompt. |
 | Putting staff notes in a prompt | Read the thread through `customerVisible()`, which leaves them out. |

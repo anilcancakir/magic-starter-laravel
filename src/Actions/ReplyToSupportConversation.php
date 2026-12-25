@@ -28,7 +28,8 @@ use Illuminate\Validation\ValidationException;
  * conversation from the AI desk (it becomes `open`), and reaches the
  * customer by exactly one route: an opener with an account by database and
  * push plus a realtime nudge, a visitor with no account by a mail carrying a
- * newly minted thread link, which retires the link in every earlier mail.
+ * newly minted thread link, which retires the link in every earlier mail (no
+ * link while `support.public.enabled` is off).
  *
  * The customer is told only once the reply commits, including a transaction
  * the caller holds open around this call: the panel stores a staff reply's
