@@ -22,6 +22,7 @@ use AnilcanCakir\MagicStarter\Http\Controllers\SupportFeedbackController;
 use AnilcanCakir\MagicStarter\Http\Controllers\SupportRatingController;
 use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
 use AnilcanCakir\MagicStarter\Http\Middleware\RequireTokenAbility;
+use AnilcanCakir\MagicStarter\Support\SupportThreadToken;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix((string) config('magic-starter.route_prefix', ''))
@@ -84,11 +85,13 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
 
         // No account here: the address given is the only identity, and the
         // thread token mailed to it is the only credential.
-        Route::prefix('support/public')
-            ->middleware(['throttle:magic-starter-support-public'])
-            ->group(function (): void {
-                Route::post('conversations', [PublicSupportThreadController::class, 'store']);
-                Route::get('thread/{token}', [PublicSupportThreadController::class, 'show']);
-                Route::post('thread/{token}', [PublicSupportThreadController::class, 'reply']);
-            });
+        if (SupportThreadToken::publicDoorOpen()) {
+            Route::prefix('support/public')
+                ->middleware(['throttle:magic-starter-support-public'])
+                ->group(function (): void {
+                    Route::post('conversations', [PublicSupportThreadController::class, 'store']);
+                    Route::get('thread/{token}', [PublicSupportThreadController::class, 'show']);
+                    Route::post('thread/{token}', [PublicSupportThreadController::class, 'reply']);
+                });
+        }
     });

@@ -46,10 +46,11 @@ class ReplyToSupportConversation implements RepliesToSupport
             'body' => SupportRules::body(),
         ])->validate();
 
-        // 2. A visitor's reply is only useful with a link to follow, so a
-        //    missing link template refuses before anything is written.
-        $mailsVisitor = ! $note && $c->user_id === null;
-        $threadUrl = $mailsVisitor ? $this->threadUrlTemplate() : null;
+        // 2. A visitor's reply carries a link to follow, so a missing link
+        //    template refuses before anything is written. With the public
+        //    door off there is no page to follow and the mail goes without.
+        $linksVisitor = ! $note && $c->user_id === null && SupportThreadToken::publicDoorOpen();
+        $threadUrl = $linksVisitor ? $this->threadUrlTemplate() : null;
 
         // 3. Record the message, and for a reply, answer the wait. A reply to a
         //    pending conversation takes it from the AI desk in the same
@@ -98,12 +99,15 @@ class ReplyToSupportConversation implements RepliesToSupport
     }
 
     /**
-     * Mail a visitor a fresh thread link, or tell an opener with an account by notification and a realtime nudge.
+     * Mail a visitor the reply, with a fresh thread link when there is a template for one, or tell an opener with an
+     * account by notification and a realtime nudge.
      */
     private function tellCustomer(SupportConversation $c, SupportMessage $message, ?string $threadUrl): void
     {
-        if ($threadUrl !== null) {
-            $link = str_replace('{token}', rawurlencode(SupportThreadToken::mint($c)), $threadUrl);
+        if ($c->user_id === null) {
+            $link = $threadUrl === null
+                ? null
+                : str_replace('{token}', rawurlencode(SupportThreadToken::mint($c)), $threadUrl);
 
             Notification::route('mail', $c->email)->notify(new SupportReplyNotification($message, $link));
 

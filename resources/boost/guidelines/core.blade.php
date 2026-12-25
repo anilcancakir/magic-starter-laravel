@@ -146,6 +146,8 @@ public function register(): void
 | `magic-starter.admin.emails` | `[]` | Emails admitted to the admin panel (`MAGIC_STARTER_ADMIN_EMAILS`); empty admits nobody |
 | `magic-starter.admin.host` | `null` | Host the generated admin panel answers on (`MAGIC_STARTER_ADMIN_HOST`) |
 | `magic-starter.ai_models.max_tokens_cap` | `32768` | Highest max tokens an AI task's code defaults or staff may set |
+| `magic-starter.support.public.enabled` | `true` | The support routes without sign-in (`support/public`) and the links mailed to visitors |
+| `magic-starter.support.client_thread_path` | `'/support/{id}'` | The client route of a thread, for `action_url` and mailed links |
 | `magic-starter.support.articles.enabled` | `false` | The knowledge base and its routes: suggestions, `support/article-sections`, `support/articles/{slug}` |
 | `magic-starter.support.articles.section_labels` | `[]` | Section key to one label, or to labels keyed by locale; sent as `section_label` |
 | `magic-starter.audit.exclude` | `[PersonalAccessToken::class]` | Model classes never audited |

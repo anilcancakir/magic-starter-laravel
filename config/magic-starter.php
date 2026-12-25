@@ -86,6 +86,9 @@ return [
     | that opens the thread; `{token}` is replaced with the token. `extra_rules`
     | maps a field of the public form to a list of validation rule class
     | names applied on top of the package's own, for a captcha or a blocklist.
+    | `enabled` (default true) is the switch of that door: false registers none
+    | of the `support/public` routes, sends a visitor no confirmation and mails
+    | them a staff reply without a link. The signed-in desk stays.
     |
     | `mail` holds two optional mails, both off. `ticket_created` confirms a
     | new conversation to its opener: a visitor through a freshly minted thread
@@ -173,6 +176,7 @@ return [
         'message_max_length' => 2000,
 
         'public' => [
+            'enabled' => true,
             'link_ttl_days' => (int) env('MAGIC_STARTER_SUPPORT_LINK_TTL_DAYS', 14),
             'extra_rules' => [],
             'thread_url' => env('MAGIC_STARTER_SUPPORT_THREAD_URL'),

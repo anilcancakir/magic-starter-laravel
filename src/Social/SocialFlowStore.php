@@ -330,7 +330,18 @@ class SocialFlowStore
 
     protected function store(): Repository
     {
-        return $this->cache->store(config('magic-starter.social.cache_store'));
+        return $this->cache->store(self::cacheStoreName());
+    }
+
+    /**
+     * The `magic-starter.social.cache_store` name every social class resolves, null for the default store: an env
+     * key that is present but empty reads as `''`, which the cache manager takes for the name of a store.
+     */
+    public static function cacheStoreName(): ?string
+    {
+        $name = config('magic-starter.social.cache_store');
+
+        return filled($name) ? (string) $name : null;
     }
 
     /**

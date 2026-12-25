@@ -176,6 +176,16 @@ class IdTokenVerifierTest extends TestCase
         $this->verifier()->google($this->googleToken([], $this->rsaKey()));
     }
 
+    public function test_an_empty_cache_store_setting_verifies_a_token_through_the_default_store(): void
+    {
+        config(['magic-starter.social.cache_store' => '']);
+        $this->fakeGoogleKeys($this->jwks('google-key', $this->signingKey));
+
+        $identity = $this->verifier()->google($this->googleToken());
+
+        $this->assertSame('google-sub-1', $identity->providerUserId);
+    }
+
     public function test_google_keys_are_cached_between_verifications(): void
     {
         $this->fakeGoogleKeys($this->jwks('google-key', $this->signingKey));

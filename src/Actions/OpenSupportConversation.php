@@ -464,15 +464,18 @@ class OpenSupportConversation implements OpensSupportConversations
      * The token is minted here, in the request, and travels in the encrypted
      * notification. Minting in the queued job would race a staff reply (the later
      * mint retires the reply's link) and mint again on every retry. Without a
-     * `support.public.thread_url` there is no page to link to, so nothing is sent.
-     * A refused queue push is reported and never fails the request; the mint stays
+     * `support.public.thread_url`, or with `support.public.enabled` off, there is no
+     * page to link to, so nothing is sent. A refused queue push is reported and never fails the request; the mint stays
      * outside the rescue, since a mint that fails is a bug to see, not to report past.
      */
     private function confirmToVisitor(SupportConversation $conversation): void
     {
         $template = config('magic-starter.support.public.thread_url');
 
-        if (! $this->confirmsNewConversations() || ! is_string($template) || trim($template) === '') {
+        if (! SupportThreadToken::publicDoorOpen()
+            || ! $this->confirmsNewConversations()
+            || ! is_string($template)
+            || trim($template) === '') {
             return;
         }
 
