@@ -122,6 +122,15 @@ class Features
     }
 
     /**
+     * Enable the pending email feature: a new address waits until it is proven, and a password change ends the other
+     * sessions.
+     */
+    public static function pendingEmail(): string
+    {
+        return 'pending-email';
+    }
+
+    /**
      * Enable the guest authentication feature.
      */
     public static function guestAuth(): string
@@ -399,6 +408,14 @@ class Features
     public static function hasEmailVerificationFeatures(): bool
     {
         return static::enabled(static::emailVerification());
+    }
+
+    /**
+     * Determine whether the pending email feature is enabled.
+     */
+    public static function hasPendingEmailFeatures(): bool
+    {
+        return static::enabled(static::pendingEmail());
     }
 
     /**
