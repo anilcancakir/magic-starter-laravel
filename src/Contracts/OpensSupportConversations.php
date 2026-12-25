@@ -31,8 +31,9 @@ interface OpensSupportConversations
     public function open(Authenticatable $user, array $input): SupportConversation;
 
     /**
-     * Open a conversation for a visitor with no account, who follows it through
-     * the public thread link mailed to the address they gave.
+     * Open a conversation for a visitor with no account. They follow it through
+     * the public thread link mailed to the address they gave, or by mail alone
+     * where `support.public.enabled` is false.
      *
      * @param  array<string, mixed>  $input  the visitor's request: email, name, subject, body and source
      *

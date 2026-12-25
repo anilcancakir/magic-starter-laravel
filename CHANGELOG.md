@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-25
+
 ### Added
 
 - **`support.public.enabled` turns off the support desk's door without sign-in.** `support` opens `POST support/public/conversations` and `GET` and `POST support/public/thread/{token}` to anyone. Set `support.public.enabled` to `false` and they are not registered, a visitor gets no confirmation mail, and a staff reply to a conversation without an account is mailed without a link, so `support.public.thread_url` is not needed. The default is `true` and nothing changes; a config published before has no key and keeps the door open. Run `php artisan route:cache` again where routes are cached. (`config/magic-starter.php`, `src/routes/support.php`, `src/Actions/OpenSupportConversation.php`, `src/Actions/ReplyToSupportConversation.php`, `src/Notifications/SupportReplyNotification.php`, `doc/basics/support.md`)
