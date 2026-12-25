@@ -10,11 +10,13 @@ use AnilcanCakir\MagicStarter\Http\Requests\ForgotPasswordRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\ResetPasswordRequest;
 use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Social\UnconfirmedLinks;
+use AnilcanCakir\MagicStarter\Support\PendingEmail;
 use AnilcanCakir\MagicStarter\Support\ResetTokenCheck;
 use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Hash;
@@ -61,6 +63,7 @@ class PasswordResetController
      *
      * A completed reset proves control of the mailbox, so it signs every device
      * out and severs the provider links that mailbox's owner never confirmed.
+     * With `pending-email` on it also drops a pending email change.
      *
      * Every refusal is the one the check gives, whatever the broker calls it.
      */
@@ -77,7 +80,13 @@ class PasswordResetController
                 function (mixed $user, string $password) use ($unconfirmedLinks): void {
                     $hash = Hash::make($password);
 
-                    SignInStamp::guard($user, function () use ($user, $hash): void {
+                    SignInStamp::guard($user, function (Model $locked) use ($user, $hash): void {
+                        // A pending change started since the broker loaded the user has to be seen to be dropped.
+                        if (Features::hasPendingEmailFeatures()) {
+                            $user->setRawAttributes($locked->getAttributes(), sync: true);
+                            PendingEmail::clear($user);
+                        }
+
                         $user->forceFill([
                             'password' => $hash,
                         ])->setRememberToken(Str::random(60));
