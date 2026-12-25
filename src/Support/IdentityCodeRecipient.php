@@ -16,7 +16,9 @@ use Illuminate\Support\Str;
  * the account does not have. An email counts only once it is verified, as for
  * signing in. `PUT user/profile` changes either address without a proof, so
  * this is as strong as that endpoint: whoever holds a session can move the
- * address first, as they can before a password reset.
+ * address first, as they can before a password reset. The `pending-email`
+ * feature ends that for the email, which then changes only after a proof and
+ * once the new mailbox answers; the phone still changes without one.
  */
 final readonly class IdentityCodeRecipient
 {

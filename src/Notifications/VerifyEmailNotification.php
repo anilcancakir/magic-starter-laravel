@@ -2,11 +2,10 @@
 
 namespace AnilcanCakir\MagicStarter\Notifications;
 
-use AnilcanCakir\MagicStarter\Support\FrontendUrl;
+use AnilcanCakir\MagicStarter\Support\VerificationUrl;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\URL;
 
 class VerifyEmailNotification extends Notification
 {
@@ -34,45 +33,14 @@ class VerifyEmailNotification extends Notification
     }
 
     /**
-     * Build the verification link: the client's verify page when a frontend URL
-     * is configured, the signed API route otherwise.
-     *
-     * The client page replays `id`, `hash`, `expires` and `signature` against the
-     * API route. The signature is RELATIVE (path and expiry, not host), matching
-     * the route's `signed:relative`: the mail goes out from whichever host the
-     * request came in on, and the staff panel resends from its own, so an
-     * absolute signature bound the link to a host the client never calls. The
-     * link used to keep the API path and swap only the host, which sent the
-     * customer to `<client>/api/v1/email/verify/...`, a path no client serves.
+     * Build the verification link, bound to the address by its hash; see {@see VerificationUrl::to()}.
      */
     protected function resolveVerificationUrl(object $notifiable): string
     {
-        // 1. Sign the API route's path and expiry.
-        $parameters = [
-            'id' => $notifiable->getKey(),
-            'hash' => sha1($notifiable->getEmailForVerification()),
-        ];
-        $signedPath = URL::temporarySignedRoute(
-            'verification.verify',
+        return VerificationUrl::to(
+            $notifiable->getKey(),
+            sha1($notifiable->getEmailForVerification()),
             Carbon::now()->addMinutes(60),
-            $parameters,
-            absolute: false,
         );
-
-        // 2. Without a client, the API answers the link itself.
-        $frontendUrl = FrontendUrl::baseOrNull();
-
-        if ($frontendUrl === null) {
-            return url($signedPath);
-        }
-
-        // 3. Hand the client what it needs to replay the signed request.
-        parse_str((string) parse_url($signedPath, PHP_URL_QUERY), $signature);
-
-        return $frontendUrl . '/auth/verify-email?' . http_build_query([
-            ...$parameters,
-            'expires' => $signature['expires'],
-            'signature' => $signature['signature'],
-        ]);
     }
 }

@@ -293,6 +293,35 @@ final class RouteRegistrationTest extends TestCase
         $this->assertRouteMissing('POST', '/email/verification-notification');
     }
 
+    public function test_the_verify_route_is_registered_for_a_pending_email_alone(): void
+    {
+        $this->bootRoutesWithConfig([
+            Features::pendingEmail(),
+        ]);
+
+        $this->assertRouteExists('GET', '/email/verify/some-id/some-hash');
+        $this->assertRouteMissing('POST', '/email/verification-notification');
+        $this->assertRouteMissing('POST', '/user/pending-email/confirm');
+    }
+
+    public function test_the_pending_email_code_route_needs_both_features(): void
+    {
+        $this->bootRoutesWithConfig([
+            Features::emailOtp(),
+        ]);
+        $this->assertRouteMissing('POST', '/user/pending-email/confirm');
+
+        $this->bootRoutesWithConfig([
+            Features::pendingEmail(),
+            Features::emailOtp(),
+        ]);
+
+        $route = $this->matchRoute('POST', '/user/pending-email/confirm');
+        $this->assertSame('magic-starter.user.pending-email.confirm', $route?->getName());
+        $this->assertContains('auth:sanctum', $route->gatherMiddleware());
+        $this->assertContains('throttle:magic-starter-pending-email', $route->gatherMiddleware());
+    }
+
     public function test_settings_route_always_registered(): void
     {
         $this->bootRoutesWithConfig([]);

@@ -2,6 +2,8 @@
 
 namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Contracts\ConfirmsPendingEmails;
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\FindsRecords;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Social\UnconfirmedLinks;
@@ -54,9 +56,13 @@ class EmailVerificationController
      * proves control of the mailbox, so it also severs the provider links that
      * mailbox's owner never confirmed.
      *
+     * With the `pending-email` feature the link that moves an account to a new
+     * address ends here too. It is asked about first, because a guest reads as
+     * verified and would never get past the check below.
+     *
      * @param  Request  $request  The incoming HTTP request.
      * @param  string  $id  The user's primary key.
-     * @param  string  $hash  The SHA-1 hash of the user's email address.
+     * @param  string  $hash  The SHA-1 hash of the user's email address, or the token of a pending email link.
      */
     public function verify(
         Request $request,
@@ -64,6 +70,10 @@ class EmailVerificationController
         string $hash,
         UnconfirmedLinks $unconfirmedLinks,
     ): JsonResponse {
+        if (Features::hasPendingEmailFeatures() && app(ConfirmsPendingEmails::class)->confirmLink($id, $hash)) {
+            return response()->json(['message' => __('magic-starter::auth.verification.verified')], 200);
+        }
+
         $verified = null;
 
         // The user model's trait fires `Verified` while it marks the address, and
@@ -76,8 +86,11 @@ class EmailVerificationController
                     //    proof, so it is not held to a sign-in as a request with a session is.
                     $user = $this->findOrNotFound(MagicStarter::userModel()::query()->lockForUpdate(), $id);
 
-                    // 2. Validate the hash to ensure the link matches the current email.
-                    if (! hash_equals(sha1($user->getEmailForVerification()), $hash)) {
+                    // 2. Validate the hash to ensure the link matches the current email. A pending
+                    //    email link also reaches models that verify no address of their own.
+                    if (! method_exists($user, 'getEmailForVerification')
+                        || ! hash_equals(sha1($user->getEmailForVerification()), $hash)
+                    ) {
                         return response()->json([
                             'message' => __('magic-starter::auth.verification.invalid_link'),
                         ], 403);
