@@ -26,6 +26,7 @@ use AnilcanCakir\MagicStarter\Http\Controllers\NotificationPreferenceController;
 use AnilcanCakir\MagicStarter\Http\Controllers\OtpController;
 use AnilcanCakir\MagicStarter\Http\Controllers\PasswordResetController;
 use AnilcanCakir\MagicStarter\Http\Controllers\PendingEmailController;
+use AnilcanCakir\MagicStarter\Http\Controllers\PendingSignUpController;
 use AnilcanCakir\MagicStarter\Http\Controllers\ProfileController;
 use AnilcanCakir\MagicStarter\Http\Controllers\ProfilePhotoController;
 use AnilcanCakir\MagicStarter\Http\Controllers\PushDeviceController;
@@ -47,6 +48,7 @@ use AnilcanCakir\MagicStarter\Http\Controllers\TwoFactorChallengeController;
 use AnilcanCakir\MagicStarter\Http\Controllers\TwoFactorRecoveryCodeController;
 use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
 use AnilcanCakir\MagicStarter\Http\Middleware\RequireTokenAbility;
+use AnilcanCakir\MagicStarter\Support\PendingSignUps;
 use Illuminate\Support\Facades\Route;
 
 // Every route below carries the host's own middleware, and the default is none.
@@ -79,7 +81,8 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
         });
 
         Route::prefix('auth')->middleware(['throttle:magic-starter-auth-register'])->group(function (): void {
-            Route::post('register', [AuthController::class, 'register']);
+            Route::post('register', [AuthController::class, 'register'])
+                ->middleware(Features::hasPendingSignUpFeatures() ? ['throttle:magic-starter-pending-sign-up'] : []);
         });
 
         // The browser-facing start of a social flow, and the app's exchange of the
@@ -103,6 +106,23 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 Route::post('handoff/exchange', [HandoffController::class, 'exchange']);
             }
         });
+
+        // A registration that waits for its address: the handle it answered with is
+        // the credential here, and the mailed link carries its own signature.
+        if (Features::hasPendingSignUpFeatures()) {
+            Route::prefix('auth/pending-sign-up')->group(function (): void {
+                Route::middleware(['throttle:magic-starter-pending-sign-up'])->group(function (): void {
+                    Route::post('resend', [PendingSignUpController::class, 'resend']);
+                    Route::put('/', [PendingSignUpController::class, 'changeEmail']);
+                });
+                Route::middleware(['throttle:magic-starter-pending-sign-up-session'])->group(function (): void {
+                    Route::post('session', [PendingSignUpController::class, 'session']);
+                    Route::get('verify/{id}/{hash}', [PendingSignUpController::class, 'verify'])
+                        ->middleware('signed:relative')
+                        ->name(PendingSignUps::LINK_ROUTE);
+                });
+            });
+        }
 
         // The device's half of a device-code sign-in (RFC 8628): it asks for a
         // code, then polls until a signed-in session decides it. Nobody is signed

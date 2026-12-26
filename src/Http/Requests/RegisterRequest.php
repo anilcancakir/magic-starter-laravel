@@ -8,9 +8,11 @@ use AnilcanCakir\MagicStarter\Http\Requests\Concerns\NormalizesEmailInput;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Rules\E164Phone;
 use DateTimeZone;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\Rules\Unique;
 
 /**
  * Validates incoming registration requests.
@@ -122,7 +124,46 @@ class RegisterRequest extends FormRequest
             ];
         }
 
+        // A registration that waits takes a used address too: the answer is the same,
+        // and the mailbox is told instead. A proving invitation creates the account
+        // at once, so there the address still has to be free.
+        if (Features::hasPendingSignUpFeatures() && isset($rules['email']) && $this->provingInvitation() === null) {
+            $rules['email'] = array_values(array_filter(
+                $rules['email'],
+                fn (mixed $rule): bool => ! $rule instanceof Unique,
+            ));
+        }
+
         return $this->withApplicationRules($rules, MagicStarter::registerRules($this));
+    }
+
+    /**
+     * The invitation this registration answers, when it is one the registering address may use: its token reached
+     * that mailbox, so the address needs no other proof.
+     *
+     * Null without the teams feature, for an unknown or expired token, and for an invitation sent to another address
+     * (compared ignoring case).
+     */
+    public function provingInvitation(): ?Model
+    {
+        $token = $this->input('invitation');
+        $email = $this->input('email');
+
+        if (! Features::hasTeamFeatures() || ! is_string($token) || ! is_string($email)) {
+            return null;
+        }
+
+        $invitation = MagicStarter::teamInvitationModel()::query()->where('token', $token)->first();
+
+        if ($invitation === null
+            || ! method_exists($invitation, 'isExpired')
+            || $invitation->isExpired()
+            || mb_strtolower((string) $invitation->getAttribute('email')) !== mb_strtolower($email)
+        ) {
+            return null;
+        }
+
+        return $invitation;
     }
 
     /**

@@ -41,10 +41,12 @@ class TelescopeRedaction
         'recovery_code',
         'two_factor_token',
         'confirmation_token',
+        'handle',
     ];
 
     public const RESPONSE_PARAMETERS = [
         'data.token',
+        'data.handle',
         'two_factor_token',
         'data.confirmation_token',
         'data.ticket',

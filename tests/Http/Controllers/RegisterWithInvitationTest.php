@@ -171,6 +171,21 @@ final class RegisterWithInvitationTest extends TestCase
         $this->assertSame(['invitee@example.com'], $verified);
     }
 
+    public function test_with_a_sign_up_that_waits_only_a_matching_invitation_keeps_its_session(): void
+    {
+        config(['magic-starter.features' => [Features::teams(), Features::pendingSignUp()]]);
+        (require __DIR__ . '/../../../database/migrations/create_pending_sign_ups_table.php')->up();
+        $this->invite('invitee@example.com', 'tok-wait');
+
+        // An address an account holds gets no link, so no route the feature registers at boot is needed.
+        $this->register('owner@example.com', ['invitation' => 'tok-wait'])
+            ->assertStatus(202)
+            ->assertJsonMissingPath('data.token');
+        $this->register('invitee@example.com', ['invitation' => 'tok-wait'])
+            ->assertCreated()
+            ->assertJsonPath('joined_team.name', 'Acme');
+    }
+
     public function test_the_email_match_ignores_case(): void
     {
         $this->invite('Invitee@Example.COM', 'tok-case');

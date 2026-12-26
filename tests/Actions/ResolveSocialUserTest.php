@@ -19,6 +19,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\TestWith;
 
 /**
  * Locks who a verified provider identity signs in as.
@@ -180,6 +181,21 @@ class ResolveSocialUserTest extends TestCase
 
         $this->assertNull(ConcreteUser::query()->sole()->email_verified_at);
         $this->assertCounts(users: 1, accounts: 1, teams: 1);
+    }
+
+    #[TestWith(['holder@example.com'])]
+    #[TestWith(['nobody@example.com'])]
+    public function test_with_a_sign_up_that_waits_an_unverified_email_is_refused_alike(string $email): void
+    {
+        config(['magic-starter.features' => [...config('magic-starter.features'), Features::pendingSignUp()]]);
+        $this->makeUser('holder@example.com');
+
+        $refusal = $this->refusalOf(
+            fn () => $this->resolve($this->identity('github', 'gh-1', $email, verified: false)),
+        );
+
+        $this->assertSame('social_email_unverified', $refusal->code());
+        $this->assertCounts(users: 1, accounts: 0, teams: 0);
     }
 
     public function test_a_nameless_identity_is_named_after_its_address(): void

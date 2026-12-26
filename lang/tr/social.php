@@ -8,6 +8,9 @@ return [
 
     'social_email_taken' => 'Bu e-posta adresiyle zaten bir hesap var. Giriş yapın ve sağlayıcıyı profilinizden bağlayın.',
 
+    'social_email_unverified' => 'Sağlayıcınız bu e-posta adresini doğrulamamış. '
+        . 'Bunun yerine e-posta adresinizle kaydolun.',
+
     'social_account_taken' => 'Bu sağlayıcı hesabı başka bir hesaba zaten bağlı.',
 
     'last_login_method' => 'Bu sizin tek giriş yönteminiz. Bunu kaldırmadan önce bir şifre ekleyin veya başka bir sağlayıcı bağlayın.',

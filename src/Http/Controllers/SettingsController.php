@@ -65,6 +65,7 @@ class SettingsController
                 'phone_otp' => Features::hasPhoneOtpFeatures(),
                 'email_otp' => Features::hasEmailOtpFeatures(),
                 'pending_email' => Features::hasPendingEmailFeatures(),
+                'pending_sign_up' => Features::hasPendingSignUpFeatures(),
                 'otp_registration' => Features::hasOtpRegistration(),
                 'newsletter' => Features::hasNewsletterSubscriptionFeatures(),
                 'extended_profile' => Features::hasExtendedProfileFeatures(),

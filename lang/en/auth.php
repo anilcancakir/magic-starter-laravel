@@ -102,6 +102,16 @@ return [
     ],
 
     /*
+     * A registration that waits for its address.
+     */
+    'pending_sign_up' => [
+        'sent' => 'Check your email to finish signing up.',
+        'unverified' => 'Your email address is not confirmed yet.',
+        'invalid_handle' => 'This sign-up is no longer open. Sign in, or register again.',
+        'invalid_link' => 'This link is invalid or has expired.',
+    ],
+
+    /*
      * Two-factor authentication.
      *
      * `not_enabled` and `not_yet_enabled` say the same thing in two voices and

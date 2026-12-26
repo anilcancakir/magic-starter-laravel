@@ -93,6 +93,16 @@ return [
     ],
 
     /*
+     * A registration that waits for its address.
+     */
+    'pending_sign_up' => [
+        'sent' => 'Kaydınızı tamamlamak için e-postanızı kontrol edin.',
+        'unverified' => 'E-posta adresiniz henüz onaylanmadı.',
+        'invalid_handle' => 'Bu kayıt artık açık değil. Giriş yapın veya yeniden kaydolun.',
+        'invalid_link' => 'Bu bağlantı geçersiz veya süresi dolmuş.',
+    ],
+
+    /*
      * Two-factor authentication. `not_enabled` and `not_yet_enabled` say the
      * same thing in two voices and are kept apart deliberately; see the English
      * file for which endpoint raises which.

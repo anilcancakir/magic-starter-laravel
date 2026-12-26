@@ -10,6 +10,9 @@ return [
 
     'social_email_taken' => 'An account with this email already exists. Sign in and link the provider from your profile.',
 
+    'social_email_unverified' => 'Your provider has not verified this email address. '
+        . 'Sign up with your email address instead.',
+
     'social_account_taken' => 'This provider account is already linked to another account.',
 
     'last_login_method' => 'This is your only login method. Add a password or link another provider before removing this one.',

@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Actions\Concerns\ClaimsUnverifiedAccounts;
 use AnilcanCakir\MagicStarter\Contracts\ConnectsSocialAccounts;
 use AnilcanCakir\MagicStarter\Contracts\CreatesUsersFromProvider;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesSocialUsers;
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
 use AnilcanCakir\MagicStarter\Social\UnconfirmedLinks;
@@ -67,6 +68,12 @@ class ResolveSocialUser implements ResolvesSocialUsers
 
         if ($linked !== null) {
             return $linked;
+        }
+
+        // With a sign-up that waits, an address the provider did not vouch for is
+        // refused before anything is looked up, the same whether an account holds it.
+        if (Features::hasPendingSignUpFeatures() && $identity->email !== null && ! $identity->emailVerified) {
+            throw new SocialSignInRefused('social_email_unverified');
         }
 
         // 2. An unlinked account holding the address is claimed when it never

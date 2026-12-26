@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Contracts\CompletesPendingSignUps;
 use AnilcanCakir\MagicStarter\Contracts\RevokesApiTokens;
 use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
 use AnilcanCakir\MagicStarter\Features;
@@ -11,6 +12,7 @@ use AnilcanCakir\MagicStarter\Http\Requests\ResetPasswordRequest;
 use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Social\UnconfirmedLinks;
 use AnilcanCakir\MagicStarter\Support\PendingEmail;
+use AnilcanCakir\MagicStarter\Support\PendingSignUps;
 use AnilcanCakir\MagicStarter\Support\ResetTokenCheck;
 use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use Illuminate\Auth\AuthenticationException;
@@ -22,6 +24,8 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
+
+use function Illuminate\Support\defer;
 
 /**
  * Handles password reset link delivery, the check of its token and password reset.
@@ -36,7 +40,14 @@ class PasswordResetController
      */
     public function sendResetLinkEmail(ForgotPasswordRequest $request): JsonResponse
     {
-        Password::sendResetLink($request->validated());
+        // With a sign-up that waits, the answer must not take longer for one address than another.
+        if (Features::hasPendingSignUpFeatures()) {
+            $credentials = $request->validated();
+
+            defer(fn () => app(PendingSignUps::class)->sendResetLink($credentials));
+        } else {
+            Password::sendResetLink($request->validated());
+        }
 
         // Always return 200 with a generic message to prevent email enumeration.
         return response()->json([
@@ -51,11 +62,17 @@ class PasswordResetController
      * An unknown address answers exactly as a wrong, expired or used token
      * does, to prevent user enumeration attacks.
      */
-    public function check(CheckResetTokenRequest $request, ResetTokenCheck $check): JsonResponse|Response
-    {
-        return $check->passes($request->validated())
-            ? response()->noContent()
-            : $this->refusal();
+    public function check(
+        CheckResetTokenRequest $request,
+        ResetTokenCheck $check,
+        PendingSignUps $signUps,
+    ): JsonResponse|Response {
+        $input = $request->validated();
+        $passes = $check->passes($input)
+            || (Features::hasPendingSignUpFeatures()
+                && $signUps->findByReset($input['email'], $input['token']) !== null);
+
+        return $passes ? response()->noContent() : $this->refusal();
     }
 
     /**
@@ -71,7 +88,7 @@ class PasswordResetController
     {
         // The broker sees only a good token: it hashes for some refusals and not for others.
         if (! app(ResetTokenCheck::class)->passes($request->safe(['token', 'email']))) {
-            return $this->refusal();
+            return $this->completeSignUp($request) ?? $this->refusal();
         }
 
         try {
@@ -121,6 +138,22 @@ class PasswordResetController
         return $status === Password::PASSWORD_RESET
             ? response()->json(['data' => null, 'message' => __($status)])
             : $this->refusal();
+    }
+
+    /**
+     * A reset asked for an address that has only a pending sign-up completes it, and answers as any reset does.
+     */
+    private function completeSignUp(ResetPasswordRequest $request): ?JsonResponse
+    {
+        $completed = Features::hasPendingSignUpFeatures() && app(CompletesPendingSignUps::class)->byReset(
+            (string) $request->validated('email'),
+            (string) $request->validated('token'),
+            (string) $request->validated('password'),
+        );
+
+        return $completed
+            ? response()->json(['data' => null, 'message' => __(Password::PASSWORD_RESET)])
+            : null;
     }
 
     /**
