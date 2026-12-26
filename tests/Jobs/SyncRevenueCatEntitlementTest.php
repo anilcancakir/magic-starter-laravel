@@ -34,6 +34,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 
 /**
@@ -848,6 +849,46 @@ class SyncRevenueCatEntitlementTest extends TestCase
         $this->assertSame(PlanStatus::CANCELED->value, $billable->getAttribute('plan_status'));
         $this->assertSame(BillingProvider::APP_STORE->value, $billable->getAttribute('plan_provider'));
         $this->assertFalse((bool) $billable->getAttribute('plan_renews'));
+    }
+
+    /**
+     * The row of a loss carries the store's own end where the read names the period on record or a
+     * later one, so renewals nobody delivered and the report's delay do not date the loss.
+     *
+     * @param  int|null  $recorded  Days before the clock of the stored period end; likewise the next three.
+     */
+    #[TestWith(['past_due', 1, 1, null, 1])]
+    #[TestWith(['active', 70, 1, null, 1])]
+    #[TestWith(['grace', 20, 20, 2, 2])]
+    #[TestWith(['active', null, 90, null, null])]
+    #[TestWith(['active', 1, 90, null, null])]
+    public function test_an_expiration_records_when_the_store_says_access_stopped(
+        string $status,
+        ?int $recorded,
+        int $expired,
+        ?int $grace,
+        ?int $ended,
+    ): void {
+        $ago = fn (?int $days): ?CarbonImmutable => $days === null ? null : $this->grantedAt()->subDays($days);
+        $billable = $this->makeBillable([
+            'plan' => 'business',
+            'plan_status' => $status,
+            'plan_provider' => BillingProvider::APP_STORE->value,
+            'plan_current_period_end' => $ago($recorded),
+        ]);
+        $this->fakeAuthoritativeReads([
+            (string) $billable->getKey() => $this->subscriber([
+                self::APP_STORE_BUSINESS => $this->subscription([
+                    'expires_date' => $ago($expired)?->toIso8601ZuluString(),
+                    'grace_period_expires_date' => $ago($grace)?->toIso8601ZuluString(),
+                ]),
+            ]),
+        ]);
+
+        $this->sync($this->event('EXPIRATION', $billable));
+
+        $row = BillingEvent::query()->where('type', BillingEventType::ENTITLEMENT_APPLIED)->sole();
+        $this->assertSame($ago($ended)?->toIso8601ZuluString(), $row->properties['ended_at'] ?? null);
     }
 
     /**

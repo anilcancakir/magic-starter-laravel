@@ -893,6 +893,7 @@ class WriteEntitlement implements WritesEntitlement
                 'changed' => $changed,
                 'direction' => $direction,
                 'cross_rail' => $crossRail,
+                ...($write->endedAt === null ? [] : ['ended_at' => $write->endedAt->toIso8601ZuluString()]),
             ],
         );
     }

@@ -786,6 +786,7 @@ class ReconcileBillingEntitlements extends Command
                 // left to renew, matching what the webhook feeder writes on a
                 // deletion.
                 renews: false,
+                endedAt: $this->dateAttribute($subscription, 'ends_at'),
             );
         }
 

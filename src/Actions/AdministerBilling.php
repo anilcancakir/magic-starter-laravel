@@ -687,6 +687,8 @@ class AdministerBilling implements AdministersBilling
             source: BillingSource::ADMIN,
             productId: $grant->productId(),
             renews: false,
+            // Also for a grant past its expiry that no sweep has ended: it entitled until now.
+            endedAt: CarbonImmutable::now(),
         ));
 
         if (! $written) {
@@ -999,6 +1001,9 @@ class AdministerBilling implements AdministersBilling
             currentPeriodEnd: $this->livePeriodEnd($object),
             renews: array_key_exists('cancel_at_period_end', $object)
                 ? ! (bool) $object['cancel_at_period_end']
+                : null,
+            endedAt: is_int($object['ended_at'] ?? null)
+                ? CarbonImmutable::createFromTimestamp($object['ended_at'])
                 : null,
         );
     }

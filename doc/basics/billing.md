@@ -279,10 +279,11 @@ A store expiry or a revoked grant leaves no date in the `plan_*` columns, so the
 
 | How the plan ended | The date |
 |:-------------------|:---------|
+| A Stripe subscription ended, or a store subscription expired | Stripe's `ended_at`, or the store's expiry or grace end |
 | A period ran out (`active` or `trialing`, over when the loss was reported), a grant past its expiry included | The end of the period, not when the webhook or the sweep reported it |
 | A [local trial or earned time](#plan-time) ran out | When it ran out, also before anything has recorded it |
-| A grant revoked by staff, a cancellation or refund inside a period, a paused plan | When it was reported |
-| A dunning window (`past_due`, `grace`) closed | When it was reported: access lasted past the period end |
+| A grant revoked by staff | When they revoked it |
+| A loss inside a period, or a dunning window (`past_due`, `grace`) closed, with no date from the rail | When it was reported |
 
 `null` also means the end is not on record: `magic-starter:billing:prune` deletes rows older than `magic-starter.billing.events_retention_days` (kept forever by default), and a plan your own code cleared writes no row. The method needs the `billing_events` table.
 

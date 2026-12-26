@@ -1216,6 +1216,7 @@ class StripeWebhookController extends CashierWebhookController
             // period left to run and nothing left to renew, so both fields are
             // now unknown rather than merely unread.
             eventId: $eventId,
+            endedAt: $this->endedAtFromPayload($object),
         ));
     }
 
@@ -1302,7 +1303,20 @@ class StripeWebhookController extends CashierWebhookController
             // only durable values; the Stripe rail mints a short-lived portal
             // session per request through the billing portal endpoint instead.
             eventId: $eventId,
+            endedAt: $this->endedAtFromPayload($object),
         );
+    }
+
+    /**
+     * When the subscription ended, which Stripe puts only on one that has.
+     *
+     * @param  array<string, mixed>  $object
+     */
+    protected function endedAtFromPayload(array $object): ?CarbonInterface
+    {
+        $endedAt = $object['ended_at'] ?? null;
+
+        return is_int($endedAt) ? CarbonImmutable::createFromTimestamp($endedAt) : null;
     }
 
     /**

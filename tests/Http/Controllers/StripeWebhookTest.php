@@ -29,6 +29,7 @@ use AnilcanCakir\MagicStarter\Support\TrialCardGateway;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\Support\FeederInvariantWriter;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
+use AnilcanCakir\MagicStarter\Traits\HasEntitlement;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
@@ -840,6 +841,48 @@ class StripeWebhookTest extends TestCase
         $this->assertSame('canceled', $billable->getAttribute('plan_provider_status'));
         $this->assertSame(BillingProvider::STRIPE->value, $billable->getAttribute('plan_provider'));
         $this->assertSame(static::EVENT_AT + 60, $this->storedTimestamp($billable, 'plan_source_event_at'));
+    }
+
+    /**
+     * The renewal's invoice lands first and carries the old period end forward, so its update is
+     * then older than the record and dropped: the stored end stays a period behind.
+     */
+    public function test_a_deletion_dates_the_end_by_stripe_and_not_by_a_stale_stored_period(): void
+    {
+        $billable = $this->createBillable();
+        $firstEnd = static::EVENT_AT + 2592000;
+        $deletedAt = $firstEnd + 1728000;
+        $this->travelTo(Carbon::createFromTimestamp(static::EVENT_AT));
+        $this->seedActiveSubscription($firstEnd);
+        $this->postSignedWebhook($this->subscriptionEvent(
+            'evt_created',
+            'customer.subscription.created',
+            'price_pro',
+            'active',
+            currentPeriodEnd: $firstEnd,
+        ))->assertOk();
+        $this->postSignedWebhook($this->invoiceEvent('evt_invoice', created: $firstEnd + 10))->assertOk();
+        $this->postSignedWebhook($this->subscriptionEvent(
+            'evt_renewed',
+            'customer.subscription.updated',
+            'price_pro',
+            'active',
+            created: $firstEnd,
+            currentPeriodEnd: $firstEnd + 2592000,
+        ))->assertOk();
+        $this->assertSame($firstEnd, $this->storedTimestamp($billable->refresh(), 'plan_current_period_end'));
+
+        $this->travelTo(Carbon::createFromTimestamp($deletedAt + 3600));
+        $this->postSignedWebhook($this->subscriptionEvent(
+            'evt_deleted',
+            'customer.subscription.deleted',
+            'price_pro',
+            'canceled',
+            created: $deletedAt,
+            endedAt: $deletedAt,
+        ))->assertOk();
+
+        $this->assertSame($deletedAt, $billable->refresh()->entitlementEndedAt()?->getTimestamp());
     }
 
     /**
@@ -2444,6 +2487,7 @@ class StripeWebhookTest extends TestCase
         array $metadata = [],
         ?int $subscriptionCreated = null,
         ?string $currency = null,
+        ?int $endedAt = null,
     ): array {
         $object = [
             'id' => $subscriptionId,
@@ -2486,6 +2530,11 @@ class StripeWebhookTest extends TestCase
         // Lowercase, as Stripe writes it; omitted when null like the two above.
         if ($currency !== null) {
             $object['currency'] = $currency;
+        }
+
+        // Present only on a subscription that has ended.
+        if ($endedAt !== null) {
+            $object['ended_at'] = $endedAt;
         }
 
         return [
@@ -2588,6 +2637,7 @@ class StripeWebhookTest extends TestCase
 class User extends ConcreteUser
 {
     use Billable;
+    use HasEntitlement;
 
     protected $table = 'users';
 }

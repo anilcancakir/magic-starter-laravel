@@ -55,15 +55,17 @@ trait HasEntitlement
      *
      * Where the package knows the real end, that is the answer:
      *
-     * - A period that ran out (an `active` or `trialing` one that was over when the loss was
+     * - What the rail said when the loss was reported: Stripe's `ended_at`, or the expiry or
+     *   grace end of the store subscription. A grant revoked by staff ended at the revoke.
+     * - Else a period that ran out (an `active` or `trialing` one that was over when the loss was
      *   reported) ended at its end, not when a webhook or a sweep reported it. A grant past its
-     *   expiry is such a period.
+     *   expiry that a sweep ended is such a period.
      * - A local trial or earned time that ran out ended when it ran out, also before anything has
      *   written a row for it.
      *
-     * Otherwise it is the time of the `billing_events` row that reported the loss: a revoked
-     * grant, a cancellation or refund inside a period, a paused plan, or the end of a dunning
-     * window (`past_due`, `grace`), whose period end is not the day access stopped.
+     * Otherwise it is the time of the `billing_events` row that reported the loss: a cancellation
+     * or pause inside a period with no date from the rail, or a dunning window (`past_due`,
+     * `grace`) that closed with none, whose period end may not be the day access stopped.
      *
      * That history is pruned after `magic-starter.billing.events_retention_days` (kept forever
      * by default), and an end whose row is gone reads as null. So does an end nothing recorded,
@@ -104,16 +106,13 @@ trait HasEntitlement
             return null;
         }
 
-        // 5. A running period that was already over ended at its own end.
+        // 5. The end the rail named, else that of a running period. Never later than the report.
         $before = $event->properties['before'];
-        $periodEnd = $before['plan_current_period_end'] === null
-            ? null
-            : Carbon::parse($before['plan_current_period_end'])->setTimezone($event->created_at->getTimezone());
+        $running = in_array($before['plan_status'], [PlanStatus::ACTIVE->value, PlanStatus::TRIALING->value], true);
+        $known = $event->properties['ended_at'] ?? ($running ? $before['plan_current_period_end'] : null);
+        $end = $known === null ? null : Carbon::parse($known)->setTimezone($event->created_at->getTimezone());
 
-        return in_array($before['plan_status'], [PlanStatus::ACTIVE->value, PlanStatus::TRIALING->value], true)
-            && $periodEnd?->lessThan($event->created_at)
-                ? $periodEnd
-                : $event->created_at;
+        return $end?->lessThan($event->created_at) ? $end : $event->created_at;
     }
 
     /**

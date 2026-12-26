@@ -715,6 +715,7 @@ class WriteEntitlementTest extends TestCase
             'gracePeriodEndsAt',
             'manageUrl',
             'eventId',
+            'endedAt',
         ];
 
         $constructor = (new ReflectionClass(EntitlementWrite::class))->getConstructor();
@@ -729,9 +730,9 @@ class WriteEntitlementTest extends TestCase
             'Every field the twelve-parameter contract took must survive on the claim, under its own name.',
         );
 
-        // Seven required, seven optional: the old signature's six of each plus
-        // `source`, which a feeder must name, and `eventId`, which a reconcile
-        // run does not have. The split is the half a scenario cannot check: a
+        // Seven required, the rest optional: the old signature's six of each, plus
+        // `source`, which a feeder must name, `eventId`, which a reconcile run does
+        // not have, and `endedAt`, which only a loss with a known date has. The split is the half a scenario cannot check: a
         // required field given a default reads as null at every call site that
         // omits it, and no assertion here or below omits one.
         $required = array_slice($expected, 0, 7);

@@ -184,6 +184,30 @@ class EntitlementEndedAtTest extends TestCase
         $this->assertEndedAt('2026-03-09', $billable);
     }
 
+    public function test_a_grant_revoked_after_its_expiry_but_before_the_sweep_ended_at_the_revoke(): void
+    {
+        $billable = $this->billable();
+        $administer = $this->app->make(AdministersBilling::class);
+        $administer->grant(new SystemActor, $billable, 'pro', 'Comped', $this->at('2026-03-07'));
+
+        // Access lasted until now: a grant stops entitling when something ends it.
+        $this->travelTo($this->at('2026-03-09'));
+        $administer->revoke(new SystemActor, $billable->fresh(), 'Ended early');
+
+        $this->assertEndedAt('2026-03-09', $billable);
+    }
+
+    public function test_the_end_a_claim_names_is_never_later_than_the_report(): void
+    {
+        $billable = $this->billable();
+        $this->store($billable, 'pro', PlanStatus::ACTIVE, $this->at('2026-04-01'));
+
+        $this->travelTo($this->at('2026-03-10'));
+        $this->store($billable, null, PlanStatus::CANCELED, endedAt: $this->at('2026-03-30'));
+
+        $this->assertEndedAt('2026-03-10', $billable);
+    }
+
     public function test_a_grant_that_ran_out_ended_at_its_expiry_not_at_the_sweep(): void
     {
         $billable = $this->billable();
@@ -297,8 +321,13 @@ class EntitlementEndedAtTest extends TestCase
     /**
      * The claim a store webhook writes, delivered now.
      */
-    private function store(Model $billable, ?string $plan, PlanStatus $status, ?CarbonImmutable $until = null): void
-    {
+    private function store(
+        Model $billable,
+        ?string $plan,
+        PlanStatus $status,
+        ?CarbonImmutable $until = null,
+        ?CarbonImmutable $endedAt = null,
+    ): void {
         $written = $this->app->make(WritesEntitlement::class)->write(new EntitlementWrite(
             billable: $billable->newQuery()->findOrFail($billable->getKey()),
             plan: $plan,
@@ -308,6 +337,7 @@ class EntitlementEndedAtTest extends TestCase
             authoritative: true,
             source: BillingSource::WEBHOOK,
             currentPeriodEnd: $until,
+            endedAt: $endedAt,
         ));
 
         $this->assertTrue($written);
