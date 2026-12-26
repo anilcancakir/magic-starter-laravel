@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-26
+
 ### Added
 
 - **An app adds validated fields of its own to registration and the profile save.** `MagicStarter::useRegisterRules()` and `useProfileRules()` take a callback that returns rules; the validated fields reach `CreatesUsers` and `UpdatesUserProfiles` in their input. A field the package reads cannot be redefined. (`src/MagicStarter.php`, `src/Http/Requests/RegisterRequest.php`, `src/Http/Requests/UpdateProfileRequest.php`, `src/Http/Requests/Concerns/MergesApplicationRules.php`, `doc/basics/profile.md`)
