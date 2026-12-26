@@ -13,6 +13,7 @@ Sign in with Google, Apple, GitHub and Microsoft through a backend-hosted browse
   - [Provisional links](#provisional-links)
   - [Claiming an unverified account](#claiming-an-unverified-account)
   - [Data the first registrant saved](#claimed-account-data)
+- [Sign-Up Fields](#sign-up-fields)
 - [Connect a Provider](#connect-a-provider)
 - [Disconnect a Provider](#disconnect-a-provider)
 - [Set a Password](#set-a-password)
@@ -406,6 +407,49 @@ A **password reset** by the mailbox owner is not a claim and does not dispatch t
 
 ---
 
+<a name="sign-up-fields"></a>
+## Sign-Up Fields
+
+An app that asks for something on its sign-up page, such as a referral code, sends it with the social sign-in: in the body of `POST {prefix}/auth/social/{provider}/token`, or of `POST {prefix}/auth/social/exchange` in the browser flow. When that request signs in an account the flow has just created, the package dispatches `UserRegisteredFromProvider` with `$event->user`, `$event->provider` and `$event->request`.
+
+```php
+use AnilcanCakir\MagicStarter\Events\UserRegisteredFromProvider;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Validator;
+
+Event::listen(UserRegisteredFromProvider::class, function (UserRegisteredFromProvider $event): void {
+    $validator = Validator::make(
+        ['referral_code' => $event->request->input('referral_code')],
+        ['referral_code' => ['required', 'string', 'max:32', 'exists:referral_codes,code']],
+    );
+
+    if ($validator->fails()) {
+        return;
+    }
+
+    // `referred_by_code` is a column of your own.
+    $event->user->forceFill(['referred_by_code' => $validator->validated()['referral_code']])->save();
+});
+```
+
+> [!WARNING]
+> The fields come from an unauthenticated client, and the package neither validates nor stores them. Validate every value you read, and never take an attribute name from the request.
+
+It fires once per created account, before the sign-in response is built:
+
+| Flow | Fires |
+|:-----|:------|
+| Native token endpoint | With the token request. |
+| Browser flow | With the exchange request, once the code is redeemed with its verifier. The redirect and callback carry none of your fields. |
+
+It does not fire for a linked account, a [claimed account](#claiming-an-unverified-account), a connect or a confirm, or for the second of two first sign-ins racing each other. A browser flow whose code is never redeemed fires nothing, and the next sign-in finds a linked account, so it fires nothing either. A password sign-up does not fire it: its fields reach `CreatesUsers`, see [Fields of Your Own](profile.md#fields-of-your-own).
+
+- The listener runs synchronously. It cannot be queued, because the request cannot be serialised: queue a job with the values you read.
+- What it throws is reported through `report()` and the person is still signed in, since the account exists and the ID token or code is spent. Listeners registered after it do not run. Laravel does not report a `ValidationException` or an `HttpException`, so use `Validator::fails()` as above: `validate()` would fail without a trace.
+- Overriding `CreatesUsersFromProvider` needs nothing, as long as it answers only with accounts it created and throws when it loses a race. An override of `ResolvesSocialUsers` keeps the event by delegating to `ResolveSocialUser` with the same `Request` instance and answering with the user it returned.
+
+---
+
 <a name="connect-a-provider"></a>
 ## Connect a Provider
 
@@ -577,6 +621,7 @@ Every code is a key of `lang/en/social.php`, and its sentence is translated. A c
 | Upgrading with two accounts whose emails differ only in case | `lowercase_user_emails.php` refuses and names the colliding addresses. Merge them first. |
 | Calling `PUT user/password` on a social-only account | It answers `422 password_not_set`. Use `POST user/password/set`. |
 | Switching on the error `message` | Switch on the machine `code`. |
+| Calling `validate()` in a `UserRegisteredFromProvider` listener | The `ValidationException` is neither reported nor sent to the client. Use `Validator::fails()`. |
 
 <a name="related-documentation"></a>
 ## Related Documentation
