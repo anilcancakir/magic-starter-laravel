@@ -849,6 +849,29 @@ class AdministerBillingStripeTest extends TestCase
         $this->assertTrue($synced[0]->properties['changed']);
     }
 
+    public function test_sync_of_an_ended_subscription_records_when_stripe_says_it_ended(): void
+    {
+        $billable = $this->makeBillable([
+            'plan' => 'pro',
+            'plan_status' => PlanStatus::ACTIVE->value,
+            'plan_provider' => BillingProvider::STRIPE->value,
+            'plan_source_event_at' => $this->now()->subMonth(),
+        ]);
+        $subscription = $this->makeSubscription($billable, priceId: 'price_pro');
+        $endedAt = $this->now()->subDays(3);
+
+        $this->stripe->answer($this->stripeSubscription($subscription, [
+            'status' => 'canceled',
+            'ended_at' => $endedAt->getTimestamp(),
+        ]));
+
+        $this->administer()->sync($this->operator(), $billable);
+
+        $applied = $this->eventsOf(BillingEventType::ENTITLEMENT_APPLIED);
+        $this->assertCount(1, $applied);
+        $this->assertSame($endedAt->toIso8601ZuluString(), $applied[0]->properties['ended_at']);
+    }
+
     /**
      * The local items missed a swap as the row did: the live read replaces
      * the stale item, as Cashier's update handler would have.

@@ -146,5 +146,14 @@ readonly class EntitlementWrite
          * reconcile run.
          */
         public ?string $eventId = null,
+        /**
+         * When the access this claim takes away stopped, where the feeder knows that moment.
+         *
+         * No column stores it: it goes on the `entitlement_applied` row, where
+         * {@see \AnilcanCakir\MagicStarter\Traits\HasEntitlement::entitlementEndedAt()} prefers it
+         * over the stored period end, which a missed renewal leaves a period behind. Null when the
+         * claim takes nothing away or nothing says when it stopped.
+         */
+        public ?CarbonInterface $endedAt = null,
     ) {}
 }

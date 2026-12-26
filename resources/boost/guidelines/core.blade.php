@@ -82,6 +82,7 @@ Each flag is a static method on `Features` returning its string; list it in `con
 - `CancelsUserDeletion`: `CancelUserDeletion`; `RevokesApiTokens`: `RevokeApiTokens`
 - `ReleasesUserBilling`: `ReleaseUserBilling`
 - `StartsLocalTrials`: `StartLocalTrial`; `EarnsPlanTime`: `EarnPlanTime` (local trial and earned months, `plan-time` feature)
+- `CreatesAppReleases`: `CreateAppRelease`; `UpdatesAppReleases`: `UpdateAppRelease` (with `releases.require_all_locales` on, off by default, a published release needs a text for every supported locale on every item)
 - `UpdatesMinimumBuilds`: `UpdateMinimumBuilds` (the minimum supported build per platform; a stored value wins over `releases.minimum_build`)
 - `RecordsStoreTransaction`: `DiscardStoreTransaction` (keeps nothing; bind your own for a store purchase history)
 - `CreatesGuestUsers`: `CreateGuestUser`

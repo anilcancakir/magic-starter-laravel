@@ -202,6 +202,88 @@ class AppReleaseActionsTest extends TestCase
         ));
     }
 
+    public function test_a_published_release_may_keep_a_gap_while_every_locale_is_not_required(): void
+    {
+        $this->assertFalse(config('magic-starter.releases.require_all_locales'));
+
+        $release = app(CreatesAppReleases::class)->create(new ConcreteUser, $this->input([
+            'status' => ReleaseStatus::PUBLISHED,
+        ]));
+
+        $this->assertSame(['en' => 'Dark mode'], $release->fresh()->items[0]['text']);
+    }
+
+    /**
+     * A published config written before the key existed has a `releases` array without it.
+     */
+    public function test_a_config_without_the_key_reads_as_off(): void
+    {
+        config(['magic-starter.releases' => ['limit' => 50]]);
+
+        app(CreatesAppReleases::class)->create(new ConcreteUser, $this->input(['status' => 'published']));
+
+        $this->assertSame(1, AppRelease::query()->count());
+    }
+
+    #[TestWith([[]])]
+    #[TestWith([['tr' => null]])]
+    #[TestWith([['tr' => '']])]
+    #[TestWith([['tr' => '  ']])]
+    public function test_publishing_is_refused_while_an_item_misses_a_supported_locale(array $turkish): void
+    {
+        config(['magic-starter.releases.require_all_locales' => true]);
+
+        $this->assertRefused('items.1.text.tr', fn () => app(CreatesAppReleases::class)->create(
+            new ConcreteUser,
+            $this->input([
+                'status' => 'published',
+                'items' => [
+                    ['type' => 'new', 'text' => ['en' => 'Dark mode', 'tr' => 'Koyu mod']],
+                    ['type' => 'fixed', 'text' => ['en' => 'Crash fixed', ...$turkish]],
+                ],
+            ]),
+        ));
+
+        $this->assertSame(0, AppRelease::query()->count());
+    }
+
+    public function test_a_draft_keeps_its_gaps_until_it_is_published(): void
+    {
+        config(['magic-starter.releases.require_all_locales' => true]);
+
+        $release = app(CreatesAppReleases::class)->create(new ConcreteUser, $this->input());
+
+        $this->assertRefused('items.0.text.tr', fn () => app(UpdatesAppReleases::class)->update(
+            new ConcreteUser,
+            $release,
+            $this->input(['status' => ReleaseStatus::PUBLISHED]),
+        ));
+        $this->assertSame(ReleaseStatus::DRAFT, $release->fresh()->status);
+
+        app(UpdatesAppReleases::class)->update(new ConcreteUser, $release, $this->input([
+            'status' => 'published',
+            'items' => [
+                ['type' => 'new', 'text' => ['en' => 'Dark mode', 'tr' => 'Koyu mod']],
+            ],
+        ]));
+
+        $this->assertSame(ReleaseStatus::PUBLISHED, $release->fresh()->status);
+    }
+
+    public function test_a_release_with_every_locale_is_published(): void
+    {
+        config(['magic-starter.releases.require_all_locales' => true]);
+
+        $release = app(CreatesAppReleases::class)->create(new ConcreteUser, $this->input([
+            'status' => 'published',
+            'items' => [
+                ['type' => 'new', 'text' => ['en' => 'Dark mode', 'tr' => 'Koyu mod']],
+            ],
+        ]));
+
+        $this->assertSame(ReleaseStatus::PUBLISHED, $release->fresh()->status);
+    }
+
     public function test_update_ignores_its_own_version_for_uniqueness(): void
     {
         $release = app(CreatesAppReleases::class)->create(new ConcreteUser, $this->input());

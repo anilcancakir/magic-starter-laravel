@@ -25,6 +25,7 @@ use AnilcanCakir\MagicStarter\Support\SoftDeletingTeams;
 use AnilcanCakir\MagicStarter\Support\StoreTransaction;
 use AnilcanCakir\MagicStarter\Support\TeamKey;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Carbon\Exceptions\InvalidFormatException;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -1230,7 +1231,43 @@ class SyncRevenueCatEntitlement implements ShouldQueue
             renews: false,
             manageUrl: $this->manageUrl($subscriber),
             eventId: $this->deliveryId(),
+            endedAt: $this->storeEndOfAccess($billable, $latest),
         );
+    }
+
+    /**
+     * When the store's access stopped: the expiry of its newest subscription, or the end of that
+     * one's grace window.
+     *
+     * Only for the period on record or a later one. An older subscription's expiry says nothing
+     * about a plan bought since, such as a one-off purchase with no period.
+     *
+     * @param  array<string, mixed>|null  $latest  the newest subscription the read holds
+     */
+    protected function storeEndOfAccess(Model $billable, ?array $latest): ?CarbonInterface
+    {
+        // The revocation overwrites this column, so one that cannot be read must not stop it.
+        try {
+            $recorded = $this->dateAttribute($billable, 'plan_current_period_end');
+        } catch (InvalidFormatException $exception) {
+            BillingLog::warning('A stored period end could not be read; the loss is dated by its report.', [
+                'billable_id' => $billable->getKey(),
+                'reason' => 'unreadable_stored_entitlement',
+                'exception' => $exception->getMessage(),
+            ]);
+
+            return null;
+        }
+
+        $expired = $this->instant($latest['expires_date'] ?? null);
+        $graceEnded = $this->instant($latest['grace_period_expires_date'] ?? null);
+        $end = $graceEnded !== null && $expired?->lessThan($graceEnded) ? $graceEnded : $expired;
+
+        if ($recorded === null || $end === null || $end->lessThan($recorded) || $end->isFuture()) {
+            return null;
+        }
+
+        return $end;
     }
 
     /**

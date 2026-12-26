@@ -105,6 +105,8 @@ MagicStarter::useTeamModel(\App\Models\Team::class);
 
 List a feature as `Features::teams()` (and so on) in the `features` array of `config/magic-starter.php`.
 
+With `releases.require_all_locales` on (off by default), `CreatesAppReleases` and `UpdatesAppReleases` refuse a `published` release with a supported locale missing on an item; a draft may keep its gaps. A seeder has to send every locale too.
+
 ## Before you finish
 
 1. No model class is hardcoded; every one goes through `MagicStarter::*Model()`.

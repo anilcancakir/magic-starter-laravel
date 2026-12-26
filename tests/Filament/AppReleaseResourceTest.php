@@ -15,6 +15,8 @@ use AnilcanCakir\MagicStarter\Models\AppRelease;
 use AnilcanCakir\MagicStarter\Models\ReleaseMinimumBuildChange;
 use AnilcanCakir\MagicStarter\Support\ReleaseFeed;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Panel;
 use Illuminate\Support\Carbon;
@@ -174,6 +176,55 @@ class AppReleaseResourceTest extends FilamentTestCase
             static fn (AdminActionPerformed $event): bool => $event->action === 'release.updated'
                 && $event->subject?->is($release) === true,
         );
+    }
+
+    public function test_the_form_marks_every_locale_required_only_for_a_published_release(): void
+    {
+        config()->set('magic-starter.releases.require_all_locales', true);
+        $undo = Repeater::fake();
+
+        Livewire::actingAs($this->staff())->test(CreateAppRelease::class)
+            ->assertFormFieldExists('items.0.text.tr', static fn (TextInput $field): bool => ! $field->isRequired())
+            ->fillForm(['status' => ReleaseStatus::PUBLISHED->value])
+            ->assertFormFieldExists('items.0.text.tr', static fn (TextInput $field): bool => $field->isRequired())
+            ->fillForm(['status' => ReleaseStatus::DRAFT->value])
+            ->assertFormFieldExists('items.0.text.tr', static fn (TextInput $field): bool => ! $field->isRequired());
+
+        $undo();
+    }
+
+    public function test_the_form_leaves_the_other_locales_optional_while_the_rule_is_off(): void
+    {
+        $undo = Repeater::fake();
+
+        Livewire::actingAs($this->staff())->test(CreateAppRelease::class)
+            ->fillForm(['status' => ReleaseStatus::PUBLISHED->value])
+            ->assertFormFieldExists('items.0.text.tr', static fn (TextInput $field): bool => ! $field->isRequired());
+
+        $undo();
+    }
+
+    public function test_publishing_a_draft_with_a_gap_shows_the_message_beside_the_empty_field(): void
+    {
+        config()->set('magic-starter.releases.require_all_locales', true);
+        $release = $this->release('1.0.0', now()->subDay(), [
+            ['type' => 'new', 'text' => ['en' => 'First', 'tr' => 'Birinci']],
+            ['type' => 'fixed', 'text' => ['en' => 'Second']],
+        ]);
+        $release->update(['status' => ReleaseStatus::DRAFT]);
+
+        $edit = Livewire::actingAs($this->staff())->test(EditAppRelease::class, ['record' => $release->getKey()]);
+        [$first, $second] = array_keys($edit->get('data.items'));
+
+        $edit->fillForm(['status' => ReleaseStatus::PUBLISHED->value])
+            ->call('save')
+            ->assertHasFormErrors(["items.{$second}.text.tr" => 'required'])
+            ->assertHasNoFormErrors(["items.{$first}.text.tr"]);
+        $this->assertSame(ReleaseStatus::DRAFT, $release->refresh()->status);
+
+        $edit->fillForm(['status' => ReleaseStatus::DRAFT->value])
+            ->call('save')
+            ->assertHasNoFormErrors();
     }
 
     public function test_the_header_action_deletes_through_the_contract_and_the_feed_drops_the_row(): void
