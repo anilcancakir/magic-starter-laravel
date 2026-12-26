@@ -9,6 +9,7 @@ use AnilcanCakir\MagicStarter\Enums\BillingSource;
 use AnilcanCakir\MagicStarter\Jobs\CheckTrialCard;
 use AnilcanCakir\MagicStarter\Jobs\SyncRevenueCatEntitlement;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Models\BillingPlanTime;
 use AnilcanCakir\MagicStarter\Models\BillingTrial;
 use AnilcanCakir\MagicStarter\Support\BillingCatalogue;
 use AnilcanCakir\MagicStarter\Support\BillingLog;
@@ -731,7 +732,11 @@ class ReconcileBillingEntitlements extends Command
             // `plan_provider` of stripe, and a NULL one, which is a row no rail
             // has ever written and therefore a row with no period for a store to
             // have established. Neither can carry a store's period forward.
-            currentPeriodEnd: $this->dateAttribute($billable, 'plan_current_period_end'),
+            // The one stored end that is not Stripe's is plan time's, which a
+            // card claim taking over must not inherit.
+            currentPeriodEnd: BillingPlanTime::ownsProductId((string) $this->stringAttribute($billable, 'plan_product_id'))
+                ? null
+                : $this->dateAttribute($billable, 'plan_current_period_end'),
             // This one the local row does know: `ends_at` is Cashier's
             // cancellation-effective date, so a row that carries one will not
             // roll over.

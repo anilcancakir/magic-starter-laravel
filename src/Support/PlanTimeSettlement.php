@@ -2,7 +2,6 @@
 
 namespace AnilcanCakir\MagicStarter\Support;
 
-use AnilcanCakir\MagicStarter\Console\ReconcileBillingEntitlements;
 use AnilcanCakir\MagicStarter\Contracts\WritesEntitlement;
 use AnilcanCakir\MagicStarter\Enums\BillingEventType;
 use AnilcanCakir\MagicStarter\Enums\BillingProvider;
@@ -25,10 +24,11 @@ use Illuminate\Support\Facades\DB;
  * It is idempotent and order-blind: it reads the state under the billable's row
  * lock and does what that state asks, whatever brought it here.
  *
- * 1. Time that ran out is closed.
- * 2. While a paid rail or a manual grant holds the record, a running earned
- *    month goes back to waiting with what is left of it, and a running trial
- *    ends.
+ * 1. Time that ran out is closed. A month closed before the news of a paid
+ *    subscription that began inside it arrived gets the overlap back.
+ * 2. While a paid rail, a manual grant or a plan the application wrote itself
+ *    holds the record, a running earned month goes back to waiting with what is
+ *    left of it, and a running trial ends.
  * 3. Otherwise a running trial stays on the record, and waiting months start,
  *    consecutive months of one plan as one unbroken block, so no job has to
  *    run between them.
@@ -44,7 +44,6 @@ class PlanTimeSettlement
     public function __construct(
         protected WritesEntitlement $entitlements,
         protected BillingEventRecorder $recorder,
-        protected ReconcileBillingEntitlements $reconciler,
     ) {}
 
     /**
@@ -67,17 +66,22 @@ class PlanTimeSettlement
     public function apply(Model $fresh, BillingSource $source = BillingSource::PLAN_TIME): void
     {
         $now = CarbonImmutable::now()->startOfSecond();
+
+        // 1. Who holds the record, and since when: a paid rail's own last event
+        //    dates the takeover, so a late delivery does not eat earned time.
+        $paid = $this->paidRail($fresh);
+        $held = $paid !== null || $this->grantOnRecord($fresh) !== null || $this->holdsForeignPlan($fresh);
+        $at = $held ? $this->takenOverAt($fresh, $paid, $now) : $now;
+
+        if ($paid !== null) {
+            $this->reopen($fresh, $at);
+        }
+
         $open = BillingPlanTime::forBillable($fresh)
             ->open()
             ->orderBy('id')
             ->lockForUpdate()
             ->get();
-
-        // 1. Who holds the record, and since when: a paid rail's own last event
-        //    dates the takeover, so a late delivery does not eat earned time.
-        $paid = $this->paidRail($fresh);
-        $held = $paid !== null || $this->grantOnRecord($fresh) !== null;
-        $at = $held ? $this->takenOverAt($fresh, $paid, $now) : $now;
 
         // 2. Close what ran out before that moment.
         [$over, $open] = $open->partition(
@@ -147,10 +151,7 @@ class PlanTimeSettlement
         ));
 
         if ($written && $provider->isPaid() && $replacedAt !== null) {
-            $row->forceFill([
-                'replaced_provider' => $provider,
-                'replaced_event_at' => $replacedAt,
-            ])->save();
+            $row->rememberReplaced($provider, $replacedAt);
         }
 
         return $written;
@@ -221,13 +222,30 @@ class PlanTimeSettlement
             ]);
         }
 
-        // Only Cashier's local row says somebody pays: put that rail's claim
-        // on the record this time still holds.
-        if ($paid === BillingProvider::STRIPE
-            && BillingPlanTime::ownsProductId($this->stringAttribute($fresh, 'plan_product_id'))
-        ) {
-            $this->reconciler->reconcileStripeSubject($fresh, $source);
-        }
+    }
+
+    /**
+     * Give back what a month closed as run still had at `$at`, when a paid
+     * subscription that began inside it was only heard of afterwards.
+     */
+    protected function reopen(Model $fresh, CarbonInterface $at): void
+    {
+        BillingPlanTime::forBillable($fresh)
+            ->where('kind', PlanTimeKind::EARNED->value)
+            ->where('end_reason', PlanTimeEndReason::RAN->value)
+            ->get()
+            ->filter(static fn (BillingPlanTime $row): bool => $row->ends_at?->greaterThan($at) === true)
+            ->each(static function (BillingPlanTime $row) use ($at): void {
+                $from = $row->starts_at->greaterThan($at) ? $row->starts_at : $at;
+
+                $row->forceFill([
+                    'remaining_seconds' => (int) $from->diffInSeconds($row->ends_at, true),
+                    'starts_at' => null,
+                    'ends_at' => null,
+                    'ended_at' => null,
+                    'end_reason' => null,
+                ])->save();
+            });
     }
 
     /**
@@ -239,29 +257,44 @@ class PlanTimeSettlement
     protected function start(Model $fresh, Collection $open, CarbonImmutable $now, BillingSource $source): void
     {
         $head = $open->first();
-        $cursor = $now;
+        $cursor = $head->starts_at === null ? $now : CarbonImmutable::instance($head->starts_at);
         $starting = [];
+
+        // Whole months are counted from where the unbroken run of them began,
+        // so a short month does not move every later end.
+        $anchor = $cursor;
+        $months = 0;
 
         foreach ($open as $row) {
             if ($row->plan !== $head->plan) {
                 break;
             }
 
-            if ($row->starts_at !== null) {
-                $cursor = CarbonImmutable::instance($row->ends_at);
+            $whole = $row->remaining_seconds === null;
 
-                continue;
+            if ($whole) {
+                $months++;
             }
 
-            $ends = $row->remaining_seconds === null
-                ? $cursor->addMonthNoOverflow()
-                : $cursor->addSeconds($row->remaining_seconds);
+            if ($row->starts_at !== null) {
+                $ends = CarbonImmutable::instance($row->ends_at);
+            } else {
+                $ends = $whole
+                    ? $anchor->addMonthsNoOverflow($months)
+                    : $cursor->addSeconds($row->remaining_seconds);
 
-            $row->forceFill([
-                'starts_at' => $cursor,
-                'ends_at' => $ends,
-            ]);
-            $starting[] = $row;
+                $row->forceFill([
+                    'starts_at' => $cursor,
+                    'ends_at' => $ends,
+                ]);
+                $starting[] = $row;
+            }
+
+            if (! $whole) {
+                $anchor = $ends;
+                $months = 0;
+            }
+
             $cursor = $ends;
         }
 

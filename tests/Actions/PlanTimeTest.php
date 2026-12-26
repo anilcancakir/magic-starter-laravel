@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Tests\Actions;
 
 use AnilcanCakir\MagicStarter\Console\ExpireBillingGrantsCommand;
+use AnilcanCakir\MagicStarter\Console\ReconcileBillingEntitlements;
 use AnilcanCakir\MagicStarter\Contracts\AdministersBilling;
 use AnilcanCakir\MagicStarter\Contracts\EarnsPlanTime;
 use AnilcanCakir\MagicStarter\Contracts\StartsLocalTrials;
@@ -408,6 +409,120 @@ class PlanTimeTest extends TestCase
         $this->assertBalance($billable, waiting: 1, running: 0, ran: 0);
     }
 
+    public function test_a_purchase_delivered_after_the_month_was_closed_gives_the_overlap_back(): void
+    {
+        $billable = $this->makeBillable();
+        $this->earner()->earn($billable, 'pro', 1, 'Referral', 'a');
+        $boughtAt = $this->start()->addDays(20);
+
+        $this->travelTo($this->start()->addMonthNoOverflow()->addHour());
+        $this->artisan(ExpireBillingGrantsCommand::NAME)->assertSuccessful();
+        $this->rail($billable, 'pro', PlanStatus::ACTIVE, $boughtAt);
+
+        $this->assertBalance($billable, waiting: 1, running: 0, ran: 0);
+        $this->assertSame(
+            (int) $boughtAt->diffInSeconds($this->start()->addMonthNoOverflow(), true),
+            BillingPlanTime::query()->firstOrFail()->remaining_seconds,
+        );
+    }
+
+    public function test_chained_months_do_not_drift_at_the_end_of_a_month(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2027-01-31 12:00:00'));
+        $billable = $this->makeBillable();
+
+        $this->earner()->earn($billable, 'pro', 3, 'Referral', 'a');
+
+        $this->assertSame(
+            '2027-04-30',
+            CarbonImmutable::parse($billable->fresh()->plan_current_period_end)->toDateString(),
+        );
+    }
+
+    public function test_a_card_subscription_only_cashier_knows_of_is_not_written_by_the_settlement(): void
+    {
+        $billable = $this->makeBillable();
+        $this->earner()->earn($billable, 'pro', 1, 'Referral', 'a');
+
+        $this->makeSubscription($billable);
+        $this->artisan(ExpireBillingGrantsCommand::NAME)->assertSuccessful();
+
+        $this->assertHolds($billable, 'pro', PlanStatus::ACTIVE, BillingProvider::MANUAL);
+        $this->assertBalance($billable, waiting: 1, running: 0, ran: 0);
+    }
+
+    public function test_the_end_of_a_month_is_not_carried_into_a_card_claim(): void
+    {
+        config(['magic-starter.billing.products' => [
+            'pro_monthly' => ['type' => 'subscription', 'tier' => 'pro', 'refs' => ['stripe_price' => 'price_pro']],
+        ]]);
+        $billable = $this->makeBillable();
+        $this->earner()->earn($billable, 'pro', 1, 'Referral', 'a');
+        $this->makeSubscription($billable);
+
+        $this->app->make(ReconcileBillingEntitlements::class)->reconcileStripeSubject($billable->fresh());
+
+        $this->assertHolds($billable, 'pro', PlanStatus::ACTIVE, BillingProvider::STRIPE);
+        $this->assertNull($billable->fresh()->plan_current_period_end);
+    }
+
+    public function test_an_old_cancelled_card_row_leaves_no_last_word_behind(): void
+    {
+        $billable = $this->makeBillable();
+        $this->earner()->earn($billable, 'pro', 1, 'Referral', 'a');
+        $this->makeSubscription($billable);
+        Subscription::query()->update(['stripe_status' => 'canceled']);
+
+        $this->app->make(ReconcileBillingEntitlements::class)->reconcileStripeSubject($billable->fresh());
+        $this->claim(
+            $billable,
+            BillingProvider::STRIPE,
+            'business',
+            PlanStatus::ACTIVE,
+            CarbonImmutable::now()->subMinute(),
+        );
+
+        $this->assertHolds($billable, 'business', PlanStatus::ACTIVE, BillingProvider::STRIPE);
+    }
+
+    // -------------------------------------------------------------------------
+    // A plan this package did not put there
+    // -------------------------------------------------------------------------
+
+    public function test_a_plan_written_by_the_host_is_neither_overwritten_nor_lost(): void
+    {
+        $billable = $this->makeBillable();
+        $this->app->make(WritesEntitlement::class)->write(new EntitlementWrite(
+            billable: $billable->fresh(),
+            plan: 'business',
+            status: PlanStatus::ACTIVE,
+            provider: BillingProvider::MANUAL,
+            eventAt: CarbonImmutable::now(),
+            authoritative: true,
+            source: BillingSource::ADMIN,
+        ));
+
+        $this->assertSame(LocalTrialOutcome::PLAN_ACTIVE, $this->trials()->start($billable));
+        $this->earner()->earn($billable, 'pro', 1, 'Referral', 'a');
+
+        $this->assertHolds($billable, 'business', PlanStatus::ACTIVE, BillingProvider::MANUAL);
+        $this->assertBalance($billable, waiting: 1, running: 0, ran: 0);
+    }
+
+    public function test_each_rail_keeps_its_own_last_word(): void
+    {
+        $billable = $this->makeBillable();
+        $this->rail($billable, 'pro', PlanStatus::ACTIVE);
+        $this->earner()->earn($billable, 'business', 1, 'Referral', 'a');
+        $this->travelTo($this->start()->addDays(30));
+        $this->rail($billable, null, PlanStatus::EXPIRED);
+        $this->claim($billable, BillingProvider::PLAY_STORE, null, PlanStatus::EXPIRED, CarbonImmutable::now());
+
+        $this->rail($billable, 'pro', PlanStatus::ACTIVE, $this->start()->addDays(29));
+
+        $this->assertHolds($billable, 'business', PlanStatus::ACTIVE, BillingProvider::MANUAL);
+    }
+
     // -------------------------------------------------------------------------
     // Take back
     // -------------------------------------------------------------------------
@@ -582,12 +697,23 @@ class PlanTimeTest extends TestCase
         ?CarbonImmutable $eventAt = null,
         bool $renews = true,
     ): void {
+        $this->claim($billable, BillingProvider::APP_STORE, $plan, $status, $eventAt ?? CarbonImmutable::now(), $renews);
+    }
+
+    protected function claim(
+        Model $billable,
+        BillingProvider $provider,
+        ?string $plan,
+        PlanStatus $status,
+        CarbonImmutable $eventAt,
+        bool $renews = true,
+    ): void {
         $this->app->make(WritesEntitlement::class)->write(new EntitlementWrite(
             billable: $billable->newQuery()->findOrFail($billable->getKey()),
             plan: $plan,
             status: $status,
-            provider: BillingProvider::APP_STORE,
-            eventAt: $eventAt ?? CarbonImmutable::now(),
+            provider: $provider,
+            eventAt: $eventAt,
             authoritative: true,
             source: BillingSource::WEBHOOK,
             renews: $renews,

@@ -5,6 +5,7 @@ namespace AnilcanCakir\MagicStarter\Support;
 use AnilcanCakir\MagicStarter\Enums\BillingProvider;
 use AnilcanCakir\MagicStarter\Enums\PlanStatus;
 use AnilcanCakir\MagicStarter\Models\BillingGrant;
+use AnilcanCakir\MagicStarter\Models\BillingPlanTime;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
@@ -74,6 +75,23 @@ trait ReadsPaidRail
         }
 
         return in_array($plan, $tierOrder, true);
+    }
+
+    /**
+     * Whether the record holds a paid tier that neither a grant row nor plan
+     * time put there: a plan the application wrote itself, which plan time has
+     * to leave alone.
+     */
+    protected function holdsForeignPlan(Model $billable): bool
+    {
+        $productId = (string) $this->stringAttribute($billable, 'plan_product_id');
+
+        return ! BillingPlanTime::ownsProductId($productId)
+            && ! str_starts_with($productId, 'grant:')
+            && $this->holdsPaidTier(
+                $this->stringAttribute($billable, 'plan'),
+                $this->effectivePlanStatus($billable),
+            );
     }
 
     /**

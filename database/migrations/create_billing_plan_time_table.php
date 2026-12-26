@@ -12,9 +12,9 @@ use Illuminate\Support\Facades\Schema;
  * A row with no `starts_at` waits; `starts_at` and `ends_at` say when it runs;
  * `ended_at` plus `end_reason` (`ran`, `superseded` or `revoked`) close it.
  * `remaining_seconds` is set once a paid subscription interrupted a month, and
- * is what is left of it. `replaced_provider` and `replaced_event_at` remember
- * the last word of the paid rail this time took over from, so a late delivery
- * of an older one cannot take the record back.
+ * is what is left of it. `replaced_events` remembers the last word of each paid
+ * rail this time took over from, as Unix seconds by provider, so a late
+ * delivery of an older one cannot take the record back.
  *
  * The unique index is what makes a local trial once-only and a host's key
  * count once, whatever two workers do. `billable_type` and `billable_id` carry
@@ -49,8 +49,7 @@ return new class extends Migration
             $table->timestamp('ends_at')->nullable();
             $table->timestamp('ended_at')->nullable()->index();
             $table->string('end_reason', 32)->nullable();
-            $table->string('replaced_provider', 32)->nullable();
-            $table->timestamp('replaced_event_at')->nullable();
+            $table->json('replaced_events')->nullable();
 
             $table->timestamps();
 

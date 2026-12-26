@@ -357,7 +357,9 @@ class WriteEntitlement implements WritesEntitlement
                 $this->recordDrop($write, 'cross_rail_revocation', $context);
             }
 
-            if ($overPlanTime) {
+            // Only the rail speaking now dates its own end; a projection of an
+            // old local row says nothing about when.
+            if ($overPlanTime && $write->authoritative) {
                 $this->rememberReplacedRail($write);
             }
 
@@ -470,13 +472,12 @@ class WriteEntitlement implements WritesEntitlement
      */
     protected function precedesReplacedRail(EntitlementWrite $write): bool
     {
-        $replaced = BillingPlanTime::forBillable($write->billable)
-            ->where('replaced_provider', $write->provider->value)
-            ->orderByDesc('replaced_event_at')
-            ->first()
-            ?->replaced_event_at;
+        $newest = BillingPlanTime::forBillable($write->billable)
+            ->lockForUpdate()
+            ->get()
+            ->max(static fn (BillingPlanTime $row): int => $row->replaced_events[$write->provider->value] ?? 0);
 
-        return $replaced !== null && $write->eventAt->lessThan($replaced);
+        return $write->eventAt->getTimestamp() < (int) $newest;
     }
 
     /**
@@ -489,12 +490,9 @@ class WriteEntitlement implements WritesEntitlement
 
         BillingPlanTime::forBillable($write->billable)
             ->whereKey(substr($productId, strpos($productId, ':') + 1))
+            ->lockForUpdate()
             ->first()
-            ?->forceFill([
-                'replaced_provider' => $write->provider,
-                'replaced_event_at' => $write->eventAt,
-            ])
-            ->save();
+            ?->rememberReplaced($write->provider, $write->eventAt);
     }
 
     /**

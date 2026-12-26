@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Enums\BillingProvider;
 use AnilcanCakir\MagicStarter\Enums\PlanTimeEndReason;
 use AnilcanCakir\MagicStarter\Enums\PlanTimeKind;
 use AnilcanCakir\MagicStarter\Support\ConditionallyUsesUuids;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
@@ -32,8 +33,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $ends_at
  * @property Carbon|null $ended_at
  * @property PlanTimeEndReason|null $end_reason
- * @property BillingProvider|null $replaced_provider
- * @property Carbon|null $replaced_event_at
+ * @property array<string, int>|null $replaced_events
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Model|null $billable
@@ -59,8 +59,7 @@ class BillingPlanTime extends Model
         'ends_at',
         'ended_at',
         'end_reason',
-        'replaced_provider',
-        'replaced_event_at',
+        'replaced_events',
     ];
 
     /**
@@ -78,8 +77,7 @@ class BillingPlanTime extends Model
             'ends_at' => 'datetime',
             'ended_at' => 'datetime',
             'end_reason' => PlanTimeEndReason::class,
-            'replaced_provider' => BillingProvider::class,
-            'replaced_event_at' => 'datetime',
+            'replaced_events' => 'array',
         ];
     }
 
@@ -102,6 +100,17 @@ class BillingPlanTime extends Model
     public function scopeOpen(Builder $query): Builder
     {
         return $query->whereNull('ended_at');
+    }
+
+    /**
+     * Keep the newest stamp of a paid rail this time replaced, one per rail.
+     */
+    public function rememberReplaced(BillingProvider $provider, CarbonInterface $at): void
+    {
+        $events = $this->replaced_events ?? [];
+        $events[$provider->value] = max($events[$provider->value] ?? 0, $at->getTimestamp());
+
+        $this->forceFill(['replaced_events' => $events])->save();
     }
 
     /**

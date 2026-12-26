@@ -18,6 +18,7 @@ use AnilcanCakir\MagicStarter\Support\ReadsPaidRail;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use LogicException;
@@ -60,50 +61,55 @@ class EarnPlanTime implements EarnsPlanTime
         $this->requireText('reason', $reason, self::MAXIMUM_REASON_LENGTH);
         $this->requireText('key', $key, self::MAXIMUM_KEY_LENGTH);
 
-        return DB::transaction(function () use ($billable, $plan, $months, $reason, $key): bool {
-            // 2. Under the row lock, so two workers with one key count it once.
-            $fresh = $this->lockedCopy($billable);
+        try {
+            return DB::transaction(function () use ($billable, $plan, $months, $reason, $key): bool {
+                // 2. Under the row lock, so two workers with one key count it once.
+                $fresh = $this->lockedCopy($billable);
 
-            $recorded = BillingPlanTime::forBillable($fresh)
-                ->where('kind', PlanTimeKind::EARNED->value)
-                ->where('key', $key)
-                ->lockForUpdate()
-                ->exists();
+                $recorded = BillingPlanTime::forBillable($fresh)
+                    ->where('kind', PlanTimeKind::EARNED->value)
+                    ->where('key', $key)
+                    ->exists();
 
-            if ($recorded) {
-                return false;
-            }
+                if ($recorded) {
+                    return false;
+                }
 
-            for ($sequence = 1; $sequence <= $months; $sequence++) {
-                BillingPlanTime::query()->create([
-                    'billable_type' => $fresh->getMorphClass(),
-                    'billable_id' => (string) $fresh->getKey(),
-                    'kind' => PlanTimeKind::EARNED,
-                    'key' => $key,
-                    'sequence' => $sequence,
-                    'plan' => $plan,
-                    'reason' => $reason,
-                ]);
-            }
+                for ($sequence = 1; $sequence <= $months; $sequence++) {
+                    BillingPlanTime::query()->create([
+                        'billable_type' => $fresh->getMorphClass(),
+                        'billable_id' => (string) $fresh->getKey(),
+                        'kind' => PlanTimeKind::EARNED,
+                        'key' => $key,
+                        'sequence' => $sequence,
+                        'plan' => $plan,
+                        'reason' => $reason,
+                    ]);
+                }
 
-            $this->recorder->record(
-                BillingEventType::PLAN_TIME_EARNED,
-                BillingSource::PLAN_TIME,
-                $fresh,
-                provider: BillingProvider::MANUAL,
-                properties: [
-                    'plan' => $plan,
-                    'months' => $months,
-                    'reason' => $reason,
-                    'key' => $key,
-                ],
-            );
+                $this->recorder->record(
+                    BillingEventType::PLAN_TIME_EARNED,
+                    BillingSource::PLAN_TIME,
+                    $fresh,
+                    provider: BillingProvider::MANUAL,
+                    properties: [
+                        'plan' => $plan,
+                        'months' => $months,
+                        'reason' => $reason,
+                        'key' => $key,
+                    ],
+                );
 
-            // 3. Start them now, unless somebody else holds the record.
-            $this->settlement->apply($fresh);
+                // 3. Start them now, unless somebody else holds the record.
+                $this->settlement->apply($fresh);
 
-            return true;
-        });
+                return true;
+            });
+        } catch (UniqueConstraintViolationException) {
+            // MySQL inside a caller's own transaction reads an older snapshot:
+            // the index then says what the check could not see.
+            return false;
+        }
     }
 
     /**

@@ -32,7 +32,7 @@ class SettlePlanTime
 
         $billable = (new $class)->newQuery()->whereKey($record->billable_id)->first();
 
-        if ($billable instanceof Model && BillingPlanTime::forBillable($billable)->open()->exists()) {
+        if ($billable instanceof Model && BillingPlanTime::forBillable($billable)->exists()) {
             $this->settlement->settle($billable);
         }
     }

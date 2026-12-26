@@ -537,12 +537,14 @@ app(EarnsPlanTime::class)->earn($billable, 'pro', 1, 'Referral', "referral:{$ord
 $balance = app(EarnsPlanTime::class)->balance($billable);  // waiting, running, ran
 ```
 
-**The trial** starts once in a billable's life. Nothing starts, and the trial is not used up, while a paid rail or a manual grant is active or earned months are still to run. It reads `provider: manual`, `status: trialing` and carries `trial_ends_at`; `entitled()` and `GET billing` stop counting it at that instant, job or no job.
+**The trial** starts once in a billable's life. Nothing starts, and the trial is not used up, while a paid rail, a manual grant or a plan your application wrote itself is active, or earned months are still to run. It reads `provider: manual`, `status: trialing` and carries `trial_ends_at`; `entitled()` and `GET billing` stop counting it at that instant, job or no job.
 
 **Earned months** are recorded one row per month. The same key never counts twice for a billable, also when two workers bring it at once. Without a paid subscription they begin at once, behind a manual grant or a local trial still running. Then:
 
 - While a paid rail grants they wait. A cancellation that still runs, and the grace of a late payment, are still a paid subscription; a refund or an expiry that ends it is not.
-- A subscription or a grant started while a month runs sends what is left of it back to waiting.
+- A subscription or a grant started while a month runs sends what is left of it back to waiting, also when the webhook arrives after the month was closed.
+- A plan your application wrote through `WritesEntitlement` with no grant behind it holds the months back too.
+- With the feature on, a `customer.subscription.updated` that arrives after the subscription was cancelled is ignored: `canceled` is final at Stripe.
 - A paid claim takes the record from a trial or a month even for a lower tier, and a delivery older than the last one plan time replaced is dropped as stale, as between two rails.
 - Consecutive months of one plan are laid end to end, so no job runs between them. A month of another plan, and the first month after a trial or a grant, begin at the next hourly run (`magic-starter:billing:expire-grants`).
 

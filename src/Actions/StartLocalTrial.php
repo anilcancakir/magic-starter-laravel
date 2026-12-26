@@ -17,6 +17,7 @@ use AnilcanCakir\MagicStarter\Support\PlanTimeSettlement;
 use AnilcanCakir\MagicStarter\Support\ReadsPaidRail;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use LogicException;
 
@@ -44,21 +45,27 @@ class StartLocalTrial implements StartsLocalTrials
         // 1. A trial that cannot be started is a configuration fault, said loudly.
         [$plan, $days] = $this->configured();
 
-        return DB::transaction(function () use ($billable, $plan, $days): LocalTrialOutcome {
-            // 2. Everything else is decided on the locked row, so a purchase or
-            //    a second worker cannot slip between the check and the write.
-            $fresh = $this->lockedCopy($billable);
+        try {
+            return DB::transaction(function () use ($billable, $plan, $days): LocalTrialOutcome {
+                // 2. Everything else is decided on the locked row, so a purchase
+                //    or a second worker cannot slip between check and write.
+                $fresh = $this->lockedCopy($billable);
 
-            if ($this->used($fresh)) {
-                return LocalTrialOutcome::ALREADY_USED;
-            }
+                if ($this->used($fresh)) {
+                    return LocalTrialOutcome::ALREADY_USED;
+                }
 
-            if ($this->planIsActive($fresh)) {
-                return LocalTrialOutcome::PLAN_ACTIVE;
-            }
+                if ($this->planIsActive($fresh)) {
+                    return LocalTrialOutcome::PLAN_ACTIVE;
+                }
 
-            return $this->open($fresh, $plan, $days);
-        });
+                return $this->open($fresh, $plan, $days);
+            });
+        } catch (UniqueConstraintViolationException) {
+            // MySQL inside a caller's own transaction reads an older snapshot:
+            // the index then says what the check could not see.
+            return LocalTrialOutcome::ALREADY_USED;
+        }
     }
 
     /**
@@ -68,7 +75,6 @@ class StartLocalTrial implements StartsLocalTrials
     {
         return BillingPlanTime::forBillable($billable)
             ->where('kind', PlanTimeKind::TRIAL->value)
-            ->lockForUpdate()
             ->exists();
     }
 
@@ -116,11 +122,12 @@ class StartLocalTrial implements StartsLocalTrials
 
     /**
      * Whether something is running a trial would shorten or sit on: a paid
-     * rail, a manual grant that has not expired, or earned time still to run.
+     * rail, a manual grant that has not expired, a plan the application wrote
+     * itself, or earned time still to run.
      */
     protected function planIsActive(Model $fresh): bool
     {
-        if ($this->paidRail($fresh) !== null) {
+        if ($this->paidRail($fresh) !== null || $this->holdsForeignPlan($fresh)) {
             return true;
         }
 
