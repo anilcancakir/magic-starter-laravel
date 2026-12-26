@@ -68,6 +68,7 @@ class AppServiceProvider extends ServiceProvider
 - Keep `MAGIC_STARTER_EXTERNAL_ID_PREFIX` (default `user_`) equal to the client's `magic_starter.notifications.external_id_prefix`: a device with another prefix is refused with a 422 and gets no push.
 - Bind `SendsOtpCodes` before `phone-otp` serves real users: the default `LogOtpProvider` only logs the code.
 - With `pending-email`, a new email on `PUT user/profile` needs a proof and stays in `pending_email` until confirmed: add `pending_email_secret` to the user model's `$hidden` and run a queue worker for the mails.
+- With `pending-sign-up`, `POST auth/register` with an email answers 202 with `data.handle` instead of a session: see the Pending Sign-Up section of the authentication page. It needs a queue worker and the scheduler.
 - With `device-code`, set `MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI` and schedule `model:prune --model="AnilcanCakir\MagicStarter\Models\DeviceCode"`: the package does neither.
 - Keep `device_code.user_code` (alphabet, length, group) equal to the client's `magic_starter.device_code`: the app may refuse a code of another alphabet or length.
 - Schedule `magic-starter:purge-deleted-users`, and `magic-starter:purge-trashed-teams` with `restorable-teams`: the package registers them and schedules neither.

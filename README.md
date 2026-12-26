@@ -85,6 +85,7 @@ Every feature is off until its key is in the `features` array of `config/magic-s
 | `email-otp` | Email sign-in with a one-time code | yes |
 | `email-verification` | Signed verification links and resending them | yes |
 | `pending-email` | A new email address waits until it is proven, and a password change ends the other sessions | yes |
+| `pending-sign-up` | A registration with an email opens no session until the address is proven, and answers alike for every address | no, uncomment it |
 | `timezones` | A paginated, searchable timezone list | yes |
 | `billing` | Subscriptions on Stripe and the stores with one entitlement | yes |
 | `campaigns` | Time-boxed Stripe promotion codes staff run from the admin panel | yes |

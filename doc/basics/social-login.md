@@ -314,7 +314,7 @@ A `signin` answers like the [exchange](#3-exchange) sign-in, 2FA challenge inclu
 | 503 | `provider_unavailable` | The provider's key set could not be fetched, or the provider answered without keys. The token is not at fault; retry later. |
 | 404 | `provider_not_supported` | The provider is not on the allowlist. |
 | 403 | `invalid_identity` | A confirm for an identity not linked to the caller. |
-| 409 | `social_email_taken`, `provider_email_missing`, `social_account_taken` | The identity may not sign in or connect, see below. |
+| 409 | `social_email_taken`, `social_email_unverified`, `provider_email_missing`, `social_account_taken` | The identity may not sign in or connect, see below. |
 | 422 | `step_up_required` | A `connect` without a live [step-up proof](#step-up-confirmation). |
 
 Only an unreachable provider is reported as an outage. A configuration error, such as a missing audience, is not: it fails loudly on the server instead of telling the app to retry.
@@ -548,6 +548,7 @@ Every code is a key of `lang/en/social.php`, and its sentence is translated. A c
 | Code | Meaning |
 |------|---------|
 | `social_email_taken` | An account with this email exists and cannot be [claimed](#claiming-an-unverified-account). Sign in and connect the provider from the profile. |
+| `social_email_unverified` | With [`pending-sign-up`](authentication.md#pending-sign-up) on, the provider has not verified the email of an identity that is not linked yet. The answer is the same whether or not an account holds it. Sign up with the email address instead. |
 | `social_account_taken` | The provider account is linked to another user, or the caller already holds another account of that provider. |
 | `last_login_method` | The last sign-in method of a password-less account cannot be removed. |
 | `provider_not_supported` | Unknown provider, or not on the allowlist. |

@@ -8,6 +8,10 @@ The Sanctum token endpoints for signing in, registering, signing out, resetting 
 - [Registration](#registration)
   - [Registering Without a Name](#registering-without-a-name)
   - [Registering With an Invitation](#registering-with-an-invitation)
+- [Pending Sign-Up](#pending-sign-up)
+  - [Endpoints](#pending-sign-up-endpoints)
+  - [Proving the Address](#pending-sign-up-proof)
+  - [Limits and Setup](#pending-sign-up-setup)
 - [Logout](#logout)
 - [Current User](#current-user)
 - [Social Login](#social-login)
@@ -31,6 +35,10 @@ Every path sits under `{prefix}`, the `route_prefix` config value (`api/v1` by d
 |:---------|:-----|:------|:-----------|
 | `POST {prefix}/auth/login` | none | | 5 a minute per IP and email (per IP where only the phone signs in), 60 a minute per IP |
 | `POST {prefix}/auth/register` | none | | 3 a minute per IP |
+| `POST {prefix}/auth/pending-sign-up/resend` | handle | `pending-sign-up` | 30 an hour per IP, 10 mails a day per receiving address |
+| `PUT {prefix}/auth/pending-sign-up` | handle | `pending-sign-up` | 30 an hour per IP, 10 mails a day per receiving address |
+| `POST {prefix}/auth/pending-sign-up/session` | handle | `pending-sign-up` | 30 a minute per IP |
+| `GET {prefix}/auth/pending-sign-up/verify/{id}/{hash}` | signed link | `pending-sign-up` | 30 a minute per IP |
 | `POST {prefix}/auth/logout` | `auth:sanctum` | | none |
 | `GET {prefix}/auth/user` | `auth:sanctum` | | none |
 | `POST {prefix}/auth/forgot-password` | none | | 3 a minute per IP and email, 30 a minute per IP |
@@ -278,6 +286,95 @@ Any other token (unknown, expired or sent to another address) registers as if it
   }
 }
 ```
+
+---
+
+<a name="pending-sign-up"></a>
+## Pending Sign-Up
+
+With the `pending-sign-up` feature on (off by default), a registration with an email address opens no session until the address is proven. It answers the same for a free address and for one that already has an account: the difference reaches only the mailbox, which gets a link for a free address and a notice for a used one.
+
+These keep the `201` answer above: a registration with a phone number and no email, and one whose [invitation](#registering-with-an-invitation) token matches the address. Guest sign-in, one-time codes, providers and device codes sign in as before.
+
+`POST {prefix}/auth/register` takes the request body above and answers `202`:
+
+```json
+{
+  "data": {
+    "handle": "4mQ0...64 characters",
+    "email": "jane@example.com",
+    "expires_at": "2026-01-16T09:00:00.000000Z"
+  },
+  "message": "Check your email to finish signing up."
+}
+```
+
+The `handle` is the client's secret for this sign-up: keep it as you would keep a token, and send it in a request body, never in a URL.
+
+<a name="pending-sign-up-endpoints"></a>
+### Endpoints
+
+| Endpoint | Body | Answer |
+|:---------|:-----|:-------|
+| `POST auth/pending-sign-up/resend` | `handle` | `202`, as the registration. A new link is mailed and the earlier one stops working. |
+| `PUT auth/pending-sign-up` | `handle`, `email` | `202`, as the registration, for the new address. A used address is accepted and gets the notice. |
+| `POST auth/pending-sign-up/session` | `handle` | The "I have verified" call: `200` with `data.user` and `data.token` (or the [two-factor challenge](#two-factor-challenge)) once, after the mailed link was opened. |
+
+`expires_at` is set by the registration; a resend or a change of address does not move it.
+
+| Status | `code` | When | What the client does |
+|:-------|:-------|:-----|:---------------------|
+| `409` | `pending_sign_up_unverified` | The address is not proven yet (`session` only) | Keep waiting, offer resend and change of address. |
+| `422` | `pending_sign_up_invalid` | The handle is unknown, expired, already swapped, or ended by a reset or a code (`errors.handle`) | Drop the handle and show sign-in. |
+| `422` | `pending_sign_up_link_invalid` | The link is replaced, lost to another proof of the address, or names nothing | Show sign-in or registration. |
+| `403` | | The link's signature is wrong or expired | Same as above. |
+| `422` | | Validation failed (`errors`) | Show the field errors. |
+| `429` | | A [limit](#pending-sign-up-setup) | Wait for `Retry-After`. |
+
+<a name="pending-sign-up-proof"></a>
+### Proving the Address
+
+The mailed link is `{frontend_url}/auth/verify-sign-up?id=&hash=&expires=&signature=`. The client's page calls `GET {prefix}/auth/pending-sign-up/verify/{id}/{hash}?expires=&signature=`; without a `frontend_url` the mail links that route itself.
+
+- The first opening creates the account with a verified address, through `CreatesUsers`, and answers `200` with `data.user` and `data.token`.
+- A later opening answers `200` with `"data": null`.
+- The device that registered then swaps its handle for a session of its own, once. It gets `422` if the account's password was reset since.
+
+Two other proofs of the mailbox complete a waiting sign-up:
+
+- **A password reset.** `POST auth/forgot-password` mails a reset link for an address that has only a pending sign-up, and `reset-password/check` and `reset-password` answer it as they answer any reset. The account gets the chosen password.
+- **A one-time code.** `POST auth/otp/verify` with the email creates the account and signs it in. The account has no password; one is set with `POST user/password/set`.
+
+After either of the two the handle is ended.
+
+Until it is proven, a password sign-in answers the `401` of a wrong password. Several sign-ups may wait for one address; the first one proven wins, and an account made for the address by any other way (a code, a provider, an invitation) wins over all of them.
+
+With the feature on, two more things change:
+
+- `POST auth/forgot-password` sends its mail after the response, so every address is answered alike.
+- A [provider sign-in](social-login.md) whose provider has not verified the email is refused with `409 social_email_unverified`, whether or not an account holds the address, unless the identity is already linked. A provider that verifies no address cannot create accounts.
+
+<a name="pending-sign-up-setup"></a>
+### Limits and Setup
+
+```bash
+php artisan magic-starter:install --features=pending-sign-up
+php artisan migrate
+```
+
+- The mails are queued, so run a queue worker.
+- The application's scheduler runs `magic-starter:pending-sign-ups:prune` hourly, which removes expired sign-ups.
+- The installer publishes `create_pending_sign_ups_table` and `make_password_nullable_on_users_table`. An application that switches the feature on by hand publishes both.
+- A custom `CreatesUsers` receives a random `password` nobody knows, and `email_verified_at`; the account then gets the password hash the registration stored. Fields added with [`MagicStarter::useRegisterRules`](profile.md#fields-of-your-own) are stored until the proof and arrive in the same input. An uploaded file cannot be one of them.
+- A phone number another account took while the sign-up waited is left off the new account.
+
+| Config key | Default | What it bounds |
+|:-----------|:--------|:---------------|
+| `pending_sign_up.expires_minutes` | `1440` | How long a sign-up waits. |
+| `pending_sign_up.requests_per_hour_per_ip` | `30` | Registrations, resends and changes of address an hour from one network address. |
+| `pending_sign_up.mails_per_address_per_day` | `10` | Those that may name one receiving address in a day. |
+
+The registration keeps its own limit of 3 a minute per IP. `GET settings` carries `features.pending_sign_up`.
 
 ---
 
@@ -931,6 +1028,7 @@ Authorization is enforced via the `switchTo` Gate -- the user must be permitted 
 | Expecting `auth.phone` or `auth.email` to switch on OTP | They only name the identifiers of the password login and registration. One-time codes need the `phone-otp` or `email-otp` feature. |
 | Binding `SendsOtpCodes` to deliver email codes | It only ever receives phone numbers. Bind `SendsEmailOtpCodes` to replace the package's mail. |
 | Retrying login in a loop | The limiter allows 5 attempts a minute per IP and email, then answers `429`. |
+| Reading a session out of a registration with `pending-sign-up` on | It answers `202` with `data.handle`; the session comes from the link or from `pending-sign-up/session`. |
 
 <a name="related-documentation"></a>
 ## Related Documentation
