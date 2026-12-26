@@ -8,6 +8,7 @@ use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Filament\AdminNavigationGroup;
 use AnilcanCakir\MagicStarter\Filament\Resources\Audits\RelationManagers\AuditsRelationManager;
 use AnilcanCakir\MagicStarter\Filament\Resources\Billing\RelationManagers\BillingRelationManager;
+use AnilcanCakir\MagicStarter\Filament\Resources\Billing\RelationManagers\PlanTimeRelationManager;
 use AnilcanCakir\MagicStarter\Filament\Resources\MagicStarterResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\Teams\Pages\EditTeam;
 use AnilcanCakir\MagicStarter\Filament\Resources\Teams\Pages\ListTeams;
@@ -88,6 +89,9 @@ class TeamResource extends MagicStarterResource
             InvitationsRelationManager::class,
             Features::hasBillingFeatures() && config('magic-starter.billing.billable', 'user') === 'team'
                 ? BillingRelationManager::class
+                : null,
+            Features::hasPlanTimeFeatures() && config('magic-starter.billing.billable', 'user') === 'team'
+                ? PlanTimeRelationManager::class
                 : null,
             Features::hasAuditFeatures() ? AuditsRelationManager::class : null,
         ]));

@@ -28,6 +28,31 @@ return [
         'refund_reason' => 'İade nedeni',
     ],
 
+    'plan_time' => [
+        'title' => 'Deneme ve kazanılan aylar',
+        'kind' => 'Tür',
+        'kinds' => [
+            'trial' => 'Yerel deneme',
+            'earned' => 'Kazanılan ay',
+        ],
+        'state' => 'Durum',
+        'states' => [
+            'waiting' => 'Bekliyor',
+            'running' => 'Sürüyor',
+            'ran' => 'Kullanıldı',
+            'superseded' => 'Yerine yenisi geldi',
+            'revoked' => 'Geri alındı',
+        ],
+        'starts_at' => 'Başlangıç',
+        'ends_at' => 'Bitiş',
+        'take_back' => [
+            'label' => 'Geri al',
+            'heading' => 'Bu süreyi geri al',
+            'description' => 'Müşteri sürenin kalanını kaybeder. Geri alınan deneme kullanılmış sayılır.',
+            'success' => 'Geri alındı',
+        ],
+    ],
+
     'refund_reasons' => [
         'requested_by_customer' => 'Müşteri talebi',
         'duplicate' => 'Mükerrer ödeme',
@@ -112,6 +137,7 @@ return [
         'nothing_to_sync' => 'Bu müşterinin eşitlenecek bir ödeme sağlayıcısı aboneliği yok.',
         'unmapped_price' => 'Stripe bu müşteriyi faturalama kataloğunda bir plana eşlenmemiş bir fiyattan '
             . 'ücretlendiriyor; hiçbir şey değişmedi.',
+        'plan_time_over' => 'Bu süre zaten dolmuş ya da geri alınmış.',
     ],
 
 ];
