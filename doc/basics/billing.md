@@ -718,7 +718,7 @@ What your implementation has to expect:
 
 The billable is resolved exactly as the entitlement's is. A purchase nobody here owns is not recorded.
 
-Two runs of the job for one billable take turns: each holds a cache lock (`magic-starter:billing:store-sync:...`) while it reads the subscriber and writes, so an older read never replaces a newer one. A run that waits more than 15 seconds fails like a failed read and is retried. The lock spans your servers only on a shared cache store (`redis`, `memcached`, `database`).
+Two runs of the job for one billable take turns: each holds a cache lock (`magic-starter:billing:store-sync:...`) while it reads the subscriber and writes, so an older read never replaces a newer one. A run that waits more than 15 seconds fails like a failed read and is retried. The lock spans your servers only on a shared cache store (`redis`, `memcached`, `database`). With the `sync` queue, the `database` cache store and PostgreSQL, the webhook runs the job inside a transaction: give the locks their own connection (`DB_CACHE_LOCK_CONNECTION`) or use Redis, else a held lock aborts that transaction.
 
 The job calls the recorder after it has written the entitlement. When yours throws, the entitlement stands and the job is retried, so let the failure propagate. After the last attempt the job is in `failed_jobs`, and `queue:retry` hands the same transaction over again. On the `sync` queue the job runs inside the webhook's transaction, so a throw there rolls the entitlement back as well and answers 500 until RevenueCat delivers again: use a real queue.
 

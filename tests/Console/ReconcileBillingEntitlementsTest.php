@@ -460,6 +460,21 @@ class ReconcileBillingEntitlementsTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_a_subscription_found_for_a_subject_with_no_record_counts_as_corrected(): void
+    {
+        $this->app->instance(RecordsStoreTransaction::class, new StoreTransactionLedger);
+        $this->sellAConsumable();
+        $billable = $this->makeBillable([]);
+        $this->fakeAuthoritativeReads([
+            (string) $billable->getKey() => $this->subscriber([self::APP_STORE_BUSINESS => $this->subscription()]),
+        ]);
+
+        $this->artisan(ReconcileBillingEntitlements::NAME)
+            ->expectsOutputToContain('Reconciled 1 billable(s): 1 corrected, 0 unreadable.')
+            ->assertExitCode(0)
+            ->run();
+    }
+
     private function sellAConsumable(): void
     {
         config([

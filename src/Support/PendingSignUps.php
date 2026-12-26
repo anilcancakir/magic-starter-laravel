@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\PendingSignUp;
 use AnilcanCakir\MagicStarter\Notifications\PendingSignUpNotification;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -14,6 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use SensitiveParameter;
 
@@ -29,6 +31,11 @@ class PendingSignUps
      * The route the mailed link is answered by.
      */
     public const LINK_ROUTE = 'magic-starter.pending-sign-up.verify';
+
+    /**
+     * The resend route, whose limiter reads the address from the sign-up and never from the request.
+     */
+    public const RESEND_ROUTE = 'magic-starter.pending-sign-up.resend';
 
     public const DEFAULT_EXPIRES_MINUTES = 1440;
 
@@ -143,6 +150,10 @@ class PendingSignUps
             return;
         }
 
+        if (! $this->mayMailReset($email)) {
+            return;
+        }
+
         $minutes = (int) config('auth.passwords.' . config('auth.defaults.passwords') . '.expire', 60);
 
         $signUp->forceFill([
@@ -171,6 +182,28 @@ class PendingSignUps
                 (string) $signUp->reset_hash,
                 self::resetHash($signUp, $token),
             ));
+    }
+
+    /**
+     * End every handle, link and reset of an address, once its owner proved it some other way.
+     */
+    public function end(string $email): void
+    {
+        self::live()->where('email', $email)->update([
+            'handle_hash' => null,
+            'link_hash' => null,
+            'reset_hash' => null,
+            'reset_expires_at' => null,
+        ]);
+    }
+
+    /**
+     * What the handle's session is tied to: the account's sign-in stamp and its password, so a password changed by
+     * any path ends the handle, also where nothing rotates the remember token.
+     */
+    public static function stampOf(Authenticatable $user): string
+    {
+        return self::hash('stamp', SignInStamp::of($user) . '|' . $user->getAuthPassword());
     }
 
     /**
@@ -227,6 +260,27 @@ class PendingSignUps
             link: $isUsed ? null : VerificationUrl::signUp($signUp->getKey(), $token, $signUp->expires_at),
             minutes: (int) ceil(Carbon::now()->diffInMinutes($signUp->expires_at)),
         ));
+    }
+
+    /**
+     * The broker throttles the reset mails of an account and knows nothing of a sign-up: one mail per the broker's
+     * throttle, and no more a day than one address is sent otherwise.
+     */
+    private function mayMailReset(string $email): bool
+    {
+        $throttle = (int) config('auth.passwords.' . config('auth.defaults.passwords') . '.throttle', 60);
+        $perDay = (int) config('magic-starter.pending_sign_up.mails_per_address_per_day', 10);
+        $day = 'magic-starter:pending-sign-up-reset:' . KeyedHash::of($email);
+        $recent = "{$day}:recent";
+
+        if (($throttle > 0 && RateLimiter::tooManyAttempts($recent, 1)) || RateLimiter::tooManyAttempts($day, $perDay)) {
+            return false;
+        }
+
+        RateLimiter::hit($recent, $throttle);
+        RateLimiter::hit($day, 86400);
+
+        return true;
     }
 
     private function send(PendingSignUp $signUp, PendingSignUpNotification $notification): void

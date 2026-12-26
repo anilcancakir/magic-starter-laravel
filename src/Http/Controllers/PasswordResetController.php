@@ -135,9 +135,16 @@ class PasswordResetController
             $status = Password::INVALID_TOKEN;
         }
 
-        return $status === Password::PASSWORD_RESET
-            ? response()->json(['data' => null, 'message' => __($status)])
-            : $this->refusal();
+        if ($status !== Password::PASSWORD_RESET) {
+            return $this->refusal();
+        }
+
+        // Sign-ups still waiting for this address end as they would had it none: the handle tells nothing apart.
+        if (Features::hasPendingSignUpFeatures()) {
+            app(PendingSignUps::class)->end((string) $request->validated('email'));
+        }
+
+        return response()->json(['data' => null, 'message' => __($status)]);
     }
 
     /**

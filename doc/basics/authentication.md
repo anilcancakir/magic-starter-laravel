@@ -338,14 +338,14 @@ The mailed link is `{frontend_url}/auth/verify-sign-up?id=&hash=&expires=&signat
 
 - The first opening creates the account with a verified address, through `CreatesUsers`, and answers `200` with `data.user` and `data.token`.
 - A later opening answers `200` with `"data": null`.
-- The device that registered then swaps its handle for a session of its own, once. It gets `422` if the account's password was reset since.
+- The device that registered then swaps its handle for a session of its own, once. It gets `422` if the account's password was changed since.
 
 Two other proofs of the mailbox complete a waiting sign-up:
 
 - **A password reset.** `POST auth/forgot-password` mails a reset link for an address that has only a pending sign-up, and `reset-password/check` and `reset-password` answer it as they answer any reset. The account gets the chosen password.
 - **A one-time code.** `POST auth/otp/verify` with the email creates the account and signs it in. The account has no password; one is set with `POST user/password/set`.
 
-After either of the two the handle is ended.
+After either of the two every handle waiting for the address is ended, and the account gets the name and your own fields of the sign-up, not its phone number or newsletter consent: whoever proved the address may not be who registered. The reset mail of a pending sign-up is sent at most once per the broker's `throttle` and `mails_per_address_per_day` times a day.
 
 Until it is proven, a password sign-in answers the `401` of a wrong password. Several sign-ups may wait for one address; the first one proven wins, and an account made for the address by any other way (a code, a provider, an invitation) wins over all of them.
 

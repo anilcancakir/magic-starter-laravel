@@ -186,6 +186,19 @@ final class RegisterWithInvitationTest extends TestCase
             ->assertJsonPath('joined_team.name', 'Acme');
     }
 
+    public function test_where_only_the_phone_signs_in_an_invited_email_is_not_read(): void
+    {
+        Schema::table('users', function (Blueprint $table): void {
+            $table->string('phone')->nullable()->unique();
+        });
+        config(['magic-starter.auth.email' => false, 'magic-starter.auth.phone' => true]);
+        $this->invite('invitee@example.com', 'tok-phone');
+
+        $this->register('invitee@example.com', ['invitation' => 'tok-phone', 'phone' => '+905551112233'])
+            ->assertCreated()
+            ->assertJsonMissingPath('joined_team');
+    }
+
     public function test_the_email_match_ignores_case(): void
     {
         $this->invite('Invitee@Example.COM', 'tok-case');

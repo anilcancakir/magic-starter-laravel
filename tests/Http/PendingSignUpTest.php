@@ -22,6 +22,7 @@ use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Model;
@@ -38,6 +39,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -307,6 +309,43 @@ final class PendingSignUpTest extends TestCase
         $this->assertInvalidHandle($this->claimSession($handle));
     }
 
+    public function test_the_handle_opens_nothing_once_the_password_was_changed(): void
+    {
+        $handle = $this->register('ada@example.com')->json('data.handle');
+        $this->open($this->mailTo('ada@example.com')->link)->assertOk();
+        PendingSignUpTestUser::query()->sole()->forceFill(['password' => Hash::make('Another-123')])->save();
+
+        $this->assertInvalidHandle($this->claimSession($handle));
+    }
+
+    #[TestWith(['used@example.com'])]
+    #[TestWith(['free@example.com'])]
+    public function test_a_code_ends_the_handle_whether_or_not_the_address_had_an_account(string $address): void
+    {
+        $this->makeUser('used@example.com');
+        $handle = $this->register($address)->json('data.handle');
+        Cache::put(CacheOtpVerifier::key($address), '123456', 600);
+
+        $this->postJson('/auth/otp/verify', ['email' => $address, 'code' => '123456'])->assertOk();
+
+        $this->assertInvalidHandle($this->claimSession($handle));
+    }
+
+    public function test_a_reset_of_an_account_ends_the_handles_waiting_for_its_address(): void
+    {
+        $user = $this->makeUser('used@example.com');
+        $handle = $this->register('used@example.com')->json('data.handle');
+
+        $this->postJson('/auth/reset-password', [
+            'email' => 'used@example.com',
+            'token' => Password::createToken($user),
+            'password' => 'Brand-New-123',
+            'password_confirmation' => 'Brand-New-123',
+        ])->assertOk();
+
+        $this->assertInvalidHandle($this->claimSession($handle));
+    }
+
     public function test_an_unknown_and_an_expired_handle_are_refused_alike(): void
     {
         $handle = $this->register('ada@example.com')->json('data.handle');
@@ -434,9 +473,43 @@ final class PendingSignUpTest extends TestCase
         Notification::assertNothingSent();
     }
 
+    public function test_forgot_password_mails_where_the_application_runs_no_deferred_work_itself(): void
+    {
+        $this->register('ada@example.com');
+        $kernel = $this->app->make(Kernel::class);
+        $kernel->setGlobalMiddleware(array_values(array_diff(
+            $kernel->getGlobalMiddleware(),
+            [InvokeDeferredCallbacks::class],
+        )));
+
+        $this->postJson('/auth/forgot-password', ['email' => 'ada@example.com'])->assertOk();
+
+        $this->assertNotNull($this->mailTo('ada@example.com')->reset);
+    }
+
+    public function test_the_reset_mails_of_a_pending_sign_up_are_limited_for_its_address(): void
+    {
+        config(['magic-starter.pending_sign_up.mails_per_address_per_day' => 2]);
+        $this->register('ada@example.com');
+        $ask = fn () => $this->postJson('/auth/forgot-password', ['email' => 'ada@example.com'])->assertOk();
+
+        $ask();
+        $ask();
+        Notification::assertCount(2);
+
+        $this->travel(2)->minutes();
+        $ask();
+        Notification::assertCount(3);
+
+        $this->travel(2)->minutes();
+        $ask();
+        Notification::assertCount(3);
+    }
+
     public function test_a_reset_link_completes_a_pending_sign_up_with_the_new_password(): void
     {
-        $handle = $this->register('ada@example.com')->json('data.handle');
+        config(['magic-starter.auth.phone' => true]);
+        $handle = $this->register('ada@example.com', ['phone' => '+905551112233'])->json('data.handle');
         $link = $this->mailTo('ada@example.com')->link;
         $this->postJson('/auth/forgot-password', ['email' => 'ada@example.com'])->assertOk();
 
@@ -453,6 +526,7 @@ final class PendingSignUpTest extends TestCase
         $user = PendingSignUpTestUser::query()->sole();
         $this->assertNotNull($user->email_verified_at);
         $this->assertTrue(Hash::check('Brand-New-123', $user->password));
+        $this->assertNull($user->phone);
 
         // Whoever started the sign-up may not be who owns the mailbox: nothing of theirs opens the account.
         $this->assertInvalidHandle($this->claimSession($handle));
@@ -481,7 +555,9 @@ final class PendingSignUpTest extends TestCase
 
     public function test_a_code_completes_a_pending_sign_up_without_its_password(): void
     {
-        $handle = $this->register('ada@example.com', ['name' => 'Ada L'])->json('data.handle');
+        config(['magic-starter.auth.phone' => true]);
+        $handle = $this->register('ada@example.com', ['name' => 'Ada L', 'phone' => '+905551112233'])
+            ->json('data.handle');
         $link = $this->mailTo('ada@example.com')->link;
         Cache::put(CacheOtpVerifier::key('ada@example.com'), '123456', 600);
 
@@ -491,6 +567,7 @@ final class PendingSignUpTest extends TestCase
 
         $user = PendingSignUpTestUser::query()->sole();
         $this->assertNull($user->password);
+        $this->assertNull($user->phone);
         $this->assertNotNull($user->email_verified_at);
         $this->assertInvalidHandle($this->claimSession($handle));
         $this->open($link)->assertStatus(422);
@@ -571,6 +648,19 @@ final class PendingSignUpTest extends TestCase
 
             $this->postJson('/auth/pending-sign-up/resend', ['handle' => $handle])->assertStatus(429);
         }
+    }
+
+    public function test_a_resend_counts_against_the_address_of_its_sign_up_alone(): void
+    {
+        config(['magic-starter.pending_sign_up.mails_per_address_per_day' => 2]);
+        $handle = $this->register('ada@example.com')->json('data.handle');
+        $resend = fn (string $email): TestResponse => $this->postJson('/auth/pending-sign-up/resend', [
+            'handle' => $handle,
+            'email' => $email,
+        ]);
+
+        $resend('one@example.com')->assertStatus(202);
+        $resend('two@example.com')->assertStatus(429);
     }
 
     public function test_one_network_address_asks_for_a_limited_number_of_mails_an_hour(): void

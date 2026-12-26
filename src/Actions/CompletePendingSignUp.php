@@ -7,7 +7,6 @@ use AnilcanCakir\MagicStarter\Contracts\CreatesUsers;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\PendingSignUp;
 use AnilcanCakir\MagicStarter\Support\PendingSignUps;
-use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use AnilcanCakir\MagicStarter\Support\TeamKey;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Events\Verified;
@@ -16,6 +15,7 @@ use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -57,8 +57,7 @@ class CompletePendingSignUp implements CompletesPendingSignUps
                 return true;
             }
 
-            // The handle stays, so whoever waits on the other device can swap it for a session once.
-            return $this->complete($signUp, $rows, $signUp->password, keepHandle: true) ?? false;
+            return $this->complete($signUp, $rows, $signUp->password, byLink: true) ?? false;
         });
 
         return $outcome instanceof Authenticatable ? $this->announce($outcome) : $outcome;
@@ -84,7 +83,7 @@ class CompletePendingSignUp implements CompletesPendingSignUps
                 return null;
             }
 
-            return $this->complete($signUp, $rows, $hash, keepHandle: false);
+            return $this->complete($signUp, $rows, $hash, byLink: false);
         });
 
         if (! $user instanceof Authenticatable) {
@@ -102,7 +101,7 @@ class CompletePendingSignUp implements CompletesPendingSignUps
             $signUp = $rows->whereNull('completed_at')->sortByDesc('created_at')->first();
 
             return $signUp instanceof PendingSignUp
-                ? $this->complete($signUp, $rows, null, keepHandle: false)
+                ? $this->complete($signUp, $rows, null, byLink: false)
                 : null;
         });
 
@@ -127,8 +126,9 @@ class CompletePendingSignUp implements CompletesPendingSignUps
     /**
      * Create the account of one sign-up and end the others of its address.
      *
-     * Only the mailbox owner can prove an address by a reset or a code, and may not be who started the sign-up: then
-     * no handle of the address opens a session.
+     * The link is the registrant's own proof, so its handle stays for one swap. Only the mailbox owner can prove an
+     * address by a reset or a code, and may not be who started the sign-up: then every handle of the address ends,
+     * whether or not an account held it, and no sign-in credential the registration chose reaches the account.
      *
      * @param  Collection<int, PendingSignUp>  $rows  Every sign-up of the address, locked.
      * @return Authenticatable|null Null when an account holds the address already.
@@ -137,14 +137,16 @@ class CompletePendingSignUp implements CompletesPendingSignUps
         PendingSignUp $signUp,
         Collection $rows,
         ?string $passwordHash,
-        bool $keepHandle,
+        bool $byLink,
     ): ?Authenticatable {
-        $user = PendingSignUps::isUsed($signUp->email) ? null : $this->create($signUp, $passwordHash);
+        $user = PendingSignUps::isUsed($signUp->email)
+            ? null
+            : $this->create($signUp, $passwordHash, $byLink);
 
         foreach ($rows as $row) {
             $row->forceFill([
-                'link_hash' => $user !== null && $row->is($signUp) && $keepHandle ? $row->link_hash : null,
-                'handle_hash' => $user !== null && ! $keepHandle ? null : $row->handle_hash,
+                'link_hash' => $user !== null && $byLink && $row->is($signUp) ? $row->link_hash : null,
+                'handle_hash' => $byLink ? $row->handle_hash : null,
                 'reset_hash' => null,
                 'reset_expires_at' => null,
             ])->save();
@@ -154,7 +156,7 @@ class CompletePendingSignUp implements CompletesPendingSignUps
             $signUp->forceFill([
                 'completed_at' => Carbon::now(),
                 'user_id' => $user->getAuthIdentifier(),
-                'stamp' => SignInStamp::of($user),
+                'stamp' => PendingSignUps::stampOf($user),
                 'password' => null,
                 'input' => null,
             ])->save();
@@ -168,11 +170,12 @@ class CompletePendingSignUp implements CompletesPendingSignUps
      *
      * The write has a savepoint of its own, so an account another request made just now leaves the lock in place.
      */
-    private function create(PendingSignUp $signUp, ?string $passwordHash): ?Authenticatable
+    private function create(PendingSignUp $signUp, ?string $passwordHash, bool $byLink): ?Authenticatable
     {
         $placeholder = 'Aa1-' . Str::random(40);
         $input = [
-            ...$signUp->input ?? [],
+            // Without the link, the phone (a way to sign in) and the newsletter consent are not the owner's to take.
+            ...Arr::except($signUp->input ?? [], $byLink ? [] : ['phone', 'subscribe_newsletter']),
             'email' => $signUp->email,
             'password' => $placeholder,
             'password_confirmation' => $placeholder,

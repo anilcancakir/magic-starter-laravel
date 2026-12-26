@@ -141,7 +141,7 @@ class RegisterRequest extends FormRequest
      * The invitation this registration answers, when it is one the registering address may use: its token reached
      * that mailbox, so the address needs no other proof.
      *
-     * Null without the teams feature, for an unknown or expired token, and for an invitation sent to another address
+     * Null without the teams feature, where only the phone signs in, for an unknown or expired token, and for an invitation sent to another address
      * (compared ignoring case).
      */
     public function provingInvitation(): ?Model
@@ -149,7 +149,12 @@ class RegisterRequest extends FormRequest
         $token = $this->input('invitation');
         $email = $this->input('email');
 
-        if (! Features::hasTeamFeatures() || ! is_string($token) || ! is_string($email)) {
+        // Where the phone alone signs in, an email has no rule and is not read.
+        if (! Features::hasTeamFeatures()
+            || (Features::phoneIdentity() && ! Features::emailIdentity())
+            || ! is_string($token)
+            || ! is_string($email)
+        ) {
             return null;
         }
 

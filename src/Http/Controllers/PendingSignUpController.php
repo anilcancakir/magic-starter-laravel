@@ -9,7 +9,6 @@ use AnilcanCakir\MagicStarter\Http\Requests\ChangePendingSignUpEmailRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\PendingSignUpRequest;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Support\PendingSignUps;
-use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
@@ -76,7 +75,7 @@ class PendingSignUpController
 
         if (! $user instanceof Model
             || ! $user instanceof Authenticatable
-            || ! SignInStamp::matches($user, $signUp->stamp)
+            || ! hash_equals((string) $signUp->stamp, PendingSignUps::stampOf($user))
         ) {
             return $this->invalidHandle();
         }

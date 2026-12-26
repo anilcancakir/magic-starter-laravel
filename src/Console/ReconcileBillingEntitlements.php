@@ -273,8 +273,7 @@ class ReconcileBillingEntitlements extends Command
                 ->chunkById(self::CHUNK_SIZE, function (Collection $billables): void {
                     /** @var Collection<int, Model> $billables */
                     foreach ($billables as $billable) {
-                        $this->walked++;
-                        $this->reconcileStoreRail($billable);
+                        $this->reconcile($billable, fromStore: true);
                     }
                 });
         }
@@ -527,14 +526,14 @@ class ReconcileBillingEntitlements extends Command
      * changes that landed, while a dropped claim is reported by the action's own
      * warning with the rule that dropped it.
      */
-    protected function reconcile(Model $billable): void
+    protected function reconcile(Model $billable, bool $fromStore = false): void
     {
         $this->walked++;
 
         $provider = BillingProvider::fromWire($this->stringAttribute($billable, 'plan_provider'));
         $before = $this->entitlementSnapshot($billable);
 
-        $read = $provider->isStore()
+        $read = $fromStore || $provider->isStore()
             ? $this->reconcileStoreRail($billable)
             : $this->reconcileStripeRail($billable);
 

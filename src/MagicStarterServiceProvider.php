@@ -1571,15 +1571,14 @@ class MagicStarterServiceProvider extends ServiceProvider
                 return Limit::none();
             }
 
-            $email = trim($this->inputKey($request, 'email'));
-            $handle = $this->inputKey($request, 'handle');
+            // A resend mails the sign-up's own address, whatever else the body names.
+            $isResend = $request->routeIs(Support\PendingSignUps::RESEND_ROUTE);
+            $email = $isResend
+                ? (string) $this->app->make(Support\PendingSignUps::class)
+                    ->find($this->inputKey($request, 'handle'))?->email
+                : trim($this->inputKey($request, 'email'));
 
-            // A resend names its address by the handle alone.
-            if ($email === '' && $handle !== '') {
-                $email = (string) $this->app->make(Support\PendingSignUps::class)->find($handle)?->email;
-            }
-
-            if ($email === '' && $handle === '') {
+            if ($email === '' && ! $isResend) {
                 return Limit::none();
             }
 

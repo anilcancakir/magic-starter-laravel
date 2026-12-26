@@ -302,13 +302,21 @@ class SyncRevenueCatEntitlement implements ShouldQueue
             ? trim((string) $this->event['app_user_id'])
             : null;
 
+        $named = [];
+
         foreach ($this->appUserIds() as $appUserId) {
             $billable = $this->resolveBillable($appUserId, allowAliasFallback: $appUserId === $primary);
 
-            if (! $billable instanceof Model) {
-                continue;
+            if ($billable instanceof Model) {
+                $named[] = [$billable, $appUserId];
             }
+        }
 
+        // In one order whoever asks: inside the webhook's transaction a row stays locked until the last one is
+        // written, and two deliveries naming the same two billables would otherwise wait on each other.
+        usort($named, fn (array $a, array $b): int => strcmp(self::lockKey($a[0]), self::lockKey($b[0])));
+
+        foreach ($named as [$billable, $appUserId]) {
             $subscriber = $this->syncSubscriber($billable, $appUserId, $revenueCat, $writeEntitlement);
 
             $this->recordTransactions($billable, $subscriber);

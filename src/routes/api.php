@@ -49,6 +49,7 @@ use AnilcanCakir\MagicStarter\Http\Controllers\TwoFactorRecoveryCodeController;
 use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
 use AnilcanCakir\MagicStarter\Http\Middleware\RequireTokenAbility;
 use AnilcanCakir\MagicStarter\Support\PendingSignUps;
+use Illuminate\Foundation\Http\Middleware\InvokeDeferredCallbacks;
 use Illuminate\Support\Facades\Route;
 
 // Every route below carries the host's own middleware, and the default is none.
@@ -112,7 +113,8 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
         if (Features::hasPendingSignUpFeatures()) {
             Route::prefix('auth/pending-sign-up')->group(function (): void {
                 Route::middleware(['throttle:magic-starter-pending-sign-up'])->group(function (): void {
-                    Route::post('resend', [PendingSignUpController::class, 'resend']);
+                    Route::post('resend', [PendingSignUpController::class, 'resend'])
+                        ->name(PendingSignUps::RESEND_ROUTE);
                     Route::put('/', [PendingSignUpController::class, 'changeEmail']);
                 });
                 Route::middleware(['throttle:magic-starter-pending-sign-up-session'])->group(function (): void {
@@ -137,7 +139,10 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
         }
 
         Route::prefix('auth')->middleware(['throttle:magic-starter-auth-password-reset'])->group(function (): void {
-            Route::post('forgot-password', [PasswordResetController::class, 'sendResetLinkEmail']);
+            // With a sign-up that waits the mail is deferred, and only this middleware runs deferred work: an
+            // application with its own HTTP kernel may not have it globally.
+            Route::post('forgot-password', [PasswordResetController::class, 'sendResetLinkEmail'])
+                ->middleware(Features::hasPendingSignUpFeatures() ? [InvokeDeferredCallbacks::class] : []);
             Route::post('reset-password', [PasswordResetController::class, 'reset']);
             Route::post('reset-password/check', [PasswordResetController::class, 'check']);
         });
