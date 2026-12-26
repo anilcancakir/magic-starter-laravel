@@ -278,6 +278,23 @@ class ReconcileBillingEntitlementsTest extends TestCase
         $this->assertSame('price_business', $billable->getAttribute('plan_product_id'));
     }
 
+    public function test_a_revocation_is_dated_by_the_end_cashier_recorded(): void
+    {
+        $billable = $this->makeBillable([
+            'plan' => 'business',
+            'plan_status' => PlanStatus::ACTIVE->value,
+            'plan_provider' => BillingProvider::STRIPE->value,
+            'plan_source_event_at' => $this->grantedAt()->subDay(),
+        ]);
+        $endsAt = $this->grantedAt()->subHours(6);
+        $this->makeSubscription($billable, 'price_business', status: 'canceled', endsAt: $endsAt);
+
+        $this->artisan(ReconcileBillingEntitlements::NAME)->assertExitCode(0)->run();
+
+        $row = BillingEvent::query()->where('type', BillingEventType::ENTITLEMENT_APPLIED)->sole();
+        $this->assertSame($endsAt->toIso8601ZuluString(), $row->properties['ended_at']);
+    }
+
     /**
      * A local row that says the subscription finished revokes the tier, and
      * revokes it by NULLING it.
@@ -298,23 +315,6 @@ class ReconcileBillingEntitlementsTest extends TestCase
      * that mutation was invisible in this file, because every other scenario
      * either converges a tier or declines to walk at all.
      */
-    public function test_a_revocation_is_dated_by_the_end_cashier_recorded(): void
-    {
-        $billable = $this->makeBillable([
-            'plan' => 'business',
-            'plan_status' => PlanStatus::ACTIVE->value,
-            'plan_provider' => BillingProvider::STRIPE->value,
-            'plan_source_event_at' => $this->grantedAt()->subDay(),
-        ]);
-        $endsAt = $this->grantedAt()->subHours(6);
-        $this->makeSubscription($billable, 'price_business', status: 'canceled', endsAt: $endsAt);
-
-        $this->artisan(ReconcileBillingEntitlements::NAME)->assertExitCode(0)->run();
-
-        $row = BillingEvent::query()->where('type', BillingEventType::ENTITLEMENT_APPLIED)->sole();
-        $this->assertSame($endsAt->toIso8601ZuluString(), $row->properties['ended_at']);
-    }
-
     public function test_a_finished_local_subscription_revokes_the_tier_and_nulls_it(): void
     {
         $billable = $this->makeBillable([

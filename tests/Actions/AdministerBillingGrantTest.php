@@ -474,6 +474,7 @@ class AdministerBillingGrantTest extends TestCase
             ])),
         ]);
 
+        $this->freezeSecond();
         $this->administer()->revoke($this->operator(), $billable, 'Sandbox tester');
 
         $billable->refresh();
@@ -484,6 +485,7 @@ class AdministerBillingGrantTest extends TestCase
         $revocation = CapturingEntitlementWriter::$writes[0];
         $this->assertTrue($revocation->authoritative);
         $this->assertSame(BillingSource::ADMIN, $revocation->source);
+        $this->assertTrue($revocation->endedAt?->equalTo(CarbonImmutable::now()));
 
         $revoked = $this->eventsOf(BillingEventType::GRANT_REVOKED);
         $this->assertCount(1, $revoked);
