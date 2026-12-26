@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-27
+
 ### Added
 
 - **The app learns about a social sign-up in the request that carries its sign-up fields.** `UserRegisteredFromProvider` (`$user`, `$provider`, `$request`) is dispatched at most once per account a social sign-in creates: with the token request in the native flow, and with the code exchange in the browser flow, so a field such as a referral code can be read from the request. The fields come from an unauthenticated client; the package neither validates nor stores them, and a password sign-up keeps going through `CreatesUsers`. A listener that throws is reported and the person is still signed in. `SocialFlowStore::mintCode()` gains an optional `registeredWith`. Nothing changes without a listener, and no route, response or migration changes. A listener reads and validates it:
