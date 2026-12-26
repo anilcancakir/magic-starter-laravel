@@ -289,6 +289,8 @@ class InstallCommand extends Command
             'create_billing_trials_table.php',
             'create_billing_events_table.php',
             'create_billing_grants_table.php',
+            // Ships with billing; the `plan-time` feature that reads it is switched on by hand.
+            'create_billing_plan_time_table.php',
             'add_billing_currency_to_billable_table.php',
             'add_plan_charging_provider_to_billable_table.php',
             'add_entitlement_provenance_to_billable_table.php',

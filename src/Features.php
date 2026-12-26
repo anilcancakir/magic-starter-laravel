@@ -485,6 +485,22 @@ class Features
     }
 
     /**
+     * Enable local trials and earned plan months. Needs billing.
+     */
+    public static function planTime(): string
+    {
+        return 'plan-time';
+    }
+
+    /**
+     * Determine whether local trials and earned months are enabled.
+     */
+    public static function hasPlanTimeFeatures(): bool
+    {
+        return static::enabled(static::planTime()) && static::hasBillingFeatures();
+    }
+
+    /**
      * Determine whether the billing entitlement feature is enabled.
      */
     public static function hasBillingFeatures(): bool

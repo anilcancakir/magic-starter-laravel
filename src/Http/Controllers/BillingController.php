@@ -1001,7 +1001,7 @@ class BillingController
     {
         $holdsPaidTier = $this->holdsPaidTier(
             $this->stringAttribute($billable, 'plan'),
-            PlanStatus::fromWire($this->stringAttribute($billable, 'plan_status')),
+            $this->effectivePlanStatus($billable),
         );
 
         return ! $holdsPaidTier && Gate::forUser($request->user())->allows('manageBilling', $billable);

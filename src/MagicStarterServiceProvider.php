@@ -205,6 +205,10 @@ class MagicStarterServiceProvider extends ServiceProvider
         // own before switching the panel's billing actions on.
         $this->app->bind(Contracts\AdministersBilling::class, Actions\AdministerBilling::class);
 
+        // Local trials and earned months; the actions refuse while the feature is off.
+        $this->app->bind(Contracts\StartsLocalTrials::class, Actions\StartLocalTrial::class);
+        $this->app->bind(Contracts\EarnsPlanTime::class, Actions\EarnPlanTime::class);
+
         // Which web currency a caller is shown and charged in. Unconditional
         // like the two above: an adopter replaces the rule before switching
         // billing on, not after.
@@ -473,6 +477,12 @@ class MagicStarterServiceProvider extends ServiceProvider
                     BillingDoctorCommand::class,
                 ]);
             }
+        }
+
+        // 3.45. Earned months begin when a subscription ends and wait when one
+        //       starts: both arrive as an applied entitlement.
+        if (Features::hasPlanTimeFeatures()) {
+            Event::listen(Events\Billing\EntitlementApplied::class, Listeners\SettlePlanTime::class);
         }
 
         // 3.5. Auto-gate notification channels when notification feature is enabled.

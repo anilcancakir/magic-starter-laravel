@@ -26,4 +26,7 @@ enum BillingSource: string
 
     /** An operator action in the admin panel. */
     case ADMIN = 'admin';
+
+    /** A local trial or earned months, started by the application or settling by themselves. */
+    case PLAN_TIME = 'plan_time';
 }

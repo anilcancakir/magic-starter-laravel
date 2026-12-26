@@ -247,11 +247,17 @@ class BillingEventTest extends TestCase
                 'entitlement_synced',
                 'campaign_code_refused',
                 'campaign_redeemed',
+                'local_trial_started',
+                'plan_time_earned',
+                'plan_time_started',
+                'plan_time_paused',
+                'plan_time_ended',
+                'plan_time_taken_back',
             ],
             array_map(static fn (BillingEventType $type): string => $type->value, BillingEventType::cases()),
         );
         $this->assertSame(
-            ['webhook', 'reconcile', 'request', 'trial_check', 'admin'],
+            ['webhook', 'reconcile', 'request', 'trial_check', 'admin', 'plan_time'],
             array_map(static fn (BillingSource $source): string => $source->value, BillingSource::cases()),
         );
     }

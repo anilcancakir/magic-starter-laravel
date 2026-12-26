@@ -7,6 +7,7 @@ use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\BillingEvent;
 use AnilcanCakir\MagicStarter\Models\BillingGrant;
+use AnilcanCakir\MagicStarter\Models\BillingPlanTime;
 use AnilcanCakir\MagicStarter\Models\BillingTrial;
 use AnilcanCakir\MagicStarter\Support\BillingCatalogue;
 use AnilcanCakir\MagicStarter\Support\BillingManifest;
@@ -117,6 +118,7 @@ class BillingDoctorCommand extends Command
             $this->checkTrialsTable();
             $this->checkBillingEventsTable();
             $this->checkBillingGrantsTable();
+            $this->checkPlanTime();
             $this->checkBillingCurrencyColumn();
             $this->checkSandboxAllowlist();
             $this->checkStripeTestMode();
@@ -510,6 +512,59 @@ class BillingDoctorCommand extends Command
                 . 'publish the package migration create_billing_grants_table.php and migrate.',
                 $model->getTable(),
             ));
+    }
+
+    /**
+     * With the `plan-time` feature on: its table, and the local trial the
+     * config describes. Silent with the feature off.
+     */
+    private function checkPlanTime(): void
+    {
+        if (! Features::hasPlanTimeFeatures()) {
+            return;
+        }
+
+        $model = new BillingPlanTime;
+
+        try {
+            $exists = $model->getConnection()->getSchemaBuilder()->hasTable($model->getTable());
+        } catch (Throwable $failure) {
+            $this->check('schema.billing_plan_time', self::WARNING, sprintf(
+                'The %s table could not be looked for (%s), so plan time was not checked.',
+                $model->getTable(),
+                class_basename($failure),
+            ));
+
+            return;
+        }
+
+        $exists
+            ? $this->check('schema.billing_plan_time', self::OK, "The {$model->getTable()} table exists.")
+            : $this->check('schema.billing_plan_time', self::ERROR, sprintf(
+                'The %s table is missing, so no local trial or earned month can be recorded; '
+                . 'publish the package migration create_billing_plan_time_table.php and migrate.',
+                $model->getTable(),
+            ));
+
+        $this->checkLocalTrial();
+    }
+
+    private function checkLocalTrial(): void
+    {
+        $plan = config('magic-starter.billing.local_trial.plan');
+
+        if ($plan === null || $plan === '') {
+            $this->check('billing.local_trial', self::WARNING, 'No local trial plan is set, so none can start; '
+                . 'set magic-starter.billing.local_trial.plan if the application offers one.');
+
+            return;
+        }
+
+        in_array($plan, BillingCatalogue::tierOrder(), true)
+            && (int) config('magic-starter.billing.local_trial.days') >= 1
+            ? $this->check('billing.local_trial', self::OK, 'The local trial names a tier and a length.')
+            : $this->check('billing.local_trial', self::ERROR, 'magic-starter.billing.local_trial needs a plan of '
+                . 'the tier order and at least one day.');
     }
 
     /**

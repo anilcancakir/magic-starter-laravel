@@ -14,6 +14,12 @@ use AnilcanCakir\MagicStarter\Events\Billing\GrantAdded;
 use AnilcanCakir\MagicStarter\Events\Billing\GrantExpired;
 use AnilcanCakir\MagicStarter\Events\Billing\GrantRevoked;
 use AnilcanCakir\MagicStarter\Events\Billing\InvoiceRefunded;
+use AnilcanCakir\MagicStarter\Events\Billing\LocalTrialStarted;
+use AnilcanCakir\MagicStarter\Events\Billing\PlanTimeEarned;
+use AnilcanCakir\MagicStarter\Events\Billing\PlanTimeEnded;
+use AnilcanCakir\MagicStarter\Events\Billing\PlanTimePaused;
+use AnilcanCakir\MagicStarter\Events\Billing\PlanTimeStarted;
+use AnilcanCakir\MagicStarter\Events\Billing\PlanTimeTakenBack;
 use AnilcanCakir\MagicStarter\Events\Billing\PortalOpened;
 use AnilcanCakir\MagicStarter\Events\Billing\RequestRefused;
 use AnilcanCakir\MagicStarter\Events\Billing\SubscriptionCancelled;
@@ -86,6 +92,24 @@ enum BillingEventType: string
     /** A checkout that carried a campaign's promotion code completed; a $0 trial checkout counts too. */
     case CAMPAIGN_REDEEMED = 'campaign_redeemed';
 
+    /** A local trial was started, with no card and no store. */
+    case LOCAL_TRIAL_STARTED = 'local_trial_started';
+
+    /** Months of a plan were recorded for a billable. */
+    case PLAN_TIME_EARNED = 'plan_time_earned';
+
+    /** Waiting months began. */
+    case PLAN_TIME_STARTED = 'plan_time_started';
+
+    /** Running months went back to waiting behind a subscription or a grant. */
+    case PLAN_TIME_PAUSED = 'plan_time_paused';
+
+    /** A trial or an earned month ran out, or a trial was replaced. */
+    case PLAN_TIME_ENDED = 'plan_time_ended';
+
+    /** An operator took a trial or an earned month back. */
+    case PLAN_TIME_TAKEN_BACK = 'plan_time_taken_back';
+
     /**
      * True when the outcome is the package saying no, which is the subset an
      * operator alerts on.
@@ -114,7 +138,13 @@ enum BillingEventType: string
             self::SUBSCRIPTION_RESUMED,
             self::INVOICE_REFUNDED,
             self::ENTITLEMENT_SYNCED,
-            self::CAMPAIGN_REDEEMED => false,
+            self::CAMPAIGN_REDEEMED,
+            self::LOCAL_TRIAL_STARTED,
+            self::PLAN_TIME_EARNED,
+            self::PLAN_TIME_STARTED,
+            self::PLAN_TIME_PAUSED,
+            self::PLAN_TIME_ENDED,
+            self::PLAN_TIME_TAKEN_BACK => false,
         };
     }
 
@@ -148,6 +178,12 @@ enum BillingEventType: string
             self::ENTITLEMENT_SYNCED => EntitlementSynced::class,
             self::CAMPAIGN_CODE_REFUSED => CampaignCodeRefused::class,
             self::CAMPAIGN_REDEEMED => CampaignRedeemed::class,
+            self::LOCAL_TRIAL_STARTED => LocalTrialStarted::class,
+            self::PLAN_TIME_EARNED => PlanTimeEarned::class,
+            self::PLAN_TIME_STARTED => PlanTimeStarted::class,
+            self::PLAN_TIME_PAUSED => PlanTimePaused::class,
+            self::PLAN_TIME_ENDED => PlanTimeEnded::class,
+            self::PLAN_TIME_TAKEN_BACK => PlanTimeTakenBack::class,
         };
     }
 }
