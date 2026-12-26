@@ -1246,7 +1246,19 @@ class SyncRevenueCatEntitlement implements ShouldQueue
      */
     protected function storeEndOfAccess(Model $billable, ?array $latest): ?CarbonInterface
     {
-        $recorded = $this->dateAttribute($billable, 'plan_current_period_end');
+        // The revocation overwrites this column, so one that cannot be read must not stop it.
+        try {
+            $recorded = $this->dateAttribute($billable, 'plan_current_period_end');
+        } catch (InvalidFormatException $exception) {
+            BillingLog::warning('A stored period end could not be read; the loss is dated by its report.', [
+                'billable_id' => $billable->getKey(),
+                'reason' => 'unreadable_stored_entitlement',
+                'exception' => $exception->getMessage(),
+            ]);
+
+            return null;
+        }
+
         $expired = $this->instant($latest['expires_date'] ?? null);
         $graceEnded = $this->instant($latest['grace_period_expires_date'] ?? null);
         $end = $graceEnded !== null && $expired?->lessThan($graceEnded) ? $graceEnded : $expired;

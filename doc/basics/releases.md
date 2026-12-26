@@ -106,7 +106,7 @@ An app that promises its notes in every language it ships can hold a published r
 ],
 ```
 
-With it on, a release saved as `published` needs a text for every entry of `supported_locales` on every item. The check is part of `CreatesAppReleases` and `UpdatesAppReleases`, so a seeder or a command of yours is held to it like the panel; a refusal is a `ValidationException` naming each missing field by its list position, such as `items.1.text.en`. In the panel, choosing `published` marks the other locales as required and shows the message beside each empty field.
+With it on, a release saved as `published` needs a text for every entry of `supported_locales` on every item. The check is part of `CreatesAppReleases` and `UpdatesAppReleases`, so a seeder or a command of yours that writes through them is held to it like the panel (a direct `AppRelease::create()` is not checked); a refusal is a `ValidationException` naming each missing field by its list position, such as `items.1.text.en`. In the panel, choosing `published` marks the other locales as required and shows the message beside each empty field.
 
 A draft may keep its gaps, and publishing it is when they are asked for. Turning the key on changes no stored release: one already published with a gap needs the missing texts at its next save.
 

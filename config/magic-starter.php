@@ -1765,9 +1765,10 @@ return [
     |
     | `require_all_locales`, off by default, holds a published release to every
     | entry of `supported_locales`: each item needs a text in each of them, or
-    | the save is refused, from the panel and from your own code. A draft may
-    | keep its gaps. A release already published with a gap stays as it is and
-    | needs the missing texts at its next save.
+    | the save is refused, from the panel and from code of yours that goes
+    | through the create and update contracts. A draft may keep its gaps. A
+    | release already published with a gap stays as it is and needs the
+    | missing texts at its next save.
     |
     */
 

@@ -892,6 +892,30 @@ class SyncRevenueCatEntitlementTest extends TestCase
     }
 
     /**
+     * The revocation overwrites the column that cannot be read, so dating the loss must not stop it.
+     */
+    public function test_an_unreadable_stored_period_end_does_not_stop_the_revocation(): void
+    {
+        $billable = $this->makeBillable([
+            'plan' => 'business',
+            'plan_status' => PlanStatus::ACTIVE->value,
+            'plan_provider' => BillingProvider::APP_STORE->value,
+        ]);
+        DB::table('users')->where('id', $billable->getKey())->update(['plan_current_period_end' => 'not a date']);
+        $this->fakeAuthoritativeReads([
+            (string) $billable->getKey() => $this->subscriber([
+                self::APP_STORE_BUSINESS => $this->subscription([
+                    'expires_date' => $this->grantedAt()->subDay()->toIso8601ZuluString(),
+                ]),
+            ]),
+        ]);
+
+        $this->sync($this->event('EXPIRATION', $billable));
+
+        $this->assertNull($billable->refresh()->getAttribute('plan'));
+    }
+
+    /**
      * A live purchase writes the tier its product maps to, THROUGH the contract.
      *
      * The recorded claim is the half a column assertion cannot make: a feeder
