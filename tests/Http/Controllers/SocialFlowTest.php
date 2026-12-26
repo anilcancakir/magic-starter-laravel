@@ -37,6 +37,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
@@ -46,6 +47,7 @@ use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\SocialiteServiceProvider;
 use Laravel\Socialite\Two\GoogleProvider;
 use Psr\Http\Message\RequestInterface;
+use RuntimeException;
 use SocialiteProviders\Manager\Config;
 use SocialiteProviders\Microsoft\Provider as MicrosoftProvider;
 
@@ -855,9 +857,6 @@ class SocialFlowTest extends TestCase
         $this->assertTrue($confirmations->consume($user, $confirmations->mint($user)));
     }
 
-    /**
-     * Point GitHub, Microsoft and Apple at the harness without production code knowing about it.
-     */
     public function test_a_browser_sign_up_dispatches_the_event_once_with_the_exchange_request(): void
     {
         Event::fake([UserRegisteredFromProvider::class]);
@@ -1037,6 +1036,24 @@ class SocialFlowTest extends TestCase
         Event::assertNotDispatched(UserRegisteredFromProvider::class);
     }
 
+    public function test_a_throwing_sign_up_listener_is_reported_and_the_exchange_still_signs_in(): void
+    {
+        Exceptions::fake();
+        Event::listen(UserRegisteredFromProvider::class, function (): void {
+            throw new RuntimeException('The referral service is down.');
+        });
+        [$verifier, $challenge] = $this->pkce();
+        $code = $this->locationQuery($this->landOnCallback($this->providerRedirect('github', $challenge)))['code'];
+
+        $exchange = $this->exchange($code, $verifier);
+
+        $exchange->assertOk();
+        $this->assertNotEmpty($exchange->json('data.token'));
+        Exceptions::assertReported(
+            fn (RuntimeException $exception): bool => $exception->getMessage() === 'The referral service is down.',
+        );
+    }
+
     private function bindCreator(Closure $create): void
     {
         $this->app->bind(
@@ -1053,6 +1070,9 @@ class SocialFlowTest extends TestCase
         );
     }
 
+    /**
+     * Point GitHub, Microsoft and Apple at the harness without production code knowing about it.
+     */
     private function pointProvidersAtTheHarness(): void
     {
         $harness = $this->harness;

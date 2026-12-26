@@ -435,17 +435,20 @@ Event::listen(UserRegisteredFromProvider::class, function (UserRegisteredFromPro
 > [!WARNING]
 > The fields come from an unauthenticated client, and the package neither validates nor stores them. Validate every value you read, and never take an attribute name from the request.
 
-It fires once per created account, before the sign-in response is built:
+It fires at most once per created account, before the sign-in response is built:
 
 | Flow | Fires |
 |:-----|:------|
 | Native token endpoint | With the token request. |
 | Browser flow | With the exchange request, once the code is redeemed with its verifier. The redirect and callback carry none of your fields. |
 
-It does not fire for a linked account, a [claimed account](#claiming-an-unverified-account), a connect or a confirm, or for the second of two first sign-ins racing each other. A browser flow whose code is never redeemed fires nothing, and the next sign-in finds a linked account, so it fires nothing either. A password sign-up does not fire it: its fields reach `CreatesUsers`, see [Fields of Your Own](profile.md#fields-of-your-own).
+It does not fire for a linked account, a [claimed account](#claiming-an-unverified-account), a connect or a confirm, or for the second of two first sign-ins racing each other. A browser flow whose code is never redeemed, or a request that fails after creating the account, fires nothing, and the next sign-in finds a linked account, so it fires nothing either. A password sign-up does not fire it: its fields reach `CreatesUsers`, see [Fields of Your Own](profile.md#fields-of-your-own).
 
 - The listener runs synchronously. It cannot be queued, because the request cannot be serialised: queue a job with the values you read.
-- What it throws is reported through `report()` and the person is still signed in, since the account exists and the ID token or code is spent. Listeners registered after it do not run. Laravel does not report a `ValidationException` or an `HttpException`, so use `Validator::fails()` as above: `validate()` would fail without a trace.
+- What it throws is reported through `report()` and the person is still signed in, since the account exists and the ID token or code is spent. Listeners registered after it do not run. An exception Laravel does not report, such as a `ValidationException`, an `HttpException` or a `ModelNotFoundException`, leaves no trace, so use `Validator::fails()` as above: `validate()` would fail silently.
+- A reported `QueryException` carries the values it bound. Catch database errors in the listener when a field must not reach your log.
+- With Laravel 13's `FormRequest::failOnUnknownFields()` on, both requests refuse a field of yours with a 422, so leave it off to send one.
+- On the native Apple endpoint a field named `user` is removed before the event: give yours another name.
 - Overriding `CreatesUsersFromProvider` needs nothing, as long as it answers only with accounts it created and throws when it loses a race. An override of `ResolvesSocialUsers` keeps the event by delegating to `ResolveSocialUser` with the same `Request` instance and answering with the user it returned.
 
 ---
