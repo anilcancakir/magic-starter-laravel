@@ -14,10 +14,10 @@ use LogicException;
  * Months of a plan a billable earned from the application.
  *
  * Without a paid subscription they begin at once, behind any manual grant or
- * local trial still running. While a paid rail grants they wait, and they begin
- * by themselves once it has ended. Somebody who subscribes while earned time
- * runs keeps the rest, which waits again. Available while
- * `Features::planTime()` is on.
+ * local trial still running. While a paid rail grants, or a store plan is
+ * paused, they wait, and they begin by themselves once it has ended. Somebody
+ * who subscribes while earned time runs keeps the rest, which waits again.
+ * Available while `Features::planTime()` is on.
  */
 interface EarnsPlanTime
 {

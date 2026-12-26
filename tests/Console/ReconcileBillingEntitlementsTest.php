@@ -438,6 +438,32 @@ class ReconcileBillingEntitlementsTest extends TestCase
         Log::shouldNotHaveReceived('warning');
     }
 
+    public function test_a_subject_whose_record_is_plan_time_is_asked_for_one_off_purchases(): void
+    {
+        config(['magic-starter.features' => [Features::billing(), Features::planTime()]]);
+        $ledger = new StoreTransactionLedger;
+        $this->app->instance(RecordsStoreTransaction::class, $ledger);
+        $this->sellAConsumable();
+        $buyer = $this->makeBillable([
+            'plan' => 'pro',
+            'plan_status' => PlanStatus::EXPIRED->value,
+            'plan_provider' => BillingProvider::MANUAL->value,
+            'plan_product_id' => 'trial:1',
+        ]);
+        $read = $this->subscriber([]);
+        $read['subscriber']['non_subscriptions'] = ['2100_tokens' => [$this->oneOffPurchase()]];
+        $this->fakeAuthoritativeReads([(string) $buyer->getKey() => $read]);
+
+        $this->artisan(ReconcileBillingEntitlements::NAME)
+            ->expectsOutputToContain('Reconciled 1 billable(s): 0 corrected, 0 unreadable.')
+            ->assertExitCode(0)
+            ->run();
+
+        $this->assertCount(1, $ledger->transactions);
+        $this->assertSame('manual', $buyer->refresh()->getAttribute('plan_provider'));
+        $this->assertSame('trial:1', $buyer->getAttribute('plan_product_id'));
+    }
+
     public function test_a_subject_with_no_record_is_not_read_when_nothing_takes_its_purchases(): void
     {
         $this->sellAConsumable();

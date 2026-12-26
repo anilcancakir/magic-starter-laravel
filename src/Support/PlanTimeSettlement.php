@@ -27,9 +27,9 @@ use Illuminate\Support\Facades\DB;
  *
  * 1. Time that ran out is closed. A month closed before the news of a paid
  *    subscription that began inside it arrived gets the overlap back.
- * 2. While a paid rail, a manual grant or a plan the application wrote itself
- *    holds the record, a running earned month goes back to waiting with what is
- *    left of it, and a running trial ends.
+ * 2. While a paid rail, a paused store plan, a manual grant or a plan the
+ *    application wrote itself holds the record, a running earned month goes back
+ *    to waiting with what is left of it, and a running trial ends.
  * 3. Otherwise a running trial stays on the record, and waiting months start,
  *    consecutive months of one plan as one unbroken block, so no job has to
  *    run between them.

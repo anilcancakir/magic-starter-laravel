@@ -12,6 +12,7 @@ use AnilcanCakir\MagicStarter\Enums\BillingSource;
 use AnilcanCakir\MagicStarter\Enums\PlanStatus;
 use AnilcanCakir\MagicStarter\Enums\ProductType;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Models\BillingPlanTime;
 use AnilcanCakir\MagicStarter\Models\ProcessedWebhookEvent;
 use AnilcanCakir\MagicStarter\Support\BillingCatalogue;
 use AnilcanCakir\MagicStarter\Support\BillingEventRecorder;
@@ -390,8 +391,8 @@ class SyncRevenueCatEntitlement implements ShouldQueue
     }
 
     /**
-     * Whether a sweep read a subscriber with no subscription for a billable no rail ever wrote: there is nothing
-     * to grant or revoke, only perhaps one-off purchases to hand over.
+     * Whether a sweep read a subscriber with no subscription for a billable no rail ever wrote, or whose record
+     * is plan time's: there is nothing to grant or revoke, only perhaps one-off purchases to hand over.
      *
      * @param  array<string, mixed>  $subscriber
      */
@@ -399,7 +400,8 @@ class SyncRevenueCatEntitlement implements ShouldQueue
     {
         return $this->source === BillingSource::RECONCILE
             && ($subscriber['subscriptions'] ?? []) === []
-            && BillingProvider::fromWire($this->stringAttribute($billable, 'plan_provider')) === BillingProvider::NONE;
+            && (BillingProvider::fromWire($this->stringAttribute($billable, 'plan_provider')) === BillingProvider::NONE
+                || BillingPlanTime::ownsProductId((string) $this->stringAttribute($billable, 'plan_product_id')));
     }
 
     /**

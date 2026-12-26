@@ -19,8 +19,9 @@ interface StartsLocalTrials
     /**
      * Start the trial of `magic-starter.billing.local_trial` for the billable.
      *
-     * Nothing starts, and the trial is not used up, while a paid rail or a
-     * manual grant is active or earned months are still to run.
+     * Nothing starts, and the trial is not used up, while a paid rail, a manual
+     * grant or a plan the application wrote itself is active, a store plan is
+     * paused or earned months are still to run.
      *
      * @throws LogicException when the feature is off or the configured trial is invalid
      */

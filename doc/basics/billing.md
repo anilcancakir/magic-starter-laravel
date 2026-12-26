@@ -772,7 +772,7 @@ The job calls the recorder after it has written the entitlement. When yours thro
 
 - It carries no original transaction id and no quantity, and it cannot see a missed refund.
 - It cannot tell a one-off purchase shared by a family member from a paid one, because RevenueCat's subscriber read does not mark it.
-- It covers the billables whose `plan_provider` is `app_store` or `play_store`, and, so that somebody who only ever bought one-off products is reached, the billables with no record at all (no `plan_provider`, no local card subscription). The second group is read only when your recorder is bound and `billing.products` lists a `consumable` or `non_consumable` product with a `refs.app_store` or `refs.play`. It costs one RevenueCat read per such billable on every run, after the others, and RevenueCat creates a customer record for an id it has not seen. A billable on the Stripe rail or on a manual grant is not reached.
+- It covers the billables whose `plan_provider` is `app_store` or `play_store`, and, so that somebody who only ever bought one-off products is reached, the billables with no record at all (no `plan_provider`, no local card subscription), and with [plan time](#plan-time) on those whose record is a trial or an earned month. The second group is read only when your recorder is bound and `billing.products` lists a `consumable` or `non_consumable` product with a `refs.app_store` or `refs.play`. It costs one RevenueCat read per such billable on every run, after the others, and RevenueCat creates a customer record for an id it has not seen. A billable on the Stripe rail or on a manual grant is not reached.
 - It needs the store's own transaction id (`store_transaction_id`) on the purchase. One without it is logged as `unrecordable_transaction` and skipped, because RevenueCat's internal id would record the purchase twice.
 - Missed subscription renewals cannot be rebuilt: RevenueCat's subscriber read holds the latest period of a subscription and nothing before it.
 
@@ -873,7 +873,7 @@ Every billing outcome leaves one row in `billing_events` and dispatches one Lara
 | Column | Holds |
 |--------|-------|
 | `type` | What happened, one of the values below. Indexed. |
-| `source` | Which path acted: `webhook` (a Stripe or RevenueCat delivery), `reconcile` (`billing:reconcile`), `request` (an authenticated API call), `trial_check` (the queued card check), `admin` (an operator in the [admin panel](#admin-panel), or the hourly grant expiry), `system` (a grant your own code made with no operator, and its expiry: see [Manual grants](#manual-grants)). |
+| `source` | Which path acted: `webhook` (a Stripe or RevenueCat delivery), `reconcile` (`billing:reconcile`), `request` (an authenticated API call), `trial_check` (the queued card check), `admin` (an operator in the [admin panel](#admin-panel), or the hourly grant expiry), `system` (a grant your own code made with no operator, its expiry, and a take-back by a `SystemActor`: see [Manual grants](#manual-grants)), `plan_time` (a [local trial or earned months](#plan-time), started by the application or settling by themselves). |
 | `provider` | The rail (`stripe`, `app_store`, `play_store`), or null. |
 | `billable_type`, `billable_id` | The subject, as `getMorphClass()` and its key. Plain nullable strings with no foreign key: a refusal may have no billable, and a raw store id must fit. |
 | `actor_user_id` | The signed-in user who caused it, or null for a rail-driven outcome. Nullable foreign key to `users`, set to null when the user is deleted. |
