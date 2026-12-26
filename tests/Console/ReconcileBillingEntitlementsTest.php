@@ -481,6 +481,18 @@ class ReconcileBillingEntitlementsTest extends TestCase
         );
     }
 
+    public function test_a_subject_with_no_record_is_not_read_when_the_recorder_cannot_be_built(): void
+    {
+        $this->app->bind(RecordsStoreTransaction::class, fn () => throw new RuntimeException('Not wired.'));
+        $this->sellAConsumable();
+        $this->makeBillable([]);
+        Http::fake();
+
+        $this->artisan(ReconcileBillingEntitlements::NAME)->assertExitCode(0)->run();
+
+        Http::assertNothingSent();
+    }
+
     private function sellAConsumable(): void
     {
         config([

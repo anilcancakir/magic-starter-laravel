@@ -20,6 +20,7 @@ use AnilcanCakir\MagicStarter\Support\VerificationUrl;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasProfilePhoto;
 use AnilcanCakir\MagicStarter\Traits\MustVerifyEmail as VerifiesEmail;
+use Carbon\CarbonImmutable;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
@@ -28,6 +29,7 @@ use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Foundation\Http\Middleware\InvokeDeferredCallbacks;
@@ -37,6 +39,7 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Defer\DeferredCallbackCollection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
@@ -45,6 +48,7 @@ use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\HasApiTokens;
 use Laravel\Sanctum\SanctumServiceProvider;
 use Orchestra\Testbench\Attributes\DefineEnvironment;
@@ -239,6 +243,99 @@ final class PendingSignUpTest extends TestCase
         $this->postJson('/auth/pending-sign-up/session', ['handle' => 'x'])->assertNotFound();
         $this->postJson('/auth/pending-sign-up/resend', ['handle' => 'x'])->assertNotFound();
         $this->getJson('/settings')->assertJsonPath('features.pending_sign_up', false);
+    }
+
+    public function test_it_works_with_immutable_dates(): void
+    {
+        Date::use(CarbonImmutable::class);
+
+        try {
+            $handle = $this->register('ada@example.com')->assertStatus(202)->json('data.handle');
+            $this->postJson('/auth/pending-sign-up/resend', ['handle' => $handle])->assertStatus(202);
+            $this->postJson('/auth/forgot-password', ['email' => 'ada@example.com'])->assertOk();
+            $this->assertNotNull($this->mailTo('ada@example.com')->reset);
+            $this->putJson('/auth/pending-sign-up', ['handle' => $handle, 'email' => 'new@example.com'])
+                ->assertStatus(202);
+            $this->open($this->mailTo('new@example.com')->link)->assertOk();
+            $this->claimSession($handle)->assertOk();
+        } finally {
+            Date::useDefault();
+        }
+    }
+
+    public function test_each_mail_says_what_it_is_for(): void
+    {
+        $this->makeUser('used@example.com');
+        $this->register('free@example.com');
+        $link = $this->mailTo('free@example.com');
+        $this->register('used@example.com');
+        $notice = $this->mailTo('used@example.com')->toMail(new AnonymousNotifiable);
+        $this->postJson('/auth/forgot-password', ['email' => 'free@example.com']);
+        $reset = $this->mailTo('free@example.com');
+
+        $mail = $link->toMail(new AnonymousNotifiable);
+        $this->assertSame(__('magic-starter::mail.pending_sign_up.subject'), $mail->subject);
+        $this->assertSame($link->link, $mail->actionUrl);
+        $this->assertSame(__('magic-starter::mail.sign_up_address_in_use.subject'), $notice->subject);
+        $this->assertNull($notice->actionUrl);
+        $mail = $reset->toMail(new AnonymousNotifiable);
+        $this->assertSame(__('magic-starter::mail.pending_sign_up_reset.subject'), $mail->subject);
+        $this->assertSame($reset->reset, $mail->actionUrl);
+    }
+
+    /**
+     * Another request can take the address between the check and the write; the account it made then wins.
+     */
+    #[TestWith(['unique'])]
+    #[TestWith(['validation'])]
+    public function test_an_account_made_while_the_proof_runs_wins(string $refusal): void
+    {
+        $handle = $this->register('ada@example.com')->json('data.handle');
+        $link = $this->mailTo('ada@example.com')->link;
+        $this->app->bind(CreatesUsers::class, fn (): CreatesUsers => new class($refusal) extends CreateUser
+        {
+            public function __construct(private readonly string $refusal) {}
+
+            public function create(array $input): AuthenticatableContract
+            {
+                if ($this->refusal === 'unique') {
+                    PendingSignUpTestUser::query()->forceCreate(['name' => 'Other', 'email' => $input['email']]);
+                    PendingSignUpTestUser::query()->forceCreate(['name' => 'Twice', 'email' => $input['email']]);
+                }
+
+                throw ValidationException::withMessages(['email' => 'taken']);
+            }
+        });
+
+        // The other request commits on a connection of its own; here its account appears once the write rolled back.
+        if ($refusal === 'validation') {
+            Event::listen(TransactionRolledBack::class, fn () => $this->makeUser('ada@example.com'));
+        }
+
+        $this->open($link)->assertStatus(422)->assertJsonPath('code', 'pending_sign_up_link_invalid');
+        $this->claimSession($handle)->assertStatus(409);
+    }
+
+    public function test_a_refusal_of_the_application_itself_is_not_swallowed(): void
+    {
+        $this->register('ada@example.com');
+        $this->app->bind(CreatesUsers::class, fn (): CreatesUsers => new class extends CreateUser
+        {
+            public function create(array $input): AuthenticatableContract
+            {
+                throw ValidationException::withMessages(['company' => 'closed']);
+            }
+        });
+
+        $this->open($this->mailTo('ada@example.com')->link)->assertStatus(422)->assertJsonValidationErrors('company');
+        $this->assertNull(DB::table('pending_sign_ups')->sole()->completed_at);
+    }
+
+    public function test_the_prune_skips_a_table_that_was_never_created(): void
+    {
+        Schema::drop('pending_sign_ups');
+
+        $this->artisan(PrunePendingSignUpsCommand::NAME)->assertSuccessful();
     }
 
     public function test_with_a_client_the_link_opens_its_verify_page(): void

@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\PendingSignUp;
 use AnilcanCakir\MagicStarter\Notifications\PendingSignUpNotification;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -327,7 +328,10 @@ class PendingSignUps
         return $kept;
     }
 
-    private static function minutesUntil(Carbon $expiresAt): int
+    /**
+     * Any date: an application with `Date::use(CarbonImmutable::class)` casts the column to that.
+     */
+    private static function minutesUntil(CarbonInterface $expiresAt): int
     {
         return (int) ceil(Carbon::now()->diffInMinutes($expiresAt));
     }

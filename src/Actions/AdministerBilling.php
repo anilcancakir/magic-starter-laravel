@@ -86,7 +86,7 @@ use Stripe\Subscription as StripeSubscription;
  *
  * ## A refusal is recorded outside the transaction that refused
  *
- * Every refusal leaves a `request_refused` row (source `admin`) and is then
+ * Every refusal leaves a `request_refused` row (source `admin`, or `system` for a {@see SystemActor}) and is then
  * thrown as {@see BillingAdministrationRefused}. A refusal raised inside a
  * transaction is recorded only after that transaction rolled back, or the row
  * would roll back with it; the panel then halts without rolling back its own
