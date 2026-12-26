@@ -216,6 +216,8 @@ Creates a new user account and returns an authenticated response with a Sanctum 
 | `subscribe_newsletter`  | boolean | Optional. When `true` and the newsletter feature is enabled, creates a subscriber record.  |
 | `invitation`            | string  | Optional, only read with the `teams` feature. The token of a team invitation. Max 255 characters. |
 
+An application accepts fields of its own here with `MagicStarter::useRegisterRules()`: see [Fields of Your Own](profile.md#fields-of-your-own).
+
 > [!NOTE]
 > The `locale` and `timezone` fields are auto-detected from request headers (`Accept-Language`, timezone headers) when not explicitly provided. They fall back to the defaults in `config('magic-starter.defaults')`.
 

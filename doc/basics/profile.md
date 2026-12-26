@@ -25,6 +25,7 @@ The JSON endpoints a signed-in user manages their own profile with: details, pas
 - [Session Management](#session-management)
 - [Extended Profile](#extended-profile)
 - [Publishing Your Own Columns](#publishing-your-own-columns)
+- [Fields of Your Own](#fields-of-your-own)
 - [Gotchas](#gotchas)
 - [Related Documentation](#related-documentation)
 
@@ -981,6 +982,44 @@ The callback receives the user being serialised and the current request, and its
 A key of yours that collides with one of the package's wins, so a value you own is yours to correct. The callback must return an array; anything else is refused by name rather than fataling inside the resource.
 
 `MagicStarter::reset()` clears it, which matters in a test suite.
+
+<a name="fields-of-your-own"></a>
+## Fields of Your Own
+
+To accept a field of your own at registration or on a profile save, register its rules from a service provider's `boot()`. You do not have to replace the request.
+
+```php
+use AnilcanCakir\MagicStarter\MagicStarter;
+use Illuminate\Http\Request;
+
+MagicStarter::useRegisterRules(fn (Request $request): array => [
+    'company' => ['required', 'string', 'max:120'],
+]);
+
+MagicStarter::useProfileRules(fn (Request $request): array => [
+    'company' => ['sometimes', 'required', 'string', 'max:120'],
+]);
+```
+
+The validated fields reach your `CreatesUsers` and `UpdatesUserProfiles` actions in their input. The default actions ignore them, so bind a subclass to store them:
+
+```php
+use AnilcanCakir\MagicStarter\Actions\CreateUser;
+use Illuminate\Contracts\Auth\Authenticatable;
+
+class CreateCompanyUser extends CreateUser
+{
+    public function create(array $input): Authenticatable
+    {
+        $user = parent::create($input);
+        $user->forceFill(['company' => $input['company']])->save();
+
+        return $user;
+    }
+}
+```
+
+A field the package reads (`name`, `email`, `phone`, `password`, `locale`, `timezone` and the rest, whether or not its feature is on) cannot be redefined: such a rule, or one with a `*` in its first segment, fails the request with a `LogicException`.
 
 <a name="gotchas"></a>
 ## Gotchas

@@ -4,7 +4,7 @@
 
 - `src/MagicStarterServiceProvider.php`: `register()` binds every contract to its default action
 - `src/Contracts/`: one interface per action; these are the override surface
-- `src/MagicStarter.php`: `useUserModel()`, `useTeamModel()`, `useMembershipModel()`, `useTeamInvitationModel()`, `ignoreRoutes()`, `serializeUserUsing()`
+- `src/MagicStarter.php`: `useUserModel()`, `useTeamModel()`, `useMembershipModel()`, `useTeamInvitationModel()`, `ignoreRoutes()`, `serializeUserUsing()`, `useRegisterRules()`, `useProfileRules()`
 - `config/magic-starter.php`: feature flags, model classes, the identity strategy
 
 ## What to Watch For
@@ -27,7 +27,7 @@ Call `MagicStarter::ignoreRoutes()` in `AppServiceProvider::register()`, before 
 
 ### Prefer the smallest override
 
-Most apps override nothing. Extend a model with your domain relations (a `Team` gaining `statusPages()`, for example) rather than replacing it, and register notification types in `NotificationPreferenceRegistry` from a provider's `boot()`. Override an action when the business rule differs, not to log or decorate; observers and events carry side effects. To expose an extra user column, register it with `MagicStarter::serializeUserUsing()`, which merges its fields into `UserResource`.
+Most apps override nothing. Extend a model with your domain relations (a `Team` gaining `statusPages()`, for example) rather than replacing it, and register notification types in `NotificationPreferenceRegistry` from a provider's `boot()`. Override an action when the business rule differs, not to log or decorate; observers and events carry side effects. To expose an extra user column, register it with `MagicStarter::serializeUserUsing()`, which merges its fields into `UserResource`. To accept one at registration or on a profile save, register its rules with `MagicStarter::useRegisterRules()` or `useProfileRules()` and bind a `CreatesUsers` or `UpdatesUserProfiles` subclass that stores it; a key the package validates cannot be redefined.
 
 ## Contract Reference
 

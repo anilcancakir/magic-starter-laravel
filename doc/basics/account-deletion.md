@@ -63,6 +63,8 @@ The caller confirms their identity with `password`. A password-less account uses
 }
 ```
 
+`purge_on` is the day the account is gone: `deletion_scheduled_at` plus `account_deletion.grace_days`, as `Y-m-d` in the application's timezone. It is the day the grace period ends; the account goes at the first [purge](#purging) run after that moment.
+
 The sentence tells the user how to cancel because every session was just signed out: signing in again within the grace period is the only way back.
 
 With [`account_deletion.billing`](#releasing-billing) set to `release`, `data` also carries a `billing` block saying what happened to the user's subscriptions. In the default `refuse` mode the key is absent and the body is exactly the one above.
@@ -89,6 +91,7 @@ The request runs exactly the scheduled path: the same [refusals](#refusals), the
 {
   "data": {
     "deletion_scheduled_at": "2026-10-03T12:00:00.000000Z",
+    "purge_on": "2026-10-03",
     "immediate": true
   },
   "message": "Your account is being deleted. This cannot be undone."
@@ -200,7 +203,7 @@ Signing in during the grace period cancels the deletion, by any method: password
 }
 ```
 
-The user resource exposes `deletion_scheduled_at`, so a client that holds a token can tell that a deletion is pending.
+The user resource exposes `deletion_scheduled_at` and `purge_on`, so a client that holds a token can tell that a deletion is pending and name the day. Both are there for a user model with `HasSocialAccounts`, and `purge_on` is `null` while no deletion is scheduled.
 
 An **orphan** is an account whose identity provider deleted it: Apple's `account-deleted` [notification](social-login.md#apple-notifications) for a user with no other way in. Its deletion is scheduled without the refusals above, since nobody is left to act on them. Somebody who signs in by another way during the grace period, with a password set through a reset for example, still uses the account: that cancels the deletion as for any other user, and the account is no orphan any more.
 
