@@ -426,6 +426,35 @@ class PlanTimeTest extends TestCase
         );
     }
 
+    public function test_a_month_added_after_the_first_one_closed_is_a_full_month(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2027-01-31 12:00:00'));
+        $billable = $this->makeBillable();
+        $this->earner()->earn($billable, 'pro', 2, 'Referral', 'a');
+
+        $this->travelTo(CarbonImmutable::parse('2027-03-05 12:00:00'));
+        $this->artisan(ExpireBillingGrantsCommand::NAME)->assertSuccessful();
+        $this->earner()->earn($billable, 'pro', 1, 'Referral', 'b');
+
+        $this->assertSame(
+            '2027-04-30',
+            CarbonImmutable::parse($billable->fresh()->plan_current_period_end)->toDateString(),
+        );
+    }
+
+    public function test_a_month_reopened_before_it_began_stays_a_whole_month(): void
+    {
+        $billable = $this->makeBillable();
+        $this->earner()->earn($billable, 'pro', 1, 'Referral', 'a');
+
+        $this->travelTo($this->start()->addMonthNoOverflow()->addHour());
+        $this->artisan(ExpireBillingGrantsCommand::NAME)->assertSuccessful();
+        $this->rail($billable, 'pro', PlanStatus::ACTIVE, $this->start()->subDay());
+
+        $this->assertBalance($billable, waiting: 1, running: 0, ran: 0);
+        $this->assertNull(BillingPlanTime::query()->firstOrFail()->remaining_seconds);
+    }
+
     public function test_chained_months_do_not_drift_at_the_end_of_a_month(): void
     {
         $this->travelTo(CarbonImmutable::parse('2027-01-31 12:00:00'));
@@ -439,31 +468,26 @@ class PlanTimeTest extends TestCase
         );
     }
 
-    public function test_a_card_subscription_only_cashier_knows_of_is_not_written_by_the_settlement(): void
-    {
-        $billable = $this->makeBillable();
-        $this->earner()->earn($billable, 'pro', 1, 'Referral', 'a');
-
-        $this->makeSubscription($billable);
-        $this->artisan(ExpireBillingGrantsCommand::NAME)->assertSuccessful();
-
-        $this->assertHolds($billable, 'pro', PlanStatus::ACTIVE, BillingProvider::MANUAL);
-        $this->assertBalance($billable, waiting: 1, running: 0, ran: 0);
-    }
-
-    public function test_the_end_of_a_month_is_not_carried_into_a_card_claim(): void
+    public function test_a_replacement_subscription_heard_of_late_takes_the_record_at_the_next_run(): void
     {
         config(['magic-starter.billing.products' => [
             'pro_monthly' => ['type' => 'subscription', 'tier' => 'pro', 'refs' => ['stripe_price' => 'price_pro']],
         ]]);
         $billable = $this->makeBillable();
+        $now = CarbonImmutable::now();
+        $this->claim($billable, BillingProvider::STRIPE, 'pro', PlanStatus::ACTIVE, $now);
         $this->earner()->earn($billable, 'pro', 1, 'Referral', 'a');
+        $this->claim($billable, BillingProvider::STRIPE, null, PlanStatus::CANCELED, $now->addSeconds(60));
         $this->makeSubscription($billable);
+        $this->claim($billable, BillingProvider::STRIPE, 'pro', PlanStatus::ACTIVE, $now->addSeconds(30));
+        $this->assertHolds($billable, 'pro', PlanStatus::ACTIVE, BillingProvider::MANUAL);
 
-        $this->app->make(ReconcileBillingEntitlements::class)->reconcileStripeSubject($billable->fresh());
+        $this->travelTo($now->addSeconds(120));
+        $this->artisan(ExpireBillingGrantsCommand::NAME)->assertSuccessful();
 
         $this->assertHolds($billable, 'pro', PlanStatus::ACTIVE, BillingProvider::STRIPE);
         $this->assertNull($billable->fresh()->plan_current_period_end);
+        $this->assertBalance($billable, waiting: 1, running: 0, ran: 0);
     }
 
     public function test_an_old_cancelled_card_row_leaves_no_last_word_behind(): void

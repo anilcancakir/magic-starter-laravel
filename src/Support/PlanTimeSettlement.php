@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Support;
 
+use AnilcanCakir\MagicStarter\Console\ReconcileBillingEntitlements;
 use AnilcanCakir\MagicStarter\Contracts\WritesEntitlement;
 use AnilcanCakir\MagicStarter\Enums\BillingEventType;
 use AnilcanCakir\MagicStarter\Enums\BillingProvider;
@@ -44,6 +45,7 @@ class PlanTimeSettlement
     public function __construct(
         protected WritesEntitlement $entitlements,
         protected BillingEventRecorder $recorder,
+        protected ReconcileBillingEntitlements $reconciler,
     ) {}
 
     /**
@@ -222,6 +224,14 @@ class PlanTimeSettlement
             ]);
         }
 
+        // Cashier's local row says somebody pays and the record is still this
+        // time's: the scheduled reconciler never reads a manual record, so the
+        // card claim is put on it from here.
+        if ($paid === BillingProvider::STRIPE
+            && BillingPlanTime::ownsProductId($this->stringAttribute($fresh, 'plan_product_id'))
+        ) {
+            $this->reconciler->reconcileStripeSubject($fresh, $source);
+        }
     }
 
     /**
@@ -230,22 +240,17 @@ class PlanTimeSettlement
      */
     protected function reopen(Model $fresh, CarbonInterface $at): void
     {
-        BillingPlanTime::forBillable($fresh)
+        $overlapping = BillingPlanTime::forBillable($fresh)
             ->where('kind', PlanTimeKind::EARNED->value)
             ->where('end_reason', PlanTimeEndReason::RAN->value)
             ->get()
             ->filter(static fn (BillingPlanTime $row): bool => $row->ends_at?->greaterThan($at) === true)
-            ->each(static function (BillingPlanTime $row) use ($at): void {
-                $from = $row->starts_at->greaterThan($at) ? $row->starts_at : $at;
+            ->each(static fn (BillingPlanTime $row) => $row->forceFill([
+                'ended_at' => null,
+                'end_reason' => null,
+            ]));
 
-                $row->forceFill([
-                    'remaining_seconds' => (int) $from->diffInSeconds($row->ends_at, true),
-                    'starts_at' => null,
-                    'ends_at' => null,
-                    'ended_at' => null,
-                    'end_reason' => null,
-                ])->save();
-            });
+        $this->pause($overlapping, $at);
     }
 
     /**
@@ -279,8 +284,10 @@ class PlanTimeSettlement
             if ($row->starts_at !== null) {
                 $ends = CarbonImmutable::instance($row->ends_at);
             } else {
+                // Never short of a month from its own start, which the anchor
+                // alone is once the months before it have closed.
                 $ends = $whole
-                    ? $anchor->addMonthsNoOverflow($months)
+                    ? $anchor->addMonthsNoOverflow($months)->max($cursor->addMonthNoOverflow())
                     : $cursor->addSeconds($row->remaining_seconds);
 
                 $row->forceFill([
