@@ -549,7 +549,8 @@ class ReconcileBillingEntitlements extends Command
         }
 
         $this->corrected++;
-        $this->reportCorrection($billable, $provider, $before, $after, $changed);
+        $rail = $fromStore || $provider->isStore() ? 'store' : 'stripe';
+        $this->reportCorrection($billable, $provider, $rail, $before, $after, $changed);
     }
 
     /**
@@ -853,6 +854,7 @@ class ReconcileBillingEntitlements extends Command
     protected function reportCorrection(
         Model $billable,
         BillingProvider $provider,
+        string $rail,
         array $before,
         array $after,
         array $changed,
@@ -860,7 +862,7 @@ class ReconcileBillingEntitlements extends Command
         BillingLog::warning('Billing entitlement corrected by the reconciler; a rail delivery was missed.', [
             'reason' => 'entitlement_corrected',
             'billable_id' => $billable->getKey(),
-            'rail' => $provider->isStore() ? 'store' : 'stripe',
+            'rail' => $rail,
             'provider' => $provider->value,
             'changed' => $changed,
             'before' => $before,

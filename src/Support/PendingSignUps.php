@@ -8,6 +8,7 @@ use AnilcanCakir\MagicStarter\Models\PendingSignUp;
 use AnilcanCakir\MagicStarter\Notifications\PendingSignUpNotification;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
@@ -139,12 +140,7 @@ class PendingSignUps
      */
     private function offerReset(string $email, #[SensitiveParameter] string $token): void
     {
-        $signUp = self::live()
-            ->where('email', $email)
-            ->whereNull('completed_at')
-            ->latest()
-            ->orderByDesc('id')
-            ->first();
+        $signUp = self::of($email, self::live()->whereNull('completed_at')->latest()->orderByDesc('id'))->first();
 
         if ($signUp === null || self::isUsed($email)) {
             return;
@@ -172,12 +168,12 @@ class PendingSignUps
      */
     public function findByReset(string $email, #[SensitiveParameter] string $token): ?PendingSignUp
     {
-        return self::live()
-            ->where('email', $email)
+        $waiting = self::live()
             ->whereNull('completed_at')
             ->whereNotNull('reset_hash')
-            ->where('reset_expires_at', '>', Carbon::now())
-            ->get()
+            ->where('reset_expires_at', '>', Carbon::now());
+
+        return self::of($email, $waiting)
             ->first(fn (PendingSignUp $signUp): bool => hash_equals(
                 (string) $signUp->reset_hash,
                 self::resetHash($signUp, $token),
@@ -189,7 +185,9 @@ class PendingSignUps
      */
     public function end(string $email): void
     {
-        self::live()->where('email', $email)->update([
+        $rows = self::of($email, self::live());
+
+        PendingSignUp::query()->whereKey($rows->modelKeys())->update([
             'handle_hash' => null,
             'link_hash' => null,
             'reset_hash' => null,
@@ -214,6 +212,21 @@ class PendingSignUps
     public static function live(): Builder
     {
         return PendingSignUp::query()->where('expires_at', '>', Carbon::now());
+    }
+
+    /**
+     * The sign-ups of exactly this address. The database decides what it calls equal, and MySQL's default collation
+     * finds `gmàil.com` under `gmail.com`: a proof of one must not act on the other.
+     *
+     * @param  Builder<PendingSignUp>  $query
+     * @return Collection<int, PendingSignUp>
+     */
+    public static function of(string $email, Builder $query): Collection
+    {
+        return $query->where('email', $email)
+            ->get()
+            ->filter(fn (PendingSignUp $signUp): bool => $signUp->email === $email)
+            ->values();
     }
 
     /**

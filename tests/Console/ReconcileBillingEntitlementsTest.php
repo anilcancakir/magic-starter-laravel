@@ -464,6 +464,7 @@ class ReconcileBillingEntitlementsTest extends TestCase
     {
         $this->app->instance(RecordsStoreTransaction::class, new StoreTransactionLedger);
         $this->sellAConsumable();
+        Log::spy();
         $billable = $this->makeBillable([]);
         $this->fakeAuthoritativeReads([
             (string) $billable->getKey() => $this->subscriber([self::APP_STORE_BUSINESS => $this->subscription()]),
@@ -473,6 +474,11 @@ class ReconcileBillingEntitlementsTest extends TestCase
             ->expectsOutputToContain('Reconciled 1 billable(s): 1 corrected, 0 unreadable.')
             ->assertExitCode(0)
             ->run();
+
+        Log::shouldHaveReceived('warning')->withArgs(
+            fn (string $message, array $context = []): bool => ($context['reason'] ?? null) === 'entitlement_corrected'
+                && $context['rail'] === 'store',
+        );
     }
 
     private function sellAConsumable(): void

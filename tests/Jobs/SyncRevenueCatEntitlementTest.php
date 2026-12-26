@@ -1238,6 +1238,35 @@ class SyncRevenueCatEntitlementTest extends TestCase
     }
 
     /**
+     * Outside a transaction each side commits alone, so the destination goes first: a read that fails there leaves
+     * the source holding its tier.
+     */
+    public function test_a_transfer_whose_destination_cannot_be_read_leaves_the_source_its_tier(): void
+    {
+        $source = $this->makeBillable([
+            'email' => 'source@example.test',
+            'plan' => 'business',
+            'plan_status' => PlanStatus::ACTIVE->value,
+            'plan_provider' => BillingProvider::APP_STORE->value,
+        ]);
+        $destination = $this->makeBillable(['email' => 'destination@example.test']);
+        $this->fakeAuthoritativeReads([
+            (string) $source->getKey() => $this->subscriber([]),
+        ]);
+
+        try {
+            $this->sync($this->event('TRANSFER', $source, [
+                'app_user_id' => null,
+                'transferred_from' => [(string) $source->getKey()],
+                'transferred_to' => [(string) $destination->getKey()],
+            ]));
+            $this->fail('The destination was read.');
+        } catch (RequestException) {
+            $this->assertSame('business', $source->refresh()->getAttribute('plan'));
+        }
+    }
+
+    /**
      * A family-shared entitlement is granted, and warned about.
      *
      * The access is real and the store granted it, so refusing it would deny a

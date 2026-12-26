@@ -5,6 +5,7 @@ namespace AnilcanCakir\MagicStarter\Tests\Http;
 use AnilcanCakir\MagicStarter\Actions\CacheOtpVerifier;
 use AnilcanCakir\MagicStarter\Actions\CreateUser;
 use AnilcanCakir\MagicStarter\Console\PrunePendingSignUpsCommand;
+use AnilcanCakir\MagicStarter\Contracts\CompletesPendingSignUps;
 use AnilcanCakir\MagicStarter\Contracts\CreatesUsers;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
@@ -14,6 +15,7 @@ use AnilcanCakir\MagicStarter\Models\PersonalAccessToken;
 use AnilcanCakir\MagicStarter\Notifications\PendingSignUpNotification;
 use AnilcanCakir\MagicStarter\Support\ConditionallyUsesUuids;
 use AnilcanCakir\MagicStarter\Support\HashCheck;
+use AnilcanCakir\MagicStarter\Support\PendingSignUps;
 use AnilcanCakir\MagicStarter\Support\VerificationUrl;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasProfilePhoto;
@@ -629,6 +631,30 @@ final class PendingSignUpTest extends TestCase
 
         $this->assertSame(0, PendingSignUpTestUser::query()->count());
         $this->open($link)->assertOk();
+    }
+
+    /**
+     * MySQL's default collation finds `víctim@` under `victim@`; a case-blind column stands in for it here.
+     */
+    public function test_an_address_the_database_only_takes_for_the_same_touches_nothing(): void
+    {
+        if (DB::connection()->getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('The case-blind column is SQLite syntax.');
+        }
+
+        Schema::table('pending_sign_ups', function ($table): void {
+            $table->string('email')->collation('nocase')->change();
+        });
+        $handle = $this->register('ada@example.com')->json('data.handle');
+        $signUps = app(PendingSignUps::class);
+
+        $signUps->sendResetLink(['email' => 'ADA@example.com']);
+        app(CompletesPendingSignUps::class)->byCode('ADA@example.com');
+        $signUps->end('ADA@example.com');
+
+        Notification::assertCount(1);
+        $this->assertSame(0, PendingSignUpTestUser::query()->count());
+        $this->claimSession($handle)->assertStatus(409);
     }
 
     // ------------------------------------------------------------------

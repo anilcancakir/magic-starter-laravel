@@ -119,7 +119,7 @@ class CompletePendingSignUp implements CompletesPendingSignUps
     private function locked(string $email, callable $proof): mixed
     {
         return DB::transaction(fn () => $proof(
-            PendingSignUps::live()->where('email', $email)->orderBy('id')->lockForUpdate()->get(),
+            PendingSignUps::of($email, PendingSignUps::live()->orderBy('id')->lockForUpdate()),
         ));
     }
 

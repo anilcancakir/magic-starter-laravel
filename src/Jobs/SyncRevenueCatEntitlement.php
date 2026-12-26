@@ -312,9 +312,12 @@ class SyncRevenueCatEntitlement implements ShouldQueue
             }
         }
 
-        // In one order whoever asks: inside the webhook's transaction a row stays locked until the last one is
-        // written, and two deliveries naming the same two billables would otherwise wait on each other.
-        usort($named, fn (array $a, array $b): int => strcmp(self::lockKey($a[0]), self::lockKey($b[0])));
+        // Inside a transaction (the webhook's, on `sync`) a row stays locked until the last one is written, so two
+        // deliveries naming the same two billables take them in one order. A failure there rolls both back. Outside
+        // one each write commits alone, and the order of `appUserIds()` stands.
+        if ($named !== [] && $named[0][0]->getConnection()->transactionLevel() > 0) {
+            usort($named, fn (array $a, array $b): int => strcmp(self::lockKey($a[0]), self::lockKey($b[0])));
+        }
 
         foreach ($named as [$billable, $appUserId]) {
             $subscriber = $this->syncSubscriber($billable, $appUserId, $revenueCat, $writeEntitlement);
