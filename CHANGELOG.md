@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-26
+
 ### Added
 
 - **A billable says when its plan ended.** `HasEntitlement::entitlementEndedAt()` answers the last moment the plan was lost, `null` while entitled, when it never had one, or once `billing.events_retention_days` has pruned the row. Where Stripe, the store or plan time says when access stopped, that is the date, not when it was reported; `EntitlementWrite` gains an optional `endedAt` for a feeder of your own. No migration. (`src/Traits/HasEntitlement.php`, `src/Support/EntitlementWrite.php`, `doc/basics/billing.md`)
