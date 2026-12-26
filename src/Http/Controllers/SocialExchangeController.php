@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Contracts\ConnectsSocialAccounts;
+use AnilcanCakir\MagicStarter\Events\UserRegisteredFromProvider;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
 use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
 use AnilcanCakir\MagicStarter\Http\Middleware\RequireTokenAbility;
@@ -51,6 +52,16 @@ class SocialExchangeController
             // The account may have been deleted since the callback, or claimed by its mailbox owner.
             if ($user === null || ! SignInStamp::matches($user, $outcome['stamp'])) {
                 return $this->socialRefusal('flow_expired', 422);
+            }
+
+            $registeredWith = $outcome['registered_with'];
+
+            if ($registeredWith !== null) {
+                // Reported, not propagated: the account exists and the code is spent.
+                rescue(
+                    static fn () => event(new UserRegisteredFromProvider($user, $registeredWith, $request)),
+                    report: true,
+                );
             }
 
             try {

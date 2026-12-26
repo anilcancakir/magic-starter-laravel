@@ -2,15 +2,20 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Actions\CreateUserFromProvider;
+use AnilcanCakir\MagicStarter\Contracts\CreatesUsersFromProvider;
+use AnilcanCakir\MagicStarter\Events\UserRegisteredFromProvider;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
 use AnilcanCakir\MagicStarter\Models\SocialAccount;
 use AnilcanCakir\MagicStarter\Social\AppleProviderFactory;
 use AnilcanCakir\MagicStarter\Social\StepUpConfirmations;
+use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
 use AnilcanCakir\MagicStarter\Traits\TwoFactorAuthenticatable;
+use Closure;
 use Firebase\JWT\JWT;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
@@ -18,11 +23,17 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
+use Illuminate\Auth\MustVerifyEmail as VerifiesEmail;
+use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
@@ -31,6 +42,7 @@ use Laravel\Sanctum\HasApiTokens;
 use Laravel\Sanctum\SanctumServiceProvider;
 use Laravel\Socialite\SocialiteServiceProvider;
 use OpenSSLAsymmetricKey;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 /**
@@ -192,6 +204,139 @@ class SocialTokenTest extends TestCase
         $this->assertSame('google-sub-1', $account->provider_user_id);
         $this->assertSame((string) $user->getKey(), (string) $account->user_id);
         $this->assertNull($account->refresh_token);
+    }
+
+    public function test_a_native_sign_up_dispatches_the_event_once_with_the_token_request(): void
+    {
+        Event::fake([UserRegisteredFromProvider::class]);
+        $this->fakeGoogleKeys();
+
+        $this->postToken('google', [
+            'id_token' => $this->googleToken(),
+            'referral_code' => 'FRIEND',
+        ])->assertOk();
+
+        Event::assertDispatchedTimes(UserRegisteredFromProvider::class, 1);
+        Event::assertDispatched(
+            UserRegisteredFromProvider::class,
+            fn (UserRegisteredFromProvider $event): bool => $event->user->getAuthIdentifier()
+                    === SocialTokenTestUser::query()->sole()->getKey()
+                && $event->provider === 'google'
+                && $event->request->path() === 'auth/social/google/token'
+                && $event->request->input('referral_code') === 'FRIEND',
+        );
+    }
+
+    public function test_a_native_sign_in_of_a_linked_account_dispatches_no_sign_up(): void
+    {
+        Event::fake([UserRegisteredFromProvider::class]);
+        $this->fakeGoogleKeys();
+        $this->link($this->makeUser('jane@example.com'), 'google', 'google-sub-1');
+
+        $this->postToken('google', ['id_token' => $this->googleToken()])->assertOk();
+
+        Event::assertNotDispatched(UserRegisteredFromProvider::class);
+    }
+
+    public function test_a_native_sign_in_that_claims_an_account_dispatches_no_sign_up(): void
+    {
+        Event::fake([UserRegisteredFromProvider::class]);
+        $this->fakeGoogleKeys();
+        Schema::table('users', fn (Blueprint $table) => $table->rememberToken());
+        MagicStarter::useUserModel(SocialTokenTestVerifiableUser::class);
+        $user = $this->makeUser('jane@example.com');
+
+        $this->postToken('google', ['id_token' => $this->googleToken()])->assertOk();
+
+        $this->assertNull($user->refresh()->password);
+        Event::assertNotDispatched(UserRegisteredFromProvider::class);
+    }
+
+    public function test_a_native_connect_and_confirm_dispatch_no_sign_up(): void
+    {
+        Event::fake([UserRegisteredFromProvider::class]);
+        $this->fakeGoogleKeys();
+        $bearer = $this->makeUser('owner@example.test')->createToken('t')->plainTextToken;
+
+        $this->postToken('google', [
+            'id_token' => $this->googleToken(),
+            'intent' => 'connect',
+            'password' => 'Password123',
+        ], $bearer)->assertOk()->assertJsonPath('data.provider', 'google');
+        $this->postToken('google', [
+            'id_token' => $this->googleToken(['iat' => time() - 5]),
+            'intent' => 'confirm',
+        ], $bearer)->assertOk()->assertJsonStructure(['data' => ['confirmation_token']]);
+
+        Event::assertNotDispatched(UserRegisteredFromProvider::class);
+    }
+
+    public function test_two_racing_first_native_sign_ins_dispatch_one_sign_up(): void
+    {
+        Event::fake([UserRegisteredFromProvider::class]);
+        $this->fakeGoogleKeys();
+        $winner = null;
+
+        // The whole winning request commits between the loser's empty lookups and its own insert.
+        $this->bindCreator(function (VerifiedIdentity $identity, HttpRequest $request) use (&$winner) {
+            $creator = app(CreateUserFromProvider::class);
+
+            if ($winner === null) {
+                $winner = false;
+                $winner = $this->postToken('google', [
+                    'id_token' => $this->googleToken(['iat' => time() - 5]),
+                    'referral_code' => 'WINNER',
+                ]);
+            }
+
+            return $creator->create($identity, $request);
+        });
+
+        $this->postToken('google', [
+            'id_token' => $this->googleToken(),
+            'referral_code' => 'LOSER',
+        ])->assertOk();
+
+        $winner->assertOk();
+        $this->assertSame(1, SocialTokenTestUser::query()->count());
+        Event::assertDispatchedTimes(UserRegisteredFromProvider::class, 1);
+        Event::assertDispatched(
+            UserRegisteredFromProvider::class,
+            fn (UserRegisteredFromProvider $event): bool => $event->request->input('referral_code') === 'WINNER',
+        );
+    }
+
+    public function test_an_overridden_creator_that_returns_a_fresh_model_still_dispatches_the_sign_up(): void
+    {
+        Event::fake([UserRegisteredFromProvider::class]);
+        $this->fakeGoogleKeys();
+        $this->bindCreator(
+            fn (VerifiedIdentity $identity, HttpRequest $request) => app(CreateUserFromProvider::class)
+                ->create($identity, $request)
+                ->fresh(),
+        );
+
+        $this->postToken('google', ['id_token' => $this->googleToken()])->assertOk();
+
+        Event::assertDispatchedTimes(UserRegisteredFromProvider::class, 1);
+    }
+
+    public function test_a_throwing_sign_up_listener_is_reported_and_the_person_is_still_signed_in(): void
+    {
+        Exceptions::fake();
+        Event::listen(UserRegisteredFromProvider::class, function (): void {
+            throw new RuntimeException('The referral service is down.');
+        });
+        $this->fakeGoogleKeys();
+
+        $response = $this->postToken('google', ['id_token' => $this->googleToken()]);
+
+        $response->assertOk();
+        $this->assertNotEmpty($response->json('data.token'));
+        $this->assertSame(1, SocialTokenTestUser::query()->count());
+        Exceptions::assertReported(
+            fn (RuntimeException $exception): bool => $exception->getMessage() === 'The referral service is down.',
+        );
     }
 
     public function test_a_replayed_google_token_is_refused(): void
@@ -737,6 +882,22 @@ class SocialTokenTest extends TestCase
     // Helpers
     // ---------------------------------------------------------------------
 
+    private function bindCreator(Closure $create): void
+    {
+        $this->app->bind(
+            CreatesUsersFromProvider::class,
+            fn (): CreatesUsersFromProvider => new class($create) implements CreatesUsersFromProvider
+            {
+                public function __construct(private Closure $create) {}
+
+                public function create(VerifiedIdentity $identity, HttpRequest $request): AuthenticatableContract
+                {
+                    return ($this->create)($identity, $request);
+                }
+            },
+        );
+    }
+
     /**
      * @param  array<string, string>  $payload
      * @return TestResponse<HttpResponse>
@@ -914,4 +1075,9 @@ class SocialTokenTestUser extends Authenticatable
     {
         return new Collection;
     }
+}
+
+class SocialTokenTestVerifiableUser extends SocialTokenTestUser implements MustVerifyEmail
+{
+    use VerifiesEmail;
 }

@@ -46,11 +46,29 @@ class ResolveSocialUser implements ResolvesSocialUsers
 {
     use ClaimsUnverifiedAccounts;
 
+    /**
+     * The request attribute naming the account this resolver created while serving the request.
+     *
+     * A mark on the request rather than `wasRecentlyCreated`, which a creator
+     * that answers with `fresh()` loses, and rather than a changed return type,
+     * since `resolve()` is a contract applications implement.
+     */
+    private const CREATED_USER_ATTRIBUTE = 'magic-starter.social_user_created';
+
     public function __construct(
         protected CreatesUsersFromProvider $creator,
         protected ConnectsSocialAccounts $connector,
         protected UnconfirmedLinks $unconfirmedLinks,
     ) {}
+
+    /**
+     * Whether resolving for this request is what created the user: false for a
+     * linked or claimed account and for the loser of two racing first sign-ins.
+     */
+    public static function createdDuring(Request $request, Authenticatable $user): bool
+    {
+        return $request->attributes->get(self::CREATED_USER_ATTRIBUTE) === (string) $user->getAuthIdentifier();
+    }
 
     /**
      * Resolve the identity to its linked user, or create one for a new identity.
@@ -93,7 +111,10 @@ class ResolveSocialUser implements ResolvesSocialUsers
         //    write trips a unique index (or the connector's own read of the
         //    winner's link) and rolls back; the winner's link then answers.
         try {
-            return $this->creator->create($identity, $request);
+            $created = $this->creator->create($identity, $request);
+            $request->attributes->set(self::CREATED_USER_ATTRIBUTE, (string) $created->getAuthIdentifier());
+
+            return $created;
         } catch (UniqueConstraintViolationException|SocialSignInRefused $lost) {
             $winner = $this->linkedUser($identity);
 

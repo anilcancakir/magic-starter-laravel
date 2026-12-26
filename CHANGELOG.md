@@ -4,6 +4,28 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **The app learns about a social sign-up in the request that carries its sign-up fields.** `UserRegisteredFromProvider` (`$user`, `$provider`, `$request`) is dispatched at most once per account a social sign-in creates: with the token request in the native flow, and with the code exchange in the browser flow, so a field such as a referral code can be read from the request. The fields come from an unauthenticated client; the package neither validates nor stores them, and a password sign-up keeps going through `CreatesUsers`. A listener that throws is reported and the person is still signed in. `SocialFlowStore::mintCode()` gains an optional `registeredWith`. Nothing changes without a listener, and no route, response or migration changes. A listener reads and validates it:
+
+  ```php
+  Event::listen(UserRegisteredFromProvider::class, function (UserRegisteredFromProvider $event): void {
+      $validator = Validator::make(
+          ['referral_code' => $event->request->input('referral_code')],
+          ['referral_code' => ['required', 'string', 'max:32', 'exists:referral_codes,code']],
+      );
+
+      if ($validator->fails()) {
+          return;
+      }
+
+      // `referred_by_code` is a column of your own.
+      $event->user->forceFill(['referred_by_code' => $validator->validated()['referral_code']])->save();
+  });
+  ```
+
+  (`src/Events/UserRegisteredFromProvider.php`, `src/Actions/ResolveSocialUser.php`, `src/Social/SocialFlowStore.php`, `src/Http/Controllers/SocialExchangeController.php`, `src/Http/Controllers/SocialTokenController.php`, `doc/basics/social-login.md`)
+
 ## [1.14.0] - 2026-12-26
 
 ### Added
