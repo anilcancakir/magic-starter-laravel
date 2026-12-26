@@ -2,6 +2,9 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Actions\CreateUserFromProvider;
+use AnilcanCakir\MagicStarter\Contracts\CreatesUsersFromProvider;
+use AnilcanCakir\MagicStarter\Events\UserRegisteredFromProvider;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
@@ -9,10 +12,13 @@ use AnilcanCakir\MagicStarter\Models\SocialAccount;
 use AnilcanCakir\MagicStarter\Social\AppleProviderFactory;
 use AnilcanCakir\MagicStarter\Social\SocialFlowStore;
 use AnilcanCakir\MagicStarter\Social\StepUpConfirmations;
+use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
+use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use AnilcanCakir\MagicStarter\Tests\Support\FakeOAuthServer;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
 use AnilcanCakir\MagicStarter\Traits\TwoFactorAuthenticatable;
+use Closure;
 use Firebase\JWT\JWT;
 use Firebase\JWT\Key;
 use GuzzleHttp\Client;
@@ -20,12 +26,17 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Psr7\Response;
+use Illuminate\Auth\MustVerifyEmail as VerifiesEmail;
 use Illuminate\Cache\ArrayStore;
+use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
@@ -847,6 +858,201 @@ class SocialFlowTest extends TestCase
     /**
      * Point GitHub, Microsoft and Apple at the harness without production code knowing about it.
      */
+    public function test_a_browser_sign_up_dispatches_the_event_once_with_the_exchange_request(): void
+    {
+        Event::fake([UserRegisteredFromProvider::class]);
+        [$verifier, $challenge] = $this->pkce();
+
+        $code = $this->locationQuery($this->landOnCallback($this->providerRedirect('github', $challenge)))['code'];
+
+        // The callback has none of the app's fields, so nothing is announced there.
+        Event::assertNotDispatched(UserRegisteredFromProvider::class);
+
+        $this->postJson('/auth/social/exchange', [
+            'code' => $code,
+            'code_verifier' => $verifier,
+            'referral_code' => 'FRIEND',
+        ])->assertOk();
+
+        Event::assertDispatchedTimes(UserRegisteredFromProvider::class, 1);
+        Event::assertDispatched(
+            UserRegisteredFromProvider::class,
+            fn (UserRegisteredFromProvider $event): bool => $event->user->getAuthIdentifier()
+                    === SocialFlowTestUser::query()->sole()->getKey()
+                && $event->provider === 'github'
+                && $event->request->path() === 'auth/social/exchange'
+                && $event->request->input('referral_code') === 'FRIEND',
+        );
+    }
+
+    public function test_a_browser_sign_in_of_a_linked_account_dispatches_no_sign_up(): void
+    {
+        Event::fake([UserRegisteredFromProvider::class]);
+        $this->link($this->makeUser('octocat@example.test'), 'github', '4242');
+        [$verifier, $challenge] = $this->pkce();
+
+        $code = $this->locationQuery($this->landOnCallback($this->providerRedirect('github', $challenge)))['code'];
+        $this->exchange($code, $verifier)->assertOk();
+
+        Event::assertNotDispatched(UserRegisteredFromProvider::class);
+    }
+
+    public function test_a_browser_sign_in_that_claims_an_account_dispatches_no_sign_up(): void
+    {
+        Event::fake([UserRegisteredFromProvider::class]);
+        Schema::table('users', fn (Blueprint $table) => $table->rememberToken());
+        MagicStarter::useUserModel(SocialFlowTestVerifiableUser::class);
+        $user = $this->makeUser('octocat@example.test');
+        [$verifier, $challenge] = $this->pkce();
+
+        $code = $this->locationQuery($this->landOnCallback($this->providerRedirect('github', $challenge)))['code'];
+        $this->exchange($code, $verifier)->assertOk();
+
+        $this->assertNull($user->refresh()->password);
+        Event::assertNotDispatched(UserRegisteredFromProvider::class);
+    }
+
+    public function test_a_browser_connect_and_confirm_dispatch_no_sign_up(): void
+    {
+        Event::fake([UserRegisteredFromProvider::class]);
+        $user = $this->makeUser('jane@example.test');
+        $bearer = $user->createToken('t')->plainTextToken;
+
+        [$verifier, $challenge] = $this->pkce();
+        $ticket = app(SocialFlowStore::class)->mintTicket($user, 'github', $challenge, SocialFlowStore::INTENT_CONNECT);
+        $code = $this->locationQuery($this->landOnCallback($this->providerRedirect('github', $challenge, [
+            'ticket' => $ticket,
+        ])))['code'];
+        $this->exchange($code, $verifier, $bearer)->assertOk()->assertJsonPath('data.provider', 'github');
+
+        [$verifier, $challenge] = $this->pkce();
+        $code = $this->locationQuery($this->landOnCallback($this->providerRedirect('github', $challenge, [
+            'intent' => 'confirm',
+        ])))['code'];
+        $this->exchange($code, $verifier, $bearer)->assertOk()->assertJsonStructure(['data' => ['confirmation_token']]);
+
+        Event::assertNotDispatched(UserRegisteredFromProvider::class);
+    }
+
+    public function test_a_sign_up_redeemed_with_a_wrong_verifier_dispatches_nothing(): void
+    {
+        Event::fake([UserRegisteredFromProvider::class]);
+        [$verifier, $challenge] = $this->pkce();
+        [$otherVerifier] = $this->pkce();
+        $code = $this->locationQuery($this->landOnCallback($this->providerRedirect('github', $challenge)))['code'];
+
+        $this->exchange($code, $otherVerifier)->assertStatus(422);
+        $this->exchange($code, $verifier)->assertStatus(422);
+
+        Event::assertNotDispatched(UserRegisteredFromProvider::class);
+    }
+
+    public function test_a_sign_up_code_redeemed_twice_dispatches_once(): void
+    {
+        Event::fake([UserRegisteredFromProvider::class]);
+        [$verifier, $challenge] = $this->pkce();
+        $code = $this->locationQuery($this->landOnCallback($this->providerRedirect('github', $challenge)))['code'];
+
+        $this->exchange($code, $verifier)->assertOk();
+        $this->exchange($code, $verifier)->assertStatus(422);
+
+        Event::assertDispatchedTimes(UserRegisteredFromProvider::class, 1);
+    }
+
+    public function test_an_account_deleted_between_callback_and_exchange_dispatches_nothing(): void
+    {
+        Event::fake([UserRegisteredFromProvider::class]);
+        [$verifier, $challenge] = $this->pkce();
+        $code = $this->locationQuery($this->landOnCallback($this->providerRedirect('github', $challenge)))['code'];
+        SocialFlowTestUser::query()->sole()->delete();
+
+        $this->exchange($code, $verifier)->assertStatus(422);
+
+        Event::assertNotDispatched(UserRegisteredFromProvider::class);
+    }
+
+    public function test_an_account_claimed_between_callback_and_exchange_dispatches_nothing(): void
+    {
+        Event::fake([UserRegisteredFromProvider::class]);
+        Schema::table('users', fn (Blueprint $table) => $table->rememberToken());
+        [$verifier, $challenge] = $this->pkce();
+        $code = $this->locationQuery($this->landOnCallback($this->providerRedirect('github', $challenge)))['code'];
+
+        // A claim and a password reset both rotate the remember token.
+        SocialFlowTestUser::query()->sole()->forceFill(['remember_token' => 'rotated'])->save();
+
+        $this->exchange($code, $verifier)->assertStatus(422);
+
+        Event::assertNotDispatched(UserRegisteredFromProvider::class);
+    }
+
+    public function test_two_racing_first_browser_sign_ins_dispatch_one_sign_up(): void
+    {
+        Event::fake([UserRegisteredFromProvider::class]);
+        [$loserVerifier, $loserChallenge] = $this->pkce();
+        [$winnerVerifier, $winnerChallenge] = $this->pkce();
+        $loserUrl = $this->providerRedirect('github', $loserChallenge);
+        $winnerUrl = $this->providerRedirect('github', $winnerChallenge);
+        $winner = null;
+
+        // The whole winning callback commits between the loser's empty lookups and its own insert.
+        $this->bindCreator(function (VerifiedIdentity $identity, Request $request) use ($winnerUrl, &$winner) {
+            $creator = app(CreateUserFromProvider::class);
+
+            if ($winner === null) {
+                $winner = false;
+                $winner = $this->landOnCallback($winnerUrl);
+            }
+
+            return $creator->create($identity, $request);
+        });
+
+        $loser = $this->landOnCallback($loserUrl);
+
+        $this->exchange($this->locationQuery($loser)['code'], $loserVerifier)->assertOk();
+        Event::assertNotDispatched(UserRegisteredFromProvider::class);
+        $this->exchange($this->locationQuery($winner)['code'], $winnerVerifier)->assertOk();
+        Event::assertDispatchedTimes(UserRegisteredFromProvider::class, 1);
+        $this->assertSame(1, SocialFlowTestUser::query()->count());
+    }
+
+    public function test_a_code_minted_without_the_sign_up_mark_reads_as_not_new(): void
+    {
+        Event::fake([UserRegisteredFromProvider::class]);
+        $user = $this->makeUser('jane@example.test');
+        [$verifier, $challenge] = $this->pkce();
+        // The record the release before this one wrote.
+        $code = app(SocialFlowStore::class)->put('code', [
+            'challenge' => $challenge,
+            'intent' => SocialFlowStore::INTENT_SIGNIN,
+            'user_id' => (string) $user->getKey(),
+            'identity' => null,
+            'refresh_token' => null,
+            'client_id' => null,
+            'stamp' => SignInStamp::of($user),
+        ], 60);
+
+        $this->exchange($code, $verifier)->assertOk();
+
+        Event::assertNotDispatched(UserRegisteredFromProvider::class);
+    }
+
+    private function bindCreator(Closure $create): void
+    {
+        $this->app->bind(
+            CreatesUsersFromProvider::class,
+            fn (): CreatesUsersFromProvider => new class($create) implements CreatesUsersFromProvider
+            {
+                public function __construct(private Closure $create) {}
+
+                public function create(VerifiedIdentity $identity, Request $request): AuthenticatableContract
+                {
+                    return ($this->create)($identity, $request);
+                }
+            },
+        );
+    }
+
     private function pointProvidersAtTheHarness(): void
     {
         $harness = $this->harness;
@@ -1198,4 +1404,9 @@ class SocialFlowTestUser extends Authenticatable
     {
         return new Collection;
     }
+}
+
+class SocialFlowTestVerifiableUser extends SocialFlowTestUser implements MustVerifyEmail
+{
+    use VerifiesEmail;
 }

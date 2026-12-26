@@ -183,6 +183,7 @@ class SocialFlowStore
      * @param  string|null  $refreshToken  the Apple refresh token, for connect
      * @param  string|null  $clientId  the client the credential was issued to, for connect
      * @param  string|null  $stamp  the {@see SignInStamp} of the user signing in, for signin
+     * @param  string|null  $registeredWith  the provider, only when this flow created the user signing in
      */
     public function mintCode(
         string $challenge,
@@ -192,6 +193,7 @@ class SocialFlowStore
         ?string $refreshToken = null,
         ?string $clientId = null,
         ?string $stamp = null,
+        ?string $registeredWith = null,
     ): string {
         return $this->put('code', [
             'challenge' => $challenge,
@@ -201,6 +203,7 @@ class SocialFlowStore
             'refresh_token' => $refreshToken === null ? null : $this->encrypter->encryptString($refreshToken),
             'client_id' => $clientId,
             'stamp' => $stamp,
+            'registered_with' => $registeredWith,
         ], $this->ttl('code_ttl', 60));
     }
 
@@ -213,7 +216,7 @@ class SocialFlowStore
      * brute-force budget.
      *
      * @param  string  $verifier  the app's PKCE verifier
-     * @return array{intent: string, user_id: string|null, identity: VerifiedIdentity|null, refresh_token: string|null, client_id: string|null, stamp: string|null}|null
+     * @return array{intent: string, user_id: string|null, identity: VerifiedIdentity|null, refresh_token: string|null, client_id: string|null, stamp: string|null, registered_with: string|null}|null
      */
     public function pullCode(string $code, string $verifier): ?array
     {
@@ -232,6 +235,7 @@ class SocialFlowStore
                 : null,
             'client_id' => is_string($outcome['client_id']) ? $outcome['client_id'] : null,
             'stamp' => is_string($outcome['stamp'] ?? null) ? $outcome['stamp'] : null,
+            'registered_with' => is_string($outcome['registered_with'] ?? null) ? $outcome['registered_with'] : null,
         ];
     }
 

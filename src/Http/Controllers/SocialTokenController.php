@@ -2,8 +2,10 @@
 
 namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Actions\ResolveSocialUser;
 use AnilcanCakir\MagicStarter\Contracts\ConnectsSocialAccounts;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesSocialUsers;
+use AnilcanCakir\MagicStarter\Events\UserRegisteredFromProvider;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
 use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
 use AnilcanCakir\MagicStarter\Http\Middleware\RequireTokenAbility;
@@ -151,6 +153,14 @@ class SocialTokenController
         // The token and 2FA response read Eloquent state the Authenticatable contract does not promise.
         if (! $user instanceof Model) {
             throw new LogicException('The social user resolver must return an Eloquent model.');
+        }
+
+        if (ResolveSocialUser::createdDuring($request, $user)) {
+            // Reported, not propagated: the account exists and the ID token is spent.
+            rescue(
+                static fn () => event(new UserRegisteredFromProvider($user, $identity->provider, $request)),
+                report: true,
+            );
         }
 
         return $this->signInResponse($user, $request);

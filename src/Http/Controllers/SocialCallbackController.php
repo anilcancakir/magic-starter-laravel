@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Actions\ResolveSocialUser;
 use AnilcanCakir\MagicStarter\Contracts\ConnectsSocialAccounts;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesSocialUsers;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
@@ -124,6 +125,8 @@ class SocialCallbackController
                 intent: $flow['intent'],
                 userId: (string) $user->getAuthIdentifier(),
                 stamp: SignInStamp::of($user),
+                // The sign-up is announced at the exchange, the request that carries the app's fields.
+                registeredWith: ResolveSocialUser::createdDuring($request, $user) ? $flow['provider'] : null,
             );
         }
 
