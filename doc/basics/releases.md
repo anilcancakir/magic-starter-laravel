@@ -6,6 +6,7 @@ Release notes that staff write per app version in the admin panel and that any c
 - [Introduction](#introduction)
 - [Enabling](#enabling)
 - [Managing Releases](#managing-releases)
+    - [Every locale on a published release](#every-locale-on-a-published-release)
 - [Minimum Supported Build](#minimum-supported-build)
 - [List Releases](#list-releases)
 - [Configuration](#configuration)
@@ -82,6 +83,7 @@ With the feature on, the admin panel mounts a Releases resource under the key `r
 - A draft is never returned by the endpoint.
 - Publishing with an empty `published_at` stamps the current time.
 - A `published_at` in the future is refused. There is no scheduling: a release is visible from the moment it is published.
+- With [`releases.require_all_locales`](#every-locale-on-a-published-release) on, publishing needs every item in every supported locale.
 
 Drop the resource with `->withoutResources(['releases'])`, or swap it with `->resource('releases', ReleaseResource::class)`:
 
@@ -92,6 +94,21 @@ Drop the resource with `->withoutResources(['releases'])`, or swap it with `->re
 ```
 
 See [Admin Panel](admin-panel.md#configuring-the-plugin) for the other plugin options. Every write the panel makes goes through the [action contracts](#overriding-the-actions) below.
+
+<a name="every-locale-on-a-published-release"></a>
+### Every locale on a published release
+
+An app that promises its notes in every language it ships can hold a published release to that. It is off by default:
+
+```php
+'releases' => [
+    'require_all_locales' => true,
+],
+```
+
+With it on, a release saved as `published` needs a text for every entry of `supported_locales` on every item. The check is part of `CreatesAppReleases` and `UpdatesAppReleases`, so a seeder or a command of yours is held to it like the panel; a refusal is a `ValidationException` naming each missing field by its list position, such as `items.1.text.en`. In the panel, choosing `published` marks the other locales as required and shows the message beside each empty field.
+
+A draft may keep its gaps, and publishing it is when they are asked for. Turning the key on changes no stored release: one already published with a gap needs the missing texts at its next save.
 
 <a name="minimum-supported-build"></a>
 ## Minimum Supported Build
@@ -184,6 +201,7 @@ The route is throttled to 60 requests per minute per IP (the `magic-starter-rele
 | Key | Default | Description |
 |-----|---------|-------------|
 | `releases.limit` | `50` | The most releases the endpoint returns. |
+| `releases.require_all_locales` | `false` | Refuse a [published release with a supported locale missing](#every-locale-on-a-published-release). A published config without the key reads as `false`. |
 | `releases.minimum_build.ios` | `null` (`MAGIC_STARTER_RELEASES_MINIMUM_IOS_BUILD`) | The lowest iOS build still supported, reported as `meta.minimum_build.ios`. A whole number from 1 to 2147483647; anything else makes the endpoint throw. |
 | `releases.minimum_build.android` | `null` (`MAGIC_STARTER_RELEASES_MINIMUM_ANDROID_BUILD`) | The same for Android, reported as `meta.minimum_build.android`. |
 

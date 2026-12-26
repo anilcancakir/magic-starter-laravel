@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **A billable says when its plan ended.** `HasEntitlement::entitlementEndedAt()` answers the last moment the plan was lost, `null` while entitled, when it never had one, or once `billing.events_retention_days` has pruned the row. A period, a grant or plan time that ran out ends at its own end, not when it was reported. No migration. (`src/Traits/HasEntitlement.php`, `doc/basics/billing.md`)
+- **A published release can be held to every supported locale.** With `releases.require_all_locales` on (off by default), the create and update actions refuse a published release with a locale missing on an item, naming it as `items.1.text.en`, and the panel form marks those fields; a draft may keep its gaps. (`src/Actions/CreateAppRelease.php`, `src/Filament/Resources/AppReleases/Schemas/AppReleaseForm.php`, `config/magic-starter.php`, `doc/basics/releases.md`)
+
 ## [1.13.0] - 2026-12-26
 
 ### Added

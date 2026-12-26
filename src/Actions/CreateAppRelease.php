@@ -35,6 +35,20 @@ class CreateAppRelease implements CreatesAppReleases
     }
 
     /**
+     * Whether a release saved with this status needs a text for every supported locale on every item.
+     *
+     * True only with `magic-starter.releases.require_all_locales` on and for a status clients read; a
+     * draft keeps its gaps. The panel form asks the same question to mark its fields.
+     *
+     * @param  mixed  $status  The status as it arrived: a string, a {@see ReleaseStatus} or nothing.
+     */
+    public static function requiresEveryLocale(mixed $status): bool
+    {
+        return (bool) config('magic-starter.releases.require_all_locales', false)
+            && ($status === ReleaseStatus::PUBLISHED || $status === ReleaseStatus::PUBLISHED->value);
+    }
+
+    /**
      * Validate the input and shape it into the attributes a release stores.
      *
      * Item types and the status may arrive as strings or as enum instances, because
@@ -49,13 +63,15 @@ class CreateAppRelease implements CreatesAppReleases
      */
     public function attributes(array $input, ?Model $ignoring = null): array
     {
-        // 1. Validate the default locale (required) and every other supported one that was sent. A null is a
-        //    locale nobody typed in, which is what the panel form sends for one, so it counts as not sent.
+        // 1. Validate the default locale (required) and every other supported one that was sent, or all of
+        //    them where the status asks for it. A null is a locale nobody typed in, which is what the panel
+        //    form sends for one, so it counts as not sent.
+        $optional = static::requiresEveryLocale($input['status'] ?? null) ? [] : ['sometimes'];
         $defaultLocale = (string) config('magic-starter.defaults.locale');
         $textRules = ['items.*.text.' . $defaultLocale => ['required', 'string', 'max:500']];
 
         foreach ((array) config('magic-starter.supported_locales') as $locale) {
-            $textRules['items.*.text.' . $locale] ??= ['sometimes', 'required', 'string', 'max:500'];
+            $textRules['items.*.text.' . $locale] ??= [...$optional, 'required', 'string', 'max:500'];
         }
 
         $input = $this->withoutNullTexts($input);

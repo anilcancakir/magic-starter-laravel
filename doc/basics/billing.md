@@ -11,6 +11,7 @@ One entitlement sold on two rails, Stripe through Cashier and the App Store and 
 - [Currency](#currency)
 - [Store Ids](#store-ids)
 - [Reading the Entitlement](#reading-the-entitlement)
+    - [When a plan ended](#when-a-plan-ended)
 - [Endpoints](#endpoints)
 - [Refusals](#refusals)
 - [Trials](#trials)
@@ -263,8 +264,27 @@ Under team billing the trait belongs on the team model instead.
 | `onGracePeriod()` | Whether `plan_grace_period_ends_at` is still in the future. |
 | `entitlementProvider()` | The `BillingProvider` behind the plan: `none`, `stripe`, `app_store`, `play_store` or `manual`. |
 | `entitledProduct()` | The catalogue key the entitlement was bought as, or `null` when not entitled or the stored id matches no product. |
+| `entitlementEndedAt()` | The last moment the billable [lost its plan](#when-a-plan-ended), or `null` while entitled and when it never had one. |
 
 A finished or paused plan reads as the floor even if the tier is still stored, so a gate on `tierAtLeast()` cannot be passed by a lapsed customer.
+
+<a name="when-a-plan-ended"></a>
+### When a plan ended
+
+```php
+$endedAt = $user->entitlementEndedAt(); // ?CarbonInterface
+```
+
+A store expiry or a revoked grant leaves no date in the `plan_*` columns, so the answer comes from `billing_events`, in one query at most. Do not read `properties` of those rows yourself: their shape is a history, not an interface.
+
+| How the plan ended | The date |
+|:-------------------|:---------|
+| A period ran out (`active` or `trialing`, over when the loss was reported), a grant past its expiry included | The end of the period, not when the webhook or the sweep reported it |
+| A [local trial or earned time](#plan-time) ran out | When it ran out, also before anything has recorded it |
+| A grant revoked by staff, a cancellation or refund inside a period, a paused plan | When it was reported |
+| A dunning window (`past_due`, `grace`) closed | When it was reported: access lasted past the period end |
+
+`null` also means the end is not on record: `magic-starter:billing:prune` deletes rows older than `magic-starter.billing.events_retention_days` (kept forever by default), and a plan your own code cleared writes no row. The method needs the `billing_events` table.
 
 ---
 

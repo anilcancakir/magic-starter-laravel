@@ -2,12 +2,14 @@
 
 namespace AnilcanCakir\MagicStarter\Filament\Resources\AppReleases\Schemas;
 
+use AnilcanCakir\MagicStarter\Actions\CreateAppRelease;
 use AnilcanCakir\MagicStarter\Enums\ReleaseItemType;
 use AnilcanCakir\MagicStarter\Enums\ReleaseStatus;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 
 /**
@@ -16,6 +18,11 @@ use Filament\Schemas\Schema;
  * The enum selects take plain arrays of translated options, since the enums carry no Filament
  * interface (Filament is optional). The Repeater keeps its default dehydration, which hands the
  * contract a list; the contract strips the locales left blank.
+ *
+ * The contract names a missing text by its list position, which the Repeater's own item keys do
+ * not match, and the page shows such a refusal as a notification only. So the form requires the
+ * same fields itself, through {@see CreateAppRelease::requiresEveryLocale()}, and Filament puts
+ * the message beside the empty one before the contract is called.
  */
 class AppReleaseForm
 {
@@ -32,7 +39,8 @@ class AppReleaseForm
                     ->label(__('magic-starter::admin_misc.releases.fields.status'))
                     ->options(static::options(ReleaseStatus::cases()))
                     ->default(ReleaseStatus::DRAFT->value)
-                    ->required(),
+                    ->required()
+                    ->live(),
                 DateTimePicker::make('published_at')
                     ->label(__('magic-starter::admin_misc.releases.fields.published_at')),
                 TextInput::make('ios_build')
@@ -76,7 +84,8 @@ class AppReleaseForm
     }
 
     /**
-     * One input per supported locale, the default locale required.
+     * One input per supported locale: the default one required, the others only while the chosen
+     * status asks for every locale.
      *
      * @return list<TextInput>
      */
@@ -89,7 +98,8 @@ class AppReleaseForm
                 ->label(__('magic-starter::admin_misc.releases.fields.text', [
                     'locale' => mb_strtoupper($locale),
                 ]))
-                ->required($locale === $defaultLocale)
+                ->required(static fn (Get $get): bool => $locale === $defaultLocale
+                    || CreateAppRelease::requiresEveryLocale($get('../../status')))
                 ->maxLength(500))
             ->values()
             ->all();

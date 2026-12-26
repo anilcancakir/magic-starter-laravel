@@ -153,6 +153,7 @@ Every billing outcome leaves an append-only `billing_events` row (`type`, `sourc
 
 - The table needs `create_billing_events_table.php`, and the prune needs `add_processed_at_index_to_processed_webhook_events_table.php`: a fresh install publishes both; for an existing application copy them from `vendor/anilcancakir/magic-starter-laravel/database/migrations/` under later timestamps and run `php artisan migrate`. Without the table billing still works and each worker logs one warning.
 - `magic-starter.billing.log_channel` (`MAGIC_STARTER_BILLING_LOG_CHANNEL`, default null; blank reads as null) routes billing log lines to a channel. `magic-starter:billing:prune` runs daily: `webhook_retention_days` (default `90`, never below 31) for dedup claims, `events_retention_days` (default null, keep forever; blank or non-numeric also keeps forever) for the history.
+- To say when a plan ended ("your premium ended on 12 March"), call `entitlementEndedAt()` of `Traits\HasEntitlement` on the billable instead of reading `properties`: `null` while entitled, when it never had a plan, or once `events_retention_days` has pruned the row. A period, grant or plan time that ran out ends at its own end.
 - A refused request leaves a `request_refused` row: put a throttle on the billing routes through `magic-starter.route_middleware` or the app's route group.
 - An adopter-built `EntitlementWrite` needs `source:`; a custom `WritesEntitlement` records through `BillingEventRecorder`.
 

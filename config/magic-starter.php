@@ -1763,10 +1763,17 @@ return [
     | Staff can also set it from the Releases page of the admin panel. A value
     | stored there wins over this one, "no minimum" included.
     |
+    | `require_all_locales`, off by default, holds a published release to every
+    | entry of `supported_locales`: each item needs a text in each of them, or
+    | the save is refused, from the panel and from your own code. A draft may
+    | keep its gaps. A release already published with a gap stays as it is and
+    | needs the missing texts at its next save.
+    |
     */
 
     'releases' => [
         'limit' => 50,
+        'require_all_locales' => false,
         'minimum_build' => [
             'ios' => env('MAGIC_STARTER_RELEASES_MINIMUM_IOS_BUILD'),
             'android' => env('MAGIC_STARTER_RELEASES_MINIMUM_ANDROID_BUILD'),
