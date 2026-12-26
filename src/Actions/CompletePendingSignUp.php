@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Actions;
 
 use AnilcanCakir\MagicStarter\Contracts\CompletesPendingSignUps;
 use AnilcanCakir\MagicStarter\Contracts\CreatesUsers;
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\PendingSignUp;
 use AnilcanCakir\MagicStarter\Support\PendingSignUps;
@@ -173,9 +174,14 @@ class CompletePendingSignUp implements CompletesPendingSignUps
     private function create(PendingSignUp $signUp, ?string $passwordHash, bool $byLink): ?Authenticatable
     {
         $placeholder = 'Aa1-' . Str::random(40);
+        // Every proof is of the mailbox alone, so a phone that signs in by a code is left for its owner to add.
+        $dropped = match (true) {
+            ! $byLink => ['phone', 'subscribe_newsletter'],
+            Features::hasPhoneOtpFeatures() => ['phone'],
+            default => [],
+        };
         $input = [
-            // Without the link, the phone (a way to sign in) and the newsletter consent are not the owner's to take.
-            ...Arr::except($signUp->input ?? [], $byLink ? [] : ['phone', 'subscribe_newsletter']),
+            ...Arr::except($signUp->input ?? [], $dropped),
             'email' => $signUp->email,
             'password' => $placeholder,
             'password_confirmation' => $placeholder,

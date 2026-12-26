@@ -538,6 +538,25 @@ final class PendingSignUpTest extends TestCase
         $this->assertSame(1, PendingSignUpTestUser::query()->count());
     }
 
+    public function test_the_link_keeps_the_phone_only_where_a_phone_code_signs_nobody_in(): void
+    {
+        config(['magic-starter.auth.phone' => true]);
+        $features = config('magic-starter.features');
+
+        $this->register('ada@example.com', ['phone' => '+905551112233']);
+        $this->open($this->mailTo('ada@example.com')->link)->assertOk();
+
+        config(['magic-starter.features' => [...$features, Features::phoneOtp()]]);
+        $this->register('grace@example.com', ['phone' => '+905554445566']);
+        $this->open($this->mailTo('grace@example.com')->link)->assertOk();
+
+        $this->assertSame(
+            '+905551112233',
+            PendingSignUpTestUser::query()->where('email', 'ada@example.com')->sole()->phone,
+        );
+        $this->assertNull(PendingSignUpTestUser::query()->where('email', 'grace@example.com')->sole()->phone);
+    }
+
     public function test_a_phone_somebody_took_meanwhile_is_left_off_the_account(): void
     {
         config(['magic-starter.auth.phone' => true]);

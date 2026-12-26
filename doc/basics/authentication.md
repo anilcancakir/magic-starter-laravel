@@ -336,7 +336,7 @@ The `handle` is the client's secret for this sign-up: keep it as you would keep 
 
 The mailed link is `{frontend_url}/auth/verify-sign-up?id=&hash=&expires=&signature=`. The client's page calls `GET {prefix}/auth/pending-sign-up/verify/{id}/{hash}?expires=&signature=`; without a `frontend_url` the mail links that route itself.
 
-- The first opening creates the account with a verified address, through `CreatesUsers`, and answers `200` with `data.user` and `data.token`.
+- The first opening creates the account with a verified address, through `CreatesUsers`, and answers `200` with `data.user` and `data.token`. With `phone-otp` on, the account starts without the phone number of the registration, so ask for it after the sign-in.
 - A later opening answers `200` with `"data": null`.
 - The device that registered then swaps its handle for a session of its own, once. It gets `422` if the account's password was changed since.
 
