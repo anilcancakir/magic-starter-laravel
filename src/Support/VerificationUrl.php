@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Support;
 
 use DateTimeInterface;
 use Illuminate\Support\Facades\URL;
+use SensitiveParameter;
 
 /**
  * Builds the link of a mail that proves an address: the client's verify page when a frontend URL is configured, the
@@ -25,13 +26,33 @@ final class VerificationUrl
      */
     public static function to(mixed $id, string $hash, DateTimeInterface $expiresAt): string
     {
+        return self::build('verification.verify', '/auth/verify-email', $id, $hash, $expiresAt);
+    }
+
+    /**
+     * The link that proves the address of a pending sign-up, built as {@see self::to()} builds its own.
+     *
+     * @param  mixed  $id  The pending sign-up's key.
+     */
+    public static function signUp(mixed $id, #[SensitiveParameter] string $hash, DateTimeInterface $expiresAt): string
+    {
+        return self::build(PendingSignUps::LINK_ROUTE, '/auth/verify-sign-up', $id, $hash, $expiresAt);
+    }
+
+    private static function build(
+        string $route,
+        string $clientPath,
+        mixed $id,
+        #[SensitiveParameter] string $hash,
+        DateTimeInterface $expiresAt,
+    ): string {
         // 1. Sign the API route's path and expiry.
         $parameters = [
             'id' => $id,
             'hash' => $hash,
         ];
         $signedPath = URL::temporarySignedRoute(
-            'verification.verify',
+            $route,
             $expiresAt,
             $parameters,
             absolute: false,
@@ -47,7 +68,7 @@ final class VerificationUrl
         // 3. Hand the client what it needs to replay the signed request.
         parse_str((string) parse_url($signedPath, PHP_URL_QUERY), $signature);
 
-        return $frontendUrl . '/auth/verify-email?' . http_build_query([
+        return $frontendUrl . $clientPath . '?' . http_build_query([
             ...$parameters,
             'expires' => $signature['expires'],
             'signature' => $signature['signature'],

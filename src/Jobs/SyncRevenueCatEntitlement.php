@@ -26,12 +26,14 @@ use AnilcanCakir\MagicStarter\Support\TeamKey;
 use Carbon\CarbonImmutable;
 use Carbon\Exceptions\InvalidFormatException;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Foundation\Queue\Queueable as FoundationQueueable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Throwable;
@@ -175,6 +177,18 @@ class SyncRevenueCatEntitlement implements ShouldQueue
     protected const RENEWAL_REPORT_HOURS = 24;
 
     /**
+     * How long one billable's lock is held at most, above the job's own timeout, so that a worker that died
+     * cannot keep it.
+     */
+    protected const LOCK_SECONDS = 60;
+
+    /**
+     * How long a run waits for another run of the same billable before it gives up, above the client's read
+     * timeout.
+     */
+    protected const LOCK_WAIT_SECONDS = 15;
+
+    /**
      * The refusals that leave a `delivery_refused` row, as an allow-list rather
      * than a deny-list: a reason added later stays log-only until somebody
      * decides it deserves history, because a wrong inclusion writes a row on
@@ -288,22 +302,104 @@ class SyncRevenueCatEntitlement implements ShouldQueue
             ? trim((string) $this->event['app_user_id'])
             : null;
 
+        $named = [];
+
         foreach ($this->appUserIds() as $appUserId) {
             $billable = $this->resolveBillable($appUserId, allowAliasFallback: $appUserId === $primary);
 
-            if (! $billable instanceof Model) {
-                continue;
+            if ($billable instanceof Model) {
+                $named[] = [$billable, $appUserId];
             }
+        }
 
-            $subscriber = $revenueCat->subscriber($appUserId);
-            $claim = $this->claimFor($billable, $subscriber);
+        // Inside a transaction (the webhook's, on `sync`) a row stays locked until the last one is written, so two
+        // deliveries naming the same two billables take them in one order. A failure there rolls both back. Outside
+        // one each write commits alone, and the order of `appUserIds()` stands.
+        if ($named !== [] && $named[0][0]->getConnection()->transactionLevel() > 0) {
+            usort($named, fn (array $a, array $b): int => strcmp(self::lockKey($a[0]), self::lockKey($b[0])));
+        }
 
-            if ($claim instanceof EntitlementWrite) {
-                $writeEntitlement->write($claim);
-            }
+        foreach ($named as [$billable, $appUserId]) {
+            $subscriber = $this->syncSubscriber($billable, $appUserId, $revenueCat, $writeEntitlement);
 
             $this->recordTransactions($billable, $subscriber);
         }
+    }
+
+    /**
+     * The cache lock under which one billable's subscriber is read and written.
+     */
+    public static function lockKey(Model $billable): string
+    {
+        return 'magic-starter:billing:store-sync:' . $billable->getMorphClass() . ':' . $billable->getKey();
+    }
+
+    /**
+     * Read one subscriber and claim what it owes, one run at a time per billable, so that an older read never
+     * lands after a newer one.
+     *
+     * The cache lock covers the read and the write. The write runs on the row re-read with `lockForUpdate()`,
+     * and that row lock is what carries the order further: on the `sync` queue, or inside an operator's act,
+     * the write commits after this method returns, and the next run waits on the row until it has.
+     *
+     * @return array<string, mixed> the RevenueCat `subscriber` object
+     *
+     * @throws RuntimeException When another run holds the billable for longer than the wait: no answer, so the
+     *                          entitlement is left as it is and the caller retries, as for a failed read.
+     */
+    protected function syncSubscriber(
+        Model $billable,
+        string $appUserId,
+        RevenueCatClient $revenueCat,
+        WritesEntitlement $writeEntitlement,
+    ): array {
+        try {
+            return Cache::lock(self::lockKey($billable), static::LOCK_SECONDS)->block(
+                static::LOCK_WAIT_SECONDS,
+                function () use ($billable, $appUserId, $revenueCat, $writeEntitlement): array {
+                    $subscriber = $revenueCat->subscriber($appUserId);
+
+                    $billable->getConnection()->transaction(
+                        fn () => $this->claimOnLockedRow($billable, $subscriber, $writeEntitlement),
+                    );
+
+                    return $subscriber;
+                },
+            );
+        } catch (LockTimeoutException $busy) {
+            throw new RuntimeException('Another sync of this billable is still running.', previous: $busy);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $subscriber
+     */
+    protected function claimOnLockedRow(Model $billable, array $subscriber, WritesEntitlement $writeEntitlement): void
+    {
+        $fresh = $billable->newQueryWithoutScopes()->whereKey($billable->getKey())->lockForUpdate()->first();
+
+        if (! $fresh instanceof Model || $this->holdsNothingToClaim($fresh, $subscriber)) {
+            return;
+        }
+
+        $claim = $this->claimFor($fresh, $subscriber);
+
+        if ($claim instanceof EntitlementWrite) {
+            $writeEntitlement->write($claim);
+        }
+    }
+
+    /**
+     * Whether a sweep read a subscriber with no subscription for a billable no rail ever wrote: there is nothing
+     * to grant or revoke, only perhaps one-off purchases to hand over.
+     *
+     * @param  array<string, mixed>  $subscriber
+     */
+    protected function holdsNothingToClaim(Model $billable, array $subscriber): bool
+    {
+        return $this->source === BillingSource::RECONCILE
+            && ($subscriber['subscriptions'] ?? []) === []
+            && BillingProvider::fromWire($this->stringAttribute($billable, 'plan_provider')) === BillingProvider::NONE;
     }
 
     /**

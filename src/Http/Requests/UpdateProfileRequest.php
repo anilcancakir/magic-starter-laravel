@@ -4,7 +4,9 @@ namespace AnilcanCakir\MagicStarter\Http\Requests;
 
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Requests\Concerns\ConfirmsIdentity;
+use AnilcanCakir\MagicStarter\Http\Requests\Concerns\MergesApplicationRules;
 use AnilcanCakir\MagicStarter\Http\Requests\Concerns\NormalizesEmailInput;
+use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Rules\E164Phone;
 use AnilcanCakir\MagicStarter\Support\PendingEmail;
 use DateTimeZone;
@@ -20,6 +22,7 @@ use Illuminate\Validation\Validator;
 class UpdateProfileRequest extends FormRequest
 {
     use ConfirmsIdentity;
+    use MergesApplicationRules;
     use NormalizesEmailInput;
 
     /**
@@ -40,7 +43,7 @@ class UpdateProfileRequest extends FormRequest
         $user = $this->user();
         $isGuest = $user && (bool) ($user->is_guest ?? false);
         $holdsEmail = Features::hasPendingEmailFeatures();
-        $userTable = (new (\AnilcanCakir\MagicStarter\MagicStarter::userModel()))->getTable();
+        $userTable = (new (MagicStarter::userModel()))->getTable();
 
         $rules = [
             'name' => [
@@ -103,7 +106,7 @@ class UpdateProfileRequest extends FormRequest
             ];
         }
 
-        return $rules;
+        return $this->withApplicationRules($rules, MagicStarter::profileRules($this));
     }
 
     /**

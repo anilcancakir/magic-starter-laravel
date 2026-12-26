@@ -16,6 +16,7 @@ use AnilcanCakir\MagicStarter\Models\BillingEvent;
 use AnilcanCakir\MagicStarter\Models\BillingGrant;
 use AnilcanCakir\MagicStarter\Models\Subscription;
 use AnilcanCakir\MagicStarter\Support\EntitlementWrite;
+use AnilcanCakir\MagicStarter\Support\SystemActor;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Carbon\CarbonImmutable;
@@ -114,6 +115,23 @@ class ExpireBillingGrantsCommandTest extends TestCase
      * revocation would tie with the grant and rule 1b would drop it as a
      * same-instant revocation; one second past the stored stamp, it applies.
      */
+    public function test_the_expiry_of_a_system_grant_is_recorded_with_its_own_source(): void
+    {
+        $billable = $this->makeBillable();
+        $this->app->make(AdministersBilling::class)
+            ->grant(new SystemActor, $billable, 'pro', 'Referral reward', $this->now()->addDay());
+
+        $this->travelTo($this->now()->addDays(2));
+
+        $this->artisan(ExpireBillingGrantsCommand::NAME)->assertSuccessful();
+
+        $this->assertSame(BillingSource::SYSTEM, $this->eventsOf(BillingEventType::GRANT_EXPIRED)[0]->source);
+
+        foreach (BillingEvent::query()->get() as $row) {
+            $this->assertNotSame(BillingSource::ADMIN, $row->source, $row->type->value);
+        }
+    }
+
     public function test_an_expiry_in_the_grants_own_second_still_applies(): void
     {
         $billable = $this->makeBillable();

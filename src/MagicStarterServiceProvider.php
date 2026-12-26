@@ -13,6 +13,7 @@ use AnilcanCakir\MagicStarter\Console\PruneAiRunsCommand;
 use AnilcanCakir\MagicStarter\Console\PruneAuditsCommand;
 use AnilcanCakir\MagicStarter\Console\PruneBillingRecordsCommand;
 use AnilcanCakir\MagicStarter\Console\PruneMailSendsCommand;
+use AnilcanCakir\MagicStarter\Console\PrunePendingSignUpsCommand;
 use AnilcanCakir\MagicStarter\Console\PruneSupportArticleImagesCommand;
 use AnilcanCakir\MagicStarter\Console\PurgeDeletedUsersCommand;
 use AnilcanCakir\MagicStarter\Console\PurgeTrashedTeamsCommand;
@@ -22,7 +23,6 @@ use AnilcanCakir\MagicStarter\Console\SweepSupportConversationsCommand;
 use AnilcanCakir\MagicStarter\Mail\MailRoute;
 use AnilcanCakir\MagicStarter\Mail\OneSignalTransport;
 use AnilcanCakir\MagicStarter\Mail\RoutingTransport;
-use AnilcanCakir\MagicStarter\Support\FrontendUrl;
 use AnilcanCakir\MagicStarter\Support\MailBrand;
 use AnilcanCakir\MagicStarter\Support\NetworkAddress;
 use AnilcanCakir\MagicStarter\Support\PendingEmail;
@@ -91,6 +91,7 @@ class MagicStarterServiceProvider extends ServiceProvider
         $this->app->bind(Contracts\CreatesUsers::class, Actions\CreateUser::class);
         $this->app->bind(Contracts\UpdatesUserProfiles::class, Actions\UpdateUserProfile::class);
         $this->app->bind(Contracts\ConfirmsPendingEmails::class, Actions\ConfirmPendingEmail::class);
+        $this->app->bind(Contracts\CompletesPendingSignUps::class, Actions\CompletePendingSignUp::class);
         $this->app->bind(Contracts\UpdatesUserPasswords::class, Actions\UpdateUserPassword::class);
         $this->app->bind(Contracts\DeletesUsers::class, Actions\DeleteUser::class);
         $this->app->bind(Contracts\SchedulesUserDeletion::class, Actions\ScheduleUserDeletion::class);
@@ -379,21 +380,11 @@ class MagicStarterServiceProvider extends ServiceProvider
 
         // 2. Password reset URL using package config with app config fallback.
         ResetPassword::createUrlUsing(
-            function (object $notifiable, string $token) {
-                // Was `config('magic-starter.frontend_url', config('app.frontend_url'))`,
-                // whose fallback never fired: the key is PRESENT and empty rather than
-                // missing, and Laravel's default argument only covers missing. So a
-                // blank env produced the RELATIVE `/auth/reset-password?token=...`, and
-                // a locked-out customer could not get back in from the mail.
-                $frontendUrl = FrontendUrl::baseOrNull() ?? rtrim(url('/'), '/');
-
-                // Encoded, because a `+` in the address would reach the client as a space.
-                return "{$frontendUrl}/auth/reset-password?" . http_build_query([
-                    'token' => $token,
-                    // An address cast to an object would otherwise be left out of the query.
-                    'email' => (string) $notifiable->getEmailForPasswordReset(),
-                ], '', '&', PHP_QUERY_RFC3986);
-            },
+            fn (object $notifiable, string $token): string => Support\PasswordResetUrl::to(
+                // An address cast to an object would otherwise be left out of the query.
+                (string) $notifiable->getEmailForPasswordReset(),
+                $token,
+            ),
         );
 
         // 3. Auto-register team policy and personal team creation when teams feature is enabled.
@@ -674,6 +665,13 @@ class MagicStarterServiceProvider extends ServiceProvider
 
             // Not gated here either: the entry itself asks whether an idle limit applies.
             $this->schedulePruneIdleTokens();
+
+            if (Features::hasPendingSignUpFeatures()) {
+                $this->commands([
+                    PrunePendingSignUpsCommand::class,
+                ]);
+                $this->schedulePrunePendingSignUps();
+            }
 
             // Registered with the feature, like the reconciler (3.4d): the table
             // the command prunes exists only once the audit migration does.
@@ -1105,6 +1103,20 @@ class MagicStarterServiceProvider extends ServiceProvider
     }
 
     /**
+     * Put the prune of expired pending sign-ups on the schedule, hourly, or as
+     * `magic-starter.schedule.pending_sign_up_prune` says.
+     */
+    private function schedulePrunePendingSignUps(): void
+    {
+        $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
+            $schedule->command(PrunePendingSignUpsCommand::NAME)
+                ->name(PrunePendingSignUpsCommand::NAME)
+                ->cron($this->scheduledTime('pending_sign_up_prune', '0 * * * *'))
+                ->withoutOverlapping();
+        });
+    }
+
+    /**
      * Put the prune of idle access tokens on the schedule, daily, while `token_idle_minutes` applies.
      *
      * Laravel's own `model:prune` for the token model Sanctum uses, read when
@@ -1353,7 +1365,15 @@ class MagicStarterServiceProvider extends ServiceProvider
      */
     private function emailKey(Request $request): string
     {
-        $email = mb_strtolower(mb_substr(trim($this->inputKey($request, 'email')), 0, 255));
+        return $this->mailboxKey($this->inputKey($request, 'email'));
+    }
+
+    /**
+     * An address as a limiter key, see {@see self::emailKey()}.
+     */
+    private function mailboxKey(string $address): string
+    {
+        $email = mb_strtolower(mb_substr(trim($address), 0, 255));
 
         return Support\KeyedHash::of(Str::transliterate((string) preg_replace('/[\p{M}\p{C}]/u', '', $email)));
     }
@@ -1551,6 +1571,43 @@ class MagicStarterServiceProvider extends ServiceProvider
 
         RateLimiter::for('magic-starter-auth-register', function ($request) {
             return Limit::perMinute(3)->by($this->addressKey($request));
+        });
+
+        // Each of these mails an address somebody typed. The address is counted
+        // last, so a request the network limit refuses costs it nothing. A phone
+        // alone mails nothing and is not limited here.
+        RateLimiter::for('magic-starter-pending-sign-up', function ($request) {
+            if (! Features::hasPendingSignUpFeatures()) {
+                return Limit::none();
+            }
+
+            // A resend mails the sign-up's own address, whatever else the body names.
+            $isResend = $request->routeIs(Support\PendingSignUps::RESEND_ROUTE);
+            $email = $isResend
+                ? (string) $this->app->make(Support\PendingSignUps::class)
+                    ->find($this->inputKey($request, 'handle'))?->email
+                : trim($this->inputKey($request, 'email'));
+
+            if ($email === '' && ! $isResend) {
+                return Limit::none();
+            }
+
+            $perHour = (int) config('magic-starter.pending_sign_up.requests_per_hour_per_ip', 30);
+            $limits = [
+                Limit::perHour($perHour)->by('ip|' . $this->addressKey($request)),
+            ];
+
+            if ($email !== '') {
+                $limits[] = Limit::perDay((int) config('magic-starter.pending_sign_up.mails_per_address_per_day', 10))
+                    ->by('address|' . $this->mailboxKey($email));
+            }
+
+            return $limits;
+        });
+
+        // A client polls its handle while the person looks for the mail.
+        RateLimiter::for('magic-starter-pending-sign-up-session', function ($request) {
+            return Limit::perMinute(30)->by($this->addressKey($request));
         });
 
         RateLimiter::for('magic-starter-auth-social', function ($request) {
@@ -1805,6 +1862,12 @@ class MagicStarterServiceProvider extends ServiceProvider
             }
 
             return $limits;
+        });
+
+        // The billing writes (checkout, plan change, cancel): each one talks to the payment rail. One
+        // budget per caller across the three.
+        RateLimiter::for('magic-starter-billing-write', function ($request) {
+            return Limit::perMinute(10)->by($request->user()?->getAuthIdentifier() ?: $this->addressKey($request));
         });
 
         // Public settings

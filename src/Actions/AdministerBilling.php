@@ -12,6 +12,7 @@ use AnilcanCakir\MagicStarter\Enums\BillingSource;
 use AnilcanCakir\MagicStarter\Enums\GrantEndReason;
 use AnilcanCakir\MagicStarter\Enums\PlanStatus;
 use AnilcanCakir\MagicStarter\Jobs\SyncRevenueCatEntitlement;
+use AnilcanCakir\MagicStarter\Models\BillingEvent;
 use AnilcanCakir\MagicStarter\Models\BillingGrant;
 use AnilcanCakir\MagicStarter\Support\BillingAdministrationRefused;
 use AnilcanCakir\MagicStarter\Support\BillingEventRecorder;
@@ -22,6 +23,7 @@ use AnilcanCakir\MagicStarter\Support\RevenueCatClient;
 use AnilcanCakir\MagicStarter\Support\StoreRailConfiguration;
 use AnilcanCakir\MagicStarter\Support\StripeBillingState;
 use AnilcanCakir\MagicStarter\Support\StripeSubscriptionState;
+use AnilcanCakir\MagicStarter\Support\SystemActor;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Closure;
@@ -83,7 +85,7 @@ use Stripe\Subscription as StripeSubscription;
  *
  * ## A refusal is recorded outside the transaction that refused
  *
- * Every refusal leaves a `request_refused` row (source `admin`) and is then
+ * Every refusal leaves a `request_refused` row (source `admin`, or `system` for a {@see SystemActor}) and is then
  * thrown as {@see BillingAdministrationRefused}. A refusal raised inside a
  * transaction is recorded only after that transaction rolled back, or the row
  * would roll back with it; the panel then halts without rolling back its own
@@ -541,6 +543,7 @@ class AdministerBilling implements AdministersBilling
             }
 
             // 3. Still on it and expired: revoke, close and record.
+            $source = $this->sourceOfGrant($open);
             $written = $this->entitlements->write(new EntitlementWrite(
                 billable: $fresh,
                 plan: null,
@@ -548,7 +551,7 @@ class AdministerBilling implements AdministersBilling
                 provider: BillingProvider::MANUAL,
                 eventAt: $this->eventAtAfterRecord($fresh, BillingProvider::MANUAL),
                 authoritative: true,
-                source: BillingSource::ADMIN,
+                source: $source,
                 productId: $open->productId(),
                 renews: false,
             ));
@@ -557,7 +560,7 @@ class AdministerBilling implements AdministersBilling
 
             $this->recorder->record(
                 BillingEventType::GRANT_EXPIRED,
-                BillingSource::ADMIN,
+                $source,
                 $fresh,
                 provider: BillingProvider::MANUAL,
                 properties: [
@@ -615,6 +618,7 @@ class AdministerBilling implements AdministersBilling
             'expires_at' => $expiresAt,
             'granted_by' => $actor->getAuthIdentifier(),
         ]);
+        $source = $this->sourceOfActor($actor);
 
         // 3. A projection, never the rail speaking for itself: rule 2b then
         //    keeps it from moving a record a paying rail still holds.
@@ -625,7 +629,7 @@ class AdministerBilling implements AdministersBilling
             provider: BillingProvider::MANUAL,
             eventAt: $this->eventAtAfterRecord($fresh, BillingProvider::MANUAL),
             authoritative: false,
-            source: BillingSource::ADMIN,
+            source: $source,
             productId: $grant->productId(),
             currentPeriodEnd: $expiresAt,
             renews: false,
@@ -638,7 +642,7 @@ class AdministerBilling implements AdministersBilling
         // 4. The operator's act, beside the entitlement row the write left.
         $this->recorder->record(
             BillingEventType::GRANT_ADDED,
-            BillingSource::ADMIN,
+            $source,
             $fresh,
             provider: BillingProvider::MANUAL,
             properties: [
@@ -1198,6 +1202,73 @@ class AdministerBilling implements AdministersBilling
     }
 
     /**
+     * `system` when the application acted for itself, `admin` when a person did.
+     */
+    protected function sourceOfActor(Authenticatable $actor): BillingSource
+    {
+        return $actor instanceof SystemActor ? BillingSource::SYSTEM : BillingSource::ADMIN;
+    }
+
+    /**
+     * The source an open grant was made under, for the rows of its expiry.
+     *
+     * Read from the grant's own `grant_added` row, because `granted_by` is also null once an operator was
+     * deleted. Once that row is pruned (`billing.events_retention_days`), the expiry reads as `admin`.
+     */
+    protected function sourceOfGrant(BillingGrant $grant): BillingSource
+    {
+        $rows = new BillingEvent;
+
+        if ($grant->granted_by !== null
+            || ! $rows->getConnection()->getSchemaBuilder()->hasTable($rows->getTable())
+        ) {
+            return BillingSource::ADMIN;
+        }
+
+        $madeBySystem = $rows->newQuery()
+            ->where('type', BillingEventType::GRANT_ADDED->value)
+            ->where('source', BillingSource::SYSTEM->value)
+            ->where('billable_type', $grant->billable_type)
+            ->where('billable_id', $grant->billable_id)
+            ->get()
+            ->contains(fn (BillingEvent $row): bool => (string) ($row->properties['grant_id'] ?? '')
+                === (string) $grant->getKey());
+
+        return $madeBySystem ? BillingSource::SYSTEM : BillingSource::ADMIN;
+    }
+
+    /**
+     * Whether the record is MANUAL and names this grant.
+     */
+    protected function isOnGrant(Model $billable, BillingGrant $grant): bool
+    {
+        return BillingProvider::fromWire($this->stringAttribute($billable, 'plan_provider')) === BillingProvider::MANUAL
+            && $this->stringAttribute($billable, 'plan_product_id') === $grant->productId();
+    }
+
+    /**
+     * The stamp of a write on `$provider`: now, or one second past the record
+     * when the record is already that rail's and `now()` is not later, so rule
+     * 1 and rule 1b see a strictly newer event. A cross-rail write is never
+     * compared by time, so it keeps `now()`.
+     */
+    protected function eventAtAfterRecord(Model $billable, BillingProvider $provider): CarbonInterface
+    {
+        $now = CarbonImmutable::now();
+        $stored = $this->storedEventAt($billable);
+
+        if ($stored === null
+            || BillingProvider::fromWire($this->stringAttribute($billable, 'plan_provider')) !== $provider
+        ) {
+            return $now;
+        }
+
+        $next = CarbonImmutable::instance($stored)->addSecond();
+
+        return $next->greaterThan($now) ? $next : $now;
+    }
+
+    /**
      * The billable's row as stored now, not as the caller's instance last saw
      * it: a write lands on the locked copy, so an instance a grant was made
      * through still reads the record from before that grant.
@@ -1292,7 +1363,7 @@ class AdministerBilling implements AdministersBilling
     ): never {
         $this->recorder->record(
             BillingEventType::REQUEST_REFUSED,
-            BillingSource::ADMIN,
+            $this->sourceOfActor($actor),
             $billable,
             provider: $refusal->provider(),
             reason: $refusal->reason(),

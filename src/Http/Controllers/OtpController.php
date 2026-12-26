@@ -4,10 +4,12 @@ namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Actions\CacheOtpVerifier;
 use AnilcanCakir\MagicStarter\Actions\Exceptions\OtpSignInRefused;
+use AnilcanCakir\MagicStarter\Contracts\CompletesPendingSignUps;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesOtpUsers;
 use AnilcanCakir\MagicStarter\Contracts\SendsEmailOtpCodes;
 use AnilcanCakir\MagicStarter\Contracts\SendsOtpCodes;
 use AnilcanCakir\MagicStarter\Contracts\VerifiesOtpCodes;
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
 use AnilcanCakir\MagicStarter\Http\Requests\SendOtpRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\VerifyOtpRequest;
@@ -83,6 +85,11 @@ class OtpController
         }
 
         KnownOtpSenders::remember($request->recipientField(), $recipient, (string) $request->ip());
+
+        // A code proves the mailbox, which is all a waiting sign-up was waiting for.
+        if (Features::hasPendingSignUpFeatures() && $request->recipientField() === 'email') {
+            app(CompletesPendingSignUps::class)->byCode($recipient);
+        }
 
         try {
             $user = app(ResolvesOtpUsers::class)->resolve(

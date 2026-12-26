@@ -55,6 +55,7 @@ return [
         // \AnilcanCakir\MagicStarter\Features::emailOtp(),
         // \AnilcanCakir\MagicStarter\Features::emailVerification(),
         // \AnilcanCakir\MagicStarter\Features::pendingEmail(),
+        // \AnilcanCakir\MagicStarter\Features::pendingSignUp(),
         // \AnilcanCakir\MagicStarter\Features::timezones(),
         // \AnilcanCakir\MagicStarter\Features::billing(),
         // \AnilcanCakir\MagicStarter\Features::planTime(),
@@ -1992,5 +1993,24 @@ return [
         'ai_runs_prune' => env('MAGIC_STARTER_SCHEDULE_AI_RUNS_PRUNE', '0 * * * *'),
         'billing_expire_grants' => env('MAGIC_STARTER_SCHEDULE_BILLING_EXPIRE_GRANTS', '0 * * * *'),
         'idle_tokens_prune' => env('MAGIC_STARTER_SCHEDULE_IDLE_TOKENS_PRUNE', '0 0 * * *'),
+        'pending_sign_up_prune' => env('MAGIC_STARTER_SCHEDULE_PENDING_SIGN_UP_PRUNE', '0 * * * *'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Pending Sign-Up
+    |--------------------------------------------------------------------------
+    |
+    | Applies with the `pending-sign-up` feature, where a registration with an
+    | email address waits until the address is proven. `expires_minutes` is how
+    | long it waits; the two limits bound the mails one network address can ask
+    | for in an hour and one receiving address can be sent in a day.
+    |
+    */
+
+    'pending_sign_up' => [
+        'expires_minutes' => (int) env('MAGIC_STARTER_PENDING_SIGN_UP_EXPIRES_MINUTES', 1440),
+        'requests_per_hour_per_ip' => 30,
+        'mails_per_address_per_day' => 10,
     ],
 ];

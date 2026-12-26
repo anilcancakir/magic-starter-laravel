@@ -24,6 +24,7 @@ use AnilcanCakir\MagicStarter\Models\Subscription;
 use AnilcanCakir\MagicStarter\Support\BillingAdministrationRefused;
 use AnilcanCakir\MagicStarter\Support\EntitlementWrite;
 use AnilcanCakir\MagicStarter\Support\PlanTimeSettlement;
+use AnilcanCakir\MagicStarter\Support\SystemActor;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasEntitlement;
@@ -812,6 +813,17 @@ class PlanTimeTest extends TestCase
         ] as $type) {
             $this->assertSame(1, BillingEvent::query()->where('type', $type->value)->count(), $type->value);
         }
+    }
+
+    public function test_time_the_application_takes_back_is_recorded_as_its_own_act(): void
+    {
+        $billable = $this->makeBillable();
+        $this->earner()->earn($billable, 'pro', 1, 'Referral', 'a');
+
+        $this->earner()->takeBack(new SystemActor, BillingPlanTime::query()->firstOrFail(), 'Refunded order');
+
+        $row = BillingEvent::query()->where('type', BillingEventType::PLAN_TIME_TAKEN_BACK->value)->firstOrFail();
+        $this->assertSame(BillingSource::SYSTEM, $row->source);
     }
 
     public function test_an_unranked_plan_is_refused(): void

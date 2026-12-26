@@ -15,6 +15,7 @@ use AnilcanCakir\MagicStarter\Support\BillingEventRecorder;
 use AnilcanCakir\MagicStarter\Support\PlanTimeBalance;
 use AnilcanCakir\MagicStarter\Support\PlanTimeSettlement;
 use AnilcanCakir\MagicStarter\Support\ReadsPaidRail;
+use AnilcanCakir\MagicStarter\Support\SystemActor;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
@@ -165,7 +166,7 @@ class EarnPlanTime implements EarnsPlanTime
             // Recorded after the rollback, or the row would roll back with it.
             $this->recorder->record(
                 BillingEventType::REQUEST_REFUSED,
-                BillingSource::ADMIN,
+                $this->sourceOfActor($actor),
                 $billable,
                 provider: $refusal->provider(),
                 reason: $refusal->reason(),
@@ -206,7 +207,7 @@ class EarnPlanTime implements EarnsPlanTime
 
         $this->recorder->record(
             BillingEventType::PLAN_TIME_TAKEN_BACK,
-            BillingSource::ADMIN,
+            $this->sourceOfActor($actor),
             $fresh,
             provider: BillingProvider::MANUAL,
             properties: [
@@ -218,7 +219,12 @@ class EarnPlanTime implements EarnsPlanTime
             actor: $actor,
         );
 
-        $this->settlement->apply($fresh, BillingSource::ADMIN);
+        $this->settlement->apply($fresh, $this->sourceOfActor($actor));
+    }
+
+    private function sourceOfActor(Authenticatable $actor): BillingSource
+    {
+        return $actor instanceof SystemActor ? BillingSource::SYSTEM : BillingSource::ADMIN;
     }
 
     private function requireFeature(): void

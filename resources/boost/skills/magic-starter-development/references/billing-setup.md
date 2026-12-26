@@ -158,7 +158,7 @@ Every billing outcome leaves an append-only `billing_events` row (`type`, `sourc
 
 ## Admin panel billing
 
-With the admin panel mounted, the billable's edit page has a Billing tab with the operator actions (grant, revoke, extend trial, end trial, cancel, resume, refund, sync now), all through `Contracts\AdministersBilling` and each leaving a `billing_events` row with source `admin`. Refusals are `request_refused` rows (source `admin`) and survive the panel's halt.
+With the admin panel mounted, the billable's edit page has a Billing tab with the operator actions (grant, revoke, extend trial, end trial, cancel, resume, refund, sync now), all through `Contracts\AdministersBilling` and each leaving a `billing_events` row with source `admin`. Refusals are `request_refused` rows (source `admin`) and survive the panel's halt. A grant or refusal of `new Support\SystemActor` records source `system` instead.
 
 - A grant is refused (`paid_rail_active`) while a paid rail grants: a plan record on Stripe or a store, or a granting local Stripe subscription. One open grant per billable, stamped `plan_product_id` `grant:{id}`; a new one supersedes it. Revoke ends only a manual grant or a store record with no production subscription (`not_manual` otherwise).
 - `magic-starter:billing:expire-grants` runs hourly: it revokes an expired grant, closes a moved-off one as `superseded`, and re-projects the paid rails. The scheduler must run.

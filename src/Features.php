@@ -131,6 +131,15 @@ class Features
     }
 
     /**
+     * A registration with an email address opens no session until the address is proven, and answers alike whether
+     * or not an account holds it.
+     */
+    public static function pendingSignUp(): string
+    {
+        return 'pending-sign-up';
+    }
+
+    /**
      * Enable the guest authentication feature.
      */
     public static function guestAuth(): string
@@ -416,6 +425,14 @@ class Features
     public static function hasPendingEmailFeatures(): bool
     {
         return static::enabled(static::pendingEmail());
+    }
+
+    /**
+     * Determine if a registration waits for its address to be proven.
+     */
+    public static function hasPendingSignUpFeatures(): bool
+    {
+        return static::enabled(static::pendingSignUp());
     }
 
     /**
