@@ -167,6 +167,10 @@ With the admin panel mounted, the billable's edit page has a Billing tab with th
 - The table needs `create_billing_grants_table.php`: a fresh install publishes it; for an existing application copy it under a later timestamp and run `php artisan migrate`. `billing:doctor` reports it as `schema.billing_grants`.
 - Two read-only resources, `billing_events` and `webhook_deliveries`. A delivery links only the billing events recorded under its delivery id.
 
+## Local trial and earned months
+
+With `Features::planTime()` on (and `create_billing_plan_time_table.php` migrated), never write a free trial or a reward onto the `plan_*` columns yourself: call `Contracts\StartsLocalTrials` (`start()`, `used()`; configured by `billing.local_trial`) and `Contracts\EarnsPlanTime` (`earn($billable, $plan, $months, $reason, $key)`, `balance()`). Pass a key that names the thing that earned the time, so a re-run job counts it once. The hourly `magic-starter:billing:expire-grants` settles them, and `GET billing` carries `earned_months`.
+
 ## Store transactions
 
 Bind `Contracts\RecordsStoreTransaction` to keep a row per App Store or Google Play purchase and refund; the default discards them and the package ships no table. The RevenueCat job calls `record(StoreTransaction $transaction)` after the entitlement write.

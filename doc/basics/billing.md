@@ -14,6 +14,7 @@ One entitlement sold on two rails, Stripe through Cashier and the App Store and 
 - [Endpoints](#endpoints)
 - [Refusals](#refusals)
 - [Trials](#trials)
+- [Local Trial and Earned Months](#plan-time)
 - [Promotion Codes](#promotion-codes)
 - [Campaigns](#campaigns)
 - [RevenueCat Webhook](#revenuecat-webhook)
@@ -255,7 +256,7 @@ Under team billing the trait belongs on the team model instead.
 
 | Method | Answers |
 |--------|---------|
-| `entitled()` | Whether somebody is paying for a tier above the floor right now. Dunning statuses count. |
+| `entitled()` | Whether somebody is paying for a tier above the floor right now. Dunning statuses count, and so do a manual grant and a [local trial or earned month](#plan-time) until its end. |
 | `entitlementTier()` | The tier the customer holds: the stored one while entitled, otherwise the floor, the first entry of `tier_order`. `null` only when nothing grants and no ranking is published. |
 | `onTier('pro')` | Whether the held tier is exactly that one. A lapsed customer holds the floor. |
 | `tierAtLeast('pro')` | Whether the held tier ranks at or above it in `tier_order`. A tier outside the ranking answers `false` on either side. |
@@ -508,6 +509,48 @@ The sentences are `magic-starter::billing.trial_ending.*` and `magic-starter::bi
 
 - A wallet card (Apple Pay, Google Pay) can carry a different fingerprint than the same card entered plainly, so one card can reach a second trial through the wallet. This is an accepted limitation.
 - Web and store trials are separate. `trial_days` reaches Stripe only. A store (intro offer) trial is configured in App Store Connect or Google Play Console, and is not recorded, checked or counted here, so a customer can take one on each rail.
+
+---
+
+<a name="plan-time"></a>
+## Local Trial and Earned Months
+
+A trial your application starts itself, with no card and no store, and months of a plan it awards that wait while the customer pays. Off by default: add `Features::planTime()` beside `Features::billing()`, publish `create_billing_plan_time_table.php` and migrate, and keep the scheduler running.
+
+```php
+'billing' => [
+    'local_trial' => [
+        'plan' => env('MAGIC_STARTER_LOCAL_TRIAL_PLAN'),   // a tier of tier_order
+        'days' => (int) env('MAGIC_STARTER_LOCAL_TRIAL_DAYS', 14),
+    ],
+],
+```
+
+```php
+use AnilcanCakir\MagicStarter\Contracts\EarnsPlanTime;
+use AnilcanCakir\MagicStarter\Contracts\StartsLocalTrials;
+
+$outcome = app(StartsLocalTrials::class)->start($billable); // STARTED, ALREADY_USED or PLAN_ACTIVE
+$used = app(StartsLocalTrials::class)->used($billable);
+
+app(EarnsPlanTime::class)->earn($billable, 'pro', 1, 'Referral', "referral:{$order->id}");
+$balance = app(EarnsPlanTime::class)->balance($billable);  // waiting, running, ran
+```
+
+**The trial** starts once in a billable's life. Nothing starts, and the trial is not used up, while a paid rail or a manual grant is active or earned months are still to run. It reads `provider: manual`, `status: trialing` and carries `trial_ends_at`; `entitled()` and `GET billing` stop counting it at that instant, job or no job.
+
+**Earned months** are recorded one row per month. The same key never counts twice for a billable, also when two workers bring it at once. Without a paid subscription they begin at once, behind a manual grant or a local trial still running. Then:
+
+- While a paid rail grants they wait. A cancellation that still runs, and the grace of a late payment, are still a paid subscription; a refund or an expiry that ends it is not.
+- A subscription or a grant started while a month runs sends what is left of it back to waiting.
+- A paid claim takes the record from a trial or a month even for a lower tier, and a delivery older than the last one plan time replaced is dropped as stale, as between two rails.
+- Consecutive months of one plan are laid end to end, so no job runs between them. A month of another plan, and the first month after a trial or a grant, begin at the next hourly run (`magic-starter:billing:expire-grants`).
+
+`GET billing` adds `earned_months: {waiting, ran}` while the feature is on. The values of `provider` and `plan_status` are ones clients already know.
+
+In the admin panel the billable's page has a **Trial and earned months** tab. An admin the billing list allows may take back, with a reason, a trial or month that has not run out; a taken-back trial stays used. Each step leaves a `billing_events` row (source `plan_time`, or `admin` for a take-back). Deleting the account or the team removes its rows.
+
+A local trial is not a Stripe trial: it writes no `billing_trials` row, so a product with `trial_days` still offers one at checkout. Offer one of the two.
 
 ---
 
@@ -1019,6 +1062,8 @@ An application that installed before trials existed and wants to sell one copies
 The audit log needs two migrations. Copy `create_billing_events_table.php` and `add_processed_at_index_to_processed_webhook_events_table.php` from `vendor/anilcancakir/magic-starter-laravel/database/migrations/` into `database/migrations/` under timestamps later than your latest migration (or re-run the install command's billing publish) and run `php artisan migrate`. Until you do, billing keeps working and each worker logs one warning that `billing_events` is missing; `billing:doctor` reports it as `schema.billing_events`.
 
 The admin panel's manual grants need one more migration. Copy `create_billing_grants_table.php` from `vendor/anilcancakir/magic-starter-laravel/database/migrations/` into `database/migrations/` under a timestamp later than your latest migration (or re-run the install command's billing publish) and run `php artisan migrate`. Until you do, a grant cannot be recorded and `magic-starter:billing:expire-grants` skips with a line; `billing:doctor` reports it as `schema.billing_grants`. The command is scheduled hourly by the package, so your scheduler has to be running.
+
+[Local trials and earned months](#plan-time) need `create_billing_plan_time_table.php`, copied the same way (or published by re-running the install command's billing publish), before you add `Features::planTime()`. `billing:doctor` reports it missing as `schema.billing_plan_time`.
 
 Campaigns need their own migration. Copy `create_campaigns_table.php` from `vendor/anilcancakir/magic-starter-laravel/database/migrations/` into `database/migrations/` under a timestamp later than your latest migration (or run `php artisan magic-starter:install --features=campaigns`) and run `php artisan migrate` before you add `Features::campaigns()`; then add `checkout.session.completed` to your Stripe webhook endpoint (see [Attribution](#campaigns)).
 

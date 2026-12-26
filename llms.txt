@@ -41,6 +41,7 @@ class AppServiceProvider extends ServiceProvider
 - Traits for the user model: `HasTeams`, `HasGuestSupport`, `HasProfilePhoto`, `HasNotifications`, `TwoFactorAuthenticatable`, `MustVerifyEmail`, `HasSocialAccounts`, `HasEntitlement`; `Support\ConditionallyUsesUuids` for UUID-optional keys.
 - `Support\MigrationHelper`: `usesUuids()`, `primaryKey()`, `foreignKey()`, `morphColumns()`, which follow `magic-starter.use_uuids`.
 - `NotificationPreferenceRegistry`: the per-type, per-channel preference matrix that gates notification channels.
+- Plan time (`plan-time` feature): the `StartsLocalTrials` contract (a card-free trial, once per billable) and `EarnsPlanTime` (months of a plan, counted once per host key, that wait while a paid rail or a grant holds the record).
 - Support AI: `Support\SupportAi\Tools\SupportToolRegistry`, the `SupportTool` contract, `UntrustedText`, `ProposeBillingChangeTool`.
 - AI prompts and runs: `Support\AiPrompts\PromptRegistry`, the `ResolvesPrompts` and `RecordsAiRuns` contracts, and `PreviewsPrompts`, which ships unbound and adds a test run to the prompt workbench when the host binds it.
 - AI model settings: `Support\AiModels\ModelRegistry`, `ModelSettings` and the `ResolvesModelSettings` contract.
