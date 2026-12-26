@@ -3,16 +3,20 @@
 namespace AnilcanCakir\MagicStarter\Tests\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Actions\WriteEntitlement;
+use AnilcanCakir\MagicStarter\Console\ExpireBillingGrantsCommand;
+use AnilcanCakir\MagicStarter\Contracts\EarnsPlanTime;
 use AnilcanCakir\MagicStarter\Contracts\WritesEntitlement;
 use AnilcanCakir\MagicStarter\Enums\BillingEventType;
 use AnilcanCakir\MagicStarter\Enums\BillingProvider;
 use AnilcanCakir\MagicStarter\Enums\BillingSource;
 use AnilcanCakir\MagicStarter\Enums\PlanStatus;
 use AnilcanCakir\MagicStarter\Events\Billing\DeliveryRefused;
+use AnilcanCakir\MagicStarter\Events\Billing\EntitlementApplied;
 use AnilcanCakir\MagicStarter\Events\Billing\TrialRecorded;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Controllers\StripeWebhookController;
 use AnilcanCakir\MagicStarter\Jobs\CheckTrialCard;
+use AnilcanCakir\MagicStarter\Listeners\SettlePlanTime;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
 use AnilcanCakir\MagicStarter\Models\BillingEvent;
@@ -836,6 +840,54 @@ class StripeWebhookTest extends TestCase
         $this->assertSame('canceled', $billable->getAttribute('plan_provider_status'));
         $this->assertSame(BillingProvider::STRIPE->value, $billable->getAttribute('plan_provider'));
         $this->assertSame(static::EVENT_AT + 60, $this->storedTimestamp($billable, 'plan_source_event_at'));
+    }
+
+    /**
+     * `canceled` is final at Stripe, so an active update arriving after the
+     * deletion is a late delivery. Applied to Cashier's row it would read as a
+     * paid subscription again and hold the earned months back for good.
+     */
+    public function test_a_late_active_update_of_a_cancelled_subscription_leaves_earned_months_running(): void
+    {
+        config(['magic-starter.features' => [Features::billing(), Features::planTime()]]);
+        Event::listen(EntitlementApplied::class, SettlePlanTime::class);
+
+        foreach (['create_billing_grants_table.php', 'create_billing_plan_time_table.php'] as $migration) {
+            (require __DIR__ . '/../../../database/migrations/' . $migration)->up();
+        }
+
+        $billable = $this->createBillable();
+        $this->seedActiveSubscription();
+        $this->app->make(EarnsPlanTime::class)->earn($billable, 'business', 1, 'Referral', 'a');
+
+        $this->postSignedWebhook($this->subscriptionEvent(
+            'evt_deleted',
+            'customer.subscription.deleted',
+            'price_pro',
+            'canceled',
+            created: static::EVENT_AT + 60,
+        ))->assertOk();
+        $this->postSignedWebhook($this->subscriptionEvent(
+            'evt_late_update',
+            'customer.subscription.updated',
+            'price_pro',
+            'active',
+            created: static::EVENT_AT + 30,
+        ))->assertOk();
+        // An update that itself says `canceled` revives nothing and goes through.
+        $this->postSignedWebhook($this->subscriptionEvent(
+            'evt_cancelled_update',
+            'customer.subscription.updated',
+            'price_pro',
+            'canceled',
+            created: static::EVENT_AT + 90,
+        ))->assertOk();
+        $this->artisan(ExpireBillingGrantsCommand::NAME)->assertSuccessful();
+
+        $billable->refresh();
+        $this->assertSame('manual', $billable->getAttribute('plan_provider'));
+        $this->assertSame('active', $billable->getAttribute('plan_status'));
+        $this->assertSame(1, $this->app->make(EarnsPlanTime::class)->balance($billable)->running);
     }
 
     /**

@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **A trial without a card, and earned months that wait behind a subscription.** With the new `plan-time` feature on (off by default, needs `billing`), `StartsLocalTrials` starts a trial of `billing.local_trial` once per billable, with no card and no store, and `EarnsPlanTime` records months of a plan under your own key, which counts once. The entitlement reads `provider: manual` with `status: trialing` or `active` and stops entitling at its end without a job. While a paid rail, a paused store plan or a manual grant holds the record the months wait; they begin by themselves when it has ended, and a subscription started while they run keeps the rest. A paid claim takes the record from plan time whatever the two tiers are. A `customer.subscription.updated` that arrives after the subscription was cancelled is ignored while the feature is on. `GET billing` gains `earned_months`, a new tab beside Billing in the admin panel lists the trial and the months with a take-back for staff, `magic-starter:billing:expire-grants` settles them hourly, `billing:doctor` checks the table and the trial plan, `billing:reconcile` still asks the store for the one-off purchases of a billable whose record is a trial or a month, and deleting the account or team removes the rows. To turn it on: publish and run `create_billing_plan_time_table.php`, add `Features::planTime()` to `features`, and set `MAGIC_STARTER_LOCAL_TRIAL_PLAN` if you offer a trial. Nothing changes while it is off. (`src/Actions/StartLocalTrial.php`, `src/Actions/EarnPlanTime.php`, `src/Support/PlanTimeSettlement.php`, `src/Actions/WriteEntitlement.php`, `src/Models/BillingPlanTime.php`, `database/migrations/create_billing_plan_time_table.php`, `config/magic-starter.php`, `doc/basics/billing.md`)
+
 ## [1.12.0] - 2026-12-26
 
 ### Added

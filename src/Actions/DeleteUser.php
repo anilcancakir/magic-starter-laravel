@@ -8,6 +8,7 @@ use AnilcanCakir\MagicStarter\Contracts\DeletesUsers;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Jobs\DeleteOneSignalUser;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Models\BillingPlanTime;
 use AnilcanCakir\MagicStarter\Models\NewsletterSubscriber;
 use AnilcanCakir\MagicStarter\Models\NotificationSetting;
 use AnilcanCakir\MagicStarter\Models\PushDevice;
@@ -93,6 +94,10 @@ class DeleteUser implements DeletesUsers
 
             // 5. What the package stored about the person outside the user row.
             $this->eraseNotificationData($user);
+
+            if ($user instanceof Model) {
+                BillingPlanTime::forget($user);
+            }
 
             // 6. The account itself, its support files located before the cascade takes their rows.
             $user->tokens()->delete();

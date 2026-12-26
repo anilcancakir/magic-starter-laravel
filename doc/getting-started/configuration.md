@@ -115,6 +115,7 @@ The main features and their toggle methods:
 | `remote-switches` | `Features::remoteSwitches()` | `Features::hasRemoteSwitchFeatures()` | Capabilities staff turn off in the admin panel and the server refuses on the route ([details](../guides/remote-switches.md)) |
 | `suspensions` | `Features::suspensions()` | `Features::hasSuspensionFeatures()` | Accounts staff suspend in the admin panel and the server refuses on every signed-in route ([details](../guides/account-suspension.md)) |
 | `campaigns` | `Features::campaigns()` | `Features::hasCampaignFeatures()` | Time-boxed Stripe promotion codes staff run from the admin panel, applied at checkout and served at `GET billing/campaign` (needs `billing`) |
+| `plan-time` | `Features::planTime()` | `Features::hasPlanTimeFeatures()` | A trial without a card and earned months that wait behind a subscription. Needs `billing`. See [Billing](../basics/billing.md#plan-time) |
 | `ai-models` | `Features::aiModels()` | `Features::hasAiModelFeatures()` | The model, fallback and limits of each AI task, chosen by staff ([details](../guides/ai-models.md)) |
 
 <a name="programmatic-feature-checking"></a>
@@ -210,6 +211,8 @@ Every key available in `config/magic-starter.php`:
 | `billing.package_subscription_models` | `env('MAGIC_STARTER_PACKAGE_SUBSCRIPTION_MODELS', true)` | Hand Cashier the package's `Subscription` and `SubscriptionItem`, keyed by `use_uuids`. Set `false` when the subscription tables came from Cashier's own migrations |
 | `billing.tier_order` | `[]` | Tier ids, cheapest first. The first is the free floor. Required with billing on |
 | `billing.tiers` | `[]` | Display copy per tier id; every string but `id`, and every string in a list, is passed through `__()` per request |
+| `billing.local_trial.plan` | `env('MAGIC_STARTER_LOCAL_TRIAL_PLAN')` | Tier of the card-free trial `StartsLocalTrials` starts; unset, none can start |
+| `billing.local_trial.days` | `env('MAGIC_STARTER_LOCAL_TRIAL_DAYS', 14)` | Its length in days |
 | `billing.products` | `[]` | What you sell, keyed `<tier>_<cycle>`: type, tier, cycle, prices, refs, `sellable` |
 | `billing.pricing.currency` | `'USD'` | Base currency a screen falls back to |
 | `billing.pricing.commission` | `absorb`, `0.15` | How store prices derive from web prices: `mode` is `absorb` or `gross_up` |
@@ -580,6 +583,8 @@ All environment variables recognized by the package:
 | `APP_NAME` | `two_factor.company_name` | `'Laravel'` | Company name in authenticator apps |
 | `CASHIER_PRICE_<KEY>` | `billing.products.<key>.refs.stripe_price` | `null` | Stripe price id of a product; `<KEY>` is the product key uppercased (`CASHIER_PRICE_PRO_MONTHLY`) |
 | `MAGIC_STARTER_BILLING_RECONCILE_CADENCE` | `billing.reconcile.cadence` | `'daily'` | How often `billing:reconcile` runs; `hourly` suits a store-heavy app |
+| `MAGIC_STARTER_LOCAL_TRIAL_PLAN` | `billing.local_trial.plan` | `null` | Tier of the card-free local trial |
+| `MAGIC_STARTER_LOCAL_TRIAL_DAYS` | `billing.local_trial.days` | `14` | Length of the local trial |
 | `MAGIC_STARTER_BILLING_PROMOTION_CODES` | `billing.promotion_codes` | `false` | Show Stripe's promotion code field on every web checkout |
 | `REVENUECAT_WEBHOOK_PATH` | `billing.revenuecat.path` | `'webhooks/revenuecat'` | Served path of the RevenueCat webhook |
 | `REVENUECAT_WEBHOOK_SECRET` | `billing.revenuecat.webhook_secret` | `null` | HMAC signing secret, shown once in the RevenueCat dashboard |

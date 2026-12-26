@@ -9,9 +9,11 @@ use AnilcanCakir\MagicStarter\Enums\BillingChannel;
 use AnilcanCakir\MagicStarter\Enums\BillingProvider;
 use AnilcanCakir\MagicStarter\Enums\BillingSource;
 use AnilcanCakir\MagicStarter\Enums\ProductType;
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Jobs\CheckTrialCard;
 use AnilcanCakir\MagicStarter\Jobs\SyncRevenueCatEntitlement;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Models\BillingPlanTime;
 use AnilcanCakir\MagicStarter\Models\BillingTrial;
 use AnilcanCakir\MagicStarter\Support\BillingCatalogue;
 use AnilcanCakir\MagicStarter\Support\BillingLog;
@@ -493,7 +495,8 @@ class ReconcileBillingEntitlements extends Command
     }
 
     /**
-     * The subjects {@see self::onAReadableRail()} leaves out for want of any record or local signal.
+     * The subjects {@see self::onAReadableRail()} leaves out for want of any record or local signal. A local
+     * trial or an earned month is no rail's record either, and stays on the billable after it ran out.
      *
      * @return Builder<Model>
      */
@@ -502,7 +505,17 @@ class ReconcileBillingEntitlements extends Command
         /** @var class-string<Model> $model */
         $model = MagicStarter::billableModel();
 
-        $query = $model::query()->whereNull('plan_provider');
+        $query = $model::query()->where(function (Builder $unrecorded): void {
+            $unrecorded->whereNull('plan_provider');
+
+            if (Features::hasPlanTimeFeatures()) {
+                $unrecorded->orWhere(fn (Builder $planTime): Builder => $planTime
+                    ->where('plan_provider', BillingProvider::MANUAL->value)
+                    ->where(fn (Builder $product): Builder => $product
+                        ->where('plan_product_id', 'like', 'trial:%')
+                        ->orWhere('plan_product_id', 'like', 'earned:%')));
+            }
+        });
 
         if (method_exists($model, 'subscriptions')) {
             $query->whereDoesntHave(
@@ -812,7 +825,11 @@ class ReconcileBillingEntitlements extends Command
             // `plan_provider` of stripe, and a NULL one, which is a row no rail
             // has ever written and therefore a row with no period for a store to
             // have established. Neither can carry a store's period forward.
-            currentPeriodEnd: $this->dateAttribute($billable, 'plan_current_period_end'),
+            // The one stored end that is not Stripe's is plan time's, which a
+            // card claim taking over must not inherit.
+            currentPeriodEnd: BillingPlanTime::ownsProductId((string) $this->stringAttribute($billable, 'plan_product_id'))
+                ? null
+                : $this->dateAttribute($billable, 'plan_current_period_end'),
             // This one the local row does know: `ends_at` is Cashier's
             // cancellation-effective date, so a row that carries one will not
             // roll over.

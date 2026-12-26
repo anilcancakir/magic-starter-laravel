@@ -31,6 +31,7 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Laravel\Cashier\Cashier;
 use Laravel\Cashier\Http\Controllers\WebhookController as CashierWebhookController;
 use Stripe\Invoice as StripeInvoice;
 use Stripe\Subscription as StripeSubscription;
@@ -215,6 +216,12 @@ class StripeWebhookController extends CashierWebhookController
             // event still runs. A refusal whose cancel is still OWED is not
             // skipped: its local row must keep up with Stripe until then.
             if ($this->isRefusedTrial($payload)) {
+                return $this->successMethod();
+            }
+
+            // With plan time on, a late update of a cancelled subscription
+            // would hold earned months back for good.
+            if (Features::hasPlanTimeFeatures() && $this->revivesCancelledSubscription($payload)) {
                 return $this->successMethod();
             }
 
@@ -748,6 +755,28 @@ class StripeWebhookController extends CashierWebhookController
 
         // 5. The card check, once this transaction has committed.
         CheckTrialCard::dispatch($trial->getKey())->afterCommit();
+    }
+
+    /**
+     * Whether an update claims a subscription runs that the local row already
+     * holds as `canceled`. That status is final at Stripe, so such an update is
+     * a late delivery, and Cashier's handler would write it over the row.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    protected function revivesCancelledSubscription(array $payload): bool
+    {
+        $object = $payload['data']['object'] ?? [];
+        $subscriptionId = $object['id'] ?? null;
+
+        if (! is_string($subscriptionId) || ($object['status'] ?? null) === StripeSubscription::STATUS_CANCELED) {
+            return false;
+        }
+
+        return Cashier::$subscriptionModel::query()
+            ->where('stripe_id', $subscriptionId)
+            ->where('stripe_status', StripeSubscription::STATUS_CANCELED)
+            ->exists();
     }
 
     /**

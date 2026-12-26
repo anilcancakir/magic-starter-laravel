@@ -58,6 +58,7 @@ return [
         // \AnilcanCakir\MagicStarter\Features::pendingSignUp(),
         // \AnilcanCakir\MagicStarter\Features::timezones(),
         // \AnilcanCakir\MagicStarter\Features::billing(),
+        // \AnilcanCakir\MagicStarter\Features::planTime(),
         // \AnilcanCakir\MagicStarter\Features::audit(),
         // \AnilcanCakir\MagicStarter\Features::support(),
         // \AnilcanCakir\MagicStarter\Features::releases(),
@@ -1151,6 +1152,14 @@ return [
 
     'billing' => [
         'billable' => 'user',
+
+        // The trial your application starts itself, without a card or a store
+        // (`StartsLocalTrials`), with the `plan-time` feature on: a tier of
+        // `tier_order` and its length. No plan means no local trial.
+        'local_trial' => [
+            'plan' => env('MAGIC_STARTER_LOCAL_TRIAL_PLAN'),
+            'days' => (int) env('MAGIC_STARTER_LOCAL_TRIAL_DAYS', 14),
+        ],
 
         'package_subscription_models' => (bool) env('MAGIC_STARTER_PACKAGE_SUBSCRIPTION_MODELS', true),
 

@@ -6,6 +6,8 @@ use AnilcanCakir\MagicStarter\Contracts\WritesEntitlement;
 use AnilcanCakir\MagicStarter\Enums\BillingEventType;
 use AnilcanCakir\MagicStarter\Enums\BillingProvider;
 use AnilcanCakir\MagicStarter\Enums\PlanStatus;
+use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Models\BillingPlanTime;
 use AnilcanCakir\MagicStarter\Support\BillingEventRecorder;
 use AnilcanCakir\MagicStarter\Support\BillingLog;
 use AnilcanCakir\MagicStarter\Support\EntitlementWrite;
@@ -13,6 +15,7 @@ use AnilcanCakir\MagicStarter\Support\ReadsBillableAttributes;
 use Carbon\CarbonInterface;
 use Carbon\Exceptions\InvalidFormatException;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The single code path that writes a billable subject's entitlement columns.
@@ -21,7 +24,9 @@ use Illuminate\Database\Eloquent\Model;
  * Two feeders writing it unconditionally is not two features, it is a race:
  * whichever event is delivered last wins, and delivery order is a property of
  * the internet rather than of the truth. Every feeder passes its claim through
- * here, and the four rules below decide.
+ * here, and the four rules below decide. A local trial or earned months
+ * ({@see BillingPlanTime}) are no rail: a paid claim takes the record from
+ * them whatever the tiers are.
  *
  * RULE 1, monotonic per rail. A write from the rail that already granted the
  * entitlement is dropped unless its event is STRICTLY newer than the one on
@@ -162,6 +167,24 @@ class WriteEntitlement implements WritesEntitlement
     protected const DIRECTION_NOTHING_STORED = 'nothing-stored';
 
     /**
+     * The columns one write persists.
+     *
+     * @var list<string>
+     */
+    protected const ENTITLEMENT_COLUMNS = [
+        'plan',
+        'plan_status',
+        'plan_provider',
+        'plan_source_event_at',
+        'plan_provider_status',
+        'plan_product_id',
+        'plan_current_period_end',
+        'plan_renews',
+        'plan_grace_period_ends_at',
+        'plan_manage_url',
+    ];
+
+    /**
      * @param  BillingEventRecorder  $recorder  Leaves the row and dispatches the
      *                                          event for every write, and never
      *                                          lets a failed insert reach the
@@ -184,6 +207,46 @@ class WriteEntitlement implements WritesEntitlement
      */
     public function write(EntitlementWrite $write): bool
     {
+        if (! Features::hasPlanTimeFeatures()) {
+            return $this->arbitrate($write);
+        }
+
+        // Plan time moves the record by itself, so a rail's claim may arrive
+        // on a row read before that: decide on the locked row as it is now.
+        return DB::transaction(function () use ($write): bool {
+            $this->refreshUnderLock($write->billable);
+
+            return $this->arbitrate($write);
+        });
+    }
+
+    /**
+     * Lock the billable's row and take its entitlement columns onto the
+     * caller's instance, so the rules judge the current record and the save
+     * writes every column that differs from it.
+     */
+    protected function refreshUnderLock(Model $billable): void
+    {
+        $stored = $billable->newQuery()->whereKey($billable->getKey())->lockForUpdate()->first()?->getAttributes();
+
+        if ($stored === null) {
+            return;
+        }
+
+        $columns = array_intersect_key($stored, array_flip(self::ENTITLEMENT_COLUMNS));
+
+        $billable->setRawAttributes([
+            ...$billable->getAttributes(),
+            ...$columns,
+        ]);
+        $billable->syncOriginalAttributes(array_keys($columns));
+    }
+
+    /**
+     * Run the rules over one claim and persist it when they let it through.
+     */
+    protected function arbitrate(EntitlementWrite $write): bool
+    {
         $billable = $write->billable;
 
         // 1. Read what is already on record, and rank the move it would make.
@@ -203,6 +266,28 @@ class WriteEntitlement implements WritesEntitlement
             'incoming_plan' => $write->plan,
             'direction' => $direction,
         ];
+
+        // 1b. Plan time (a local trial or earned months) is no rail: a paid
+        // claim takes the record from it whatever the two tiers are, unless it
+        // is older than the last word of that rail the plan time replaced.
+        $overPlanTime = $write->provider->isPaid()
+            && $storedProvider === BillingProvider::MANUAL
+            && BillingPlanTime::ownsProductId($this->stringAttribute($billable, 'plan_product_id'));
+
+        if ($overPlanTime && $this->precedesReplacedRail($write)) {
+            $this->logDrop('stale', $context);
+            $this->recordDrop($write, 'stale', $context);
+
+            return false;
+        }
+
+        $yields = $overPlanTime && $write->status->grants();
+
+        // And in the other direction, plan time takes over a record that
+        // grants nothing, whatever tier it still names.
+        $fillsLapsed = $write->provider === BillingProvider::MANUAL
+            && BillingPlanTime::ownsProductId($write->productId)
+            && ! $this->storedStatusStillGrants($billable);
 
         // 2. RULE 1, monotonic per rail. An event OLDER than the one already on
         // record from the SAME rail is a late or re-ordered delivery, and the
@@ -255,7 +340,11 @@ class WriteEntitlement implements WritesEntitlement
         // speaking for itself, which is the standing rule 2b exists to honour.
         // The write then put a lapsed status over a rail that is still billing
         // and every reader gating on `plan_status` cut off a paying customer.
-        if ($storedProvider !== $write->provider && $this->takesAccessAway($direction, $write->status, $billable)) {
+        if ($storedProvider !== $write->provider
+            && ! $yields
+            && ! $fillsLapsed
+            && $this->takesAccessAway($direction, $write->status, $billable)
+        ) {
             // One line, not two, and which one depends on WHY the direction
             // could not be proven. An operator whose only config gap is the
             // unpublished catalogue needs the key named; the generic drop line
@@ -266,6 +355,12 @@ class WriteEntitlement implements WritesEntitlement
             } else {
                 $this->logDrop('cross-rail revocation', $context);
                 $this->recordDrop($write, 'cross_rail_revocation', $context);
+            }
+
+            // Only the rail speaking now dates its own end; a projection of an
+            // old local row says nothing about when.
+            if ($overPlanTime && $write->authoritative) {
+                $this->rememberReplacedRail($write);
             }
 
             return false;
@@ -320,6 +415,7 @@ class WriteEntitlement implements WritesEntitlement
             && $storedProvider->grants()
             && $this->storedStatusStillGrants($billable)
             && ! $write->authoritative
+            && ! $yields
         ) {
             $this->logDrop('projected cross-rail takeover', $context);
             $this->recordDrop($write, 'projected_cross_rail_takeover', $context);
@@ -337,7 +433,7 @@ class WriteEntitlement implements WritesEntitlement
         // unpublished order now REFUSES a cross-rail write against a held tier,
         // and the only writes that still reach this point with no order
         // published are the ones that had nothing to compare against anyway.
-        $crossRail = $storedProvider !== $write->provider && $storedProvider->grants();
+        $crossRail = $storedProvider !== $write->provider && $storedProvider->grants() && ! $yields;
 
         if ($crossRail) {
             $this->warnCrossRailGrant($context);
@@ -368,6 +464,35 @@ class WriteEntitlement implements WritesEntitlement
         $this->recordApplied($write, $before, $this->entitlementSnapshot($billable), $direction, $crossRail);
 
         return true;
+    }
+
+    /**
+     * Whether the claim is older than the last word of its rail that plan time
+     * took over from, so a late delivery cannot bring an ended subscription back.
+     */
+    protected function precedesReplacedRail(EntitlementWrite $write): bool
+    {
+        $newest = BillingPlanTime::forBillable($write->billable)
+            ->lockForUpdate()
+            ->get()
+            ->max(static fn (BillingPlanTime $row): int => $row->replaced_events[$write->provider->value] ?? 0);
+
+        return $write->eventAt->getTimestamp() < (int) $newest;
+    }
+
+    /**
+     * A rail ended while plan time holds the record: keep its stamp, so an
+     * older claim of that rail arriving later is stale.
+     */
+    protected function rememberReplacedRail(EntitlementWrite $write): void
+    {
+        $productId = (string) $this->stringAttribute($write->billable, 'plan_product_id');
+
+        BillingPlanTime::forBillable($write->billable)
+            ->whereKey(substr($productId, strpos($productId, ':') + 1))
+            ->lockForUpdate()
+            ->first()
+            ?->rememberReplaced($write->provider, $write->eventAt);
     }
 
     /**

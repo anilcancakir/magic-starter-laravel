@@ -9,6 +9,7 @@ use AnilcanCakir\MagicStarter\Filament\AdminNavigationGroup;
 use AnilcanCakir\MagicStarter\Filament\MagicStarterPlugin;
 use AnilcanCakir\MagicStarter\Filament\Resources\Audits\RelationManagers\AuditsRelationManager;
 use AnilcanCakir\MagicStarter\Filament\Resources\Billing\RelationManagers\BillingRelationManager;
+use AnilcanCakir\MagicStarter\Filament\Resources\Billing\RelationManagers\PlanTimeRelationManager;
 use AnilcanCakir\MagicStarter\Filament\Resources\MagicStarterResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\Users\Pages\CreateUser;
 use AnilcanCakir\MagicStarter\Filament\Resources\Users\Pages\EditUser;
@@ -93,6 +94,9 @@ class UserResource extends MagicStarterResource
                 Features::hasTeamFeatures() ? TeamsRelationManager::class : null,
                 Features::hasBillingFeatures() && config('magic-starter.billing.billable', 'user') === 'user'
                     ? BillingRelationManager::class
+                    : null,
+                Features::hasPlanTimeFeatures() && config('magic-starter.billing.billable', 'user') === 'user'
+                    ? PlanTimeRelationManager::class
                     : null,
                 Features::hasAuditFeatures() ? AuditsRelationManager::class : null,
             ]),

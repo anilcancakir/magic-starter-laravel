@@ -89,6 +89,7 @@ Every feature is off until its key is in the `features` array of `config/magic-s
 | `timezones` | A paginated, searchable timezone list | yes |
 | `billing` | Subscriptions on Stripe and the stores with one entitlement | yes |
 | `campaigns` | Time-boxed Stripe promotion codes staff run from the admin panel | yes |
+| `plan-time` | A trial without a card and earned months that wait behind a subscription; needs `billing` | no, add by hand |
 | `audit` | A trail of model changes and admin panel actions | yes |
 | `releases` | Release notes and the minimum supported build staff set in the admin panel, read from a public `GET releases` | yes |
 | `announcements` | Time-boxed in-app notices staff publish per locale and audience, read from a public `GET announcements` | yes |
@@ -140,6 +141,8 @@ To keep a row per App Store or Google Play purchase and refund, consumables incl
 
 > [!IMPORTANT]
 > **A config published before `billing.billable` existed has no `billable` key, and the `user` default answers for it.** If you bill a team, set `'billable' => 'team'` in `config/magic-starter.php` before re-running the installer, or the entitlement and Cashier migrations target `users`.
+
+With `plan-time` on, your application starts a trial without a card (`StartsLocalTrials`) and awards months of a plan (`EarnsPlanTime`) that wait while the customer pays and begin by themselves when the subscription ends.
 
 See [Billing](https://anilcancakir.com/magic-starter-laravel/docs/basics/billing).
 

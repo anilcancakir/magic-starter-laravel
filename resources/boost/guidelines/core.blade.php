@@ -57,6 +57,7 @@ Each flag is a static method on `Features` returning its string; list it in `con
 | `Features::analyticsPreference()` | `'analytics-preference'` | `Features::hasAnalyticsPreferenceFeatures()` |
 | `Features::timezones()` | `'timezones'` | `Features::hasTimezoneFeatures()` |
 | `Features::billing()` | `'billing'` | `Features::hasBillingFeatures()` |
+| `Features::planTime()` | `'plan-time'` | `Features::hasPlanTimeFeatures()` |
 | `Features::audit()` | `'audit'` | `Features::hasAuditFeatures()` |
 | `Features::releases()` | `'releases'` | `Features::hasReleaseFeatures()` |
 | `Features::announcements()` | `'announcements'` | `Features::hasAnnouncementFeatures()` |
@@ -80,6 +81,7 @@ Each flag is a static method on `Features` returning its string; list it in `con
 - `TransfersTeamOwnership`: `TransferTeamOwnership`; `CancelsTeamInvitations`: `CancelTeamInvitation`; `ResendsTeamInvitations`: `ResendTeamInvitation`
 - `CancelsUserDeletion`: `CancelUserDeletion`; `RevokesApiTokens`: `RevokeApiTokens`
 - `ReleasesUserBilling`: `ReleaseUserBilling`
+- `StartsLocalTrials`: `StartLocalTrial`; `EarnsPlanTime`: `EarnPlanTime` (local trial and earned months, `plan-time` feature)
 - `UpdatesMinimumBuilds`: `UpdateMinimumBuilds` (the minimum supported build per platform; a stored value wins over `releases.minimum_build`)
 - `RecordsStoreTransaction`: `DiscardStoreTransaction` (keeps nothing; bind your own for a store purchase history)
 - `CreatesGuestUsers`: `CreateGuestUser`

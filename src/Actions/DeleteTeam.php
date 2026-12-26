@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Contracts\DeletesTeams;
 use AnilcanCakir\MagicStarter\Contracts\TrashesTeams;
 use AnilcanCakir\MagicStarter\Events\TeamDeleted;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Models\BillingPlanTime;
 use AnilcanCakir\MagicStarter\Support\SoftDeletingTeams;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Event;
@@ -45,6 +46,7 @@ class DeleteTeam implements DeletesTeams
         // 3. Detach all members and delete invitations.
         $team->users()->detach();
         $team->invitations()->delete();
+        BillingPlanTime::forget($team);
 
         // 4. Delete the team for good: on a model that soft deletes, `delete()` would only trash it.
         if (SoftDeletingTeams::usedBy($team)) {

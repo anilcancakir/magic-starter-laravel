@@ -27,6 +27,31 @@ return [
         'refund_reason' => 'Refund reason',
     ],
 
+    'plan_time' => [
+        'title' => 'Trial and earned months',
+        'kind' => 'Kind',
+        'kinds' => [
+            'trial' => 'Local trial',
+            'earned' => 'Earned month',
+        ],
+        'state' => 'State',
+        'states' => [
+            'waiting' => 'Waiting',
+            'running' => 'Running',
+            'ran' => 'Ran',
+            'superseded' => 'Replaced',
+            'revoked' => 'Taken back',
+        ],
+        'starts_at' => 'Starts',
+        'ends_at' => 'Ends',
+        'take_back' => [
+            'label' => 'Take back',
+            'heading' => 'Take this time back',
+            'description' => 'The customer loses what is left of it. A taken-back trial stays used.',
+            'success' => 'Taken back',
+        ],
+    ],
+
     'refund_reasons' => [
         'requested_by_customer' => 'Requested by the customer',
         'duplicate' => 'Duplicate payment',
@@ -111,6 +136,7 @@ return [
         'nothing_to_sync' => 'This customer has no subscription with a billing provider to sync.',
         'unmapped_price' => 'Stripe bills this customer on a price the billing catalogue does not map to a plan; '
             . 'nothing was changed.',
+        'plan_time_over' => 'This time has already run out or was taken back.',
     ],
 
 ];

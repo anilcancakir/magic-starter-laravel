@@ -29,4 +29,7 @@ enum BillingSource: string
 
     /** The application itself, acting through the operator contract with no person behind it. */
     case SYSTEM = 'system';
+
+    /** A local trial or earned months, started by the application or settling by themselves. */
+    case PLAN_TIME = 'plan_time';
 }

@@ -5,6 +5,7 @@ namespace AnilcanCakir\MagicStarter\Support;
 use AnilcanCakir\MagicStarter\Enums\BillingProvider;
 use AnilcanCakir\MagicStarter\Enums\PlanStatus;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Models\BillingPlanTime;
 use BackedEnum;
 use Carbon\CarbonInterface;
 use Carbon\Exceptions\InvalidFormatException;
@@ -142,6 +143,26 @@ trait ReadsBillableAttributes
             '0', 'false', 'f', 'no', 'off' => false,
             default => null,
         };
+    }
+
+    /**
+     * The status that gates access: the stored one, except that a local trial
+     * or earned time past its end reads as expired although no job closed it.
+     */
+    protected function effectivePlanStatus(Model $billable): PlanStatus
+    {
+        $status = PlanStatus::fromWire($this->stringAttribute($billable, 'plan_status'));
+
+        if (! $status->grants()
+            || BillingProvider::fromWire($this->stringAttribute($billable, 'plan_provider')) !== BillingProvider::MANUAL
+            || ! BillingPlanTime::ownsProductId($this->stringAttribute($billable, 'plan_product_id'))
+        ) {
+            return $status;
+        }
+
+        $end = $this->dateAttribute($billable, 'plan_current_period_end');
+
+        return $end !== null && ! $end->isFuture() ? PlanStatus::EXPIRED : $status;
     }
 
     /**

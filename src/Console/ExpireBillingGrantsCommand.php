@@ -5,7 +5,10 @@ namespace AnilcanCakir\MagicStarter\Console;
 use AnilcanCakir\MagicStarter\Actions\AdministerBilling;
 use AnilcanCakir\MagicStarter\Contracts\AdministersBilling;
 use AnilcanCakir\MagicStarter\Enums\GrantEndReason;
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Models\BillingGrant;
+use AnilcanCakir\MagicStarter\Models\BillingPlanTime;
+use AnilcanCakir\MagicStarter\Support\PlanTimeSettlement;
 use Illuminate\Console\Command;
 use Throwable;
 
@@ -29,6 +32,9 @@ use Throwable;
  * is gone, a database fault) is reported, counted and passed over, so it
  * cannot hold back every grant after it. The run then exits non-zero.
  *
+ * With the `plan-time` feature on, the same run then settles every local trial
+ * and earned month ({@see PlanTimeSettlement}).
+ *
  * Scheduled hourly by the provider while billing is on. A table the adopter
  * has not migrated yet is skipped with a line rather than failing the run.
  */
@@ -49,14 +55,27 @@ class ExpireBillingGrantsCommand extends Command
     /**
      * @var string
      */
-    protected $description = 'End the manual plan grants that expired or that a paid rail replaced';
+    protected $description = 'End expired or replaced manual plan grants, then settle trials and earned months';
+
+    /**
+     * Settle the grants, then the plan time behind them.
+     *
+     * @return int non-zero when anything failed to settle
+     */
+    public function handle(AdministerBilling $administer, PlanTimeSettlement $settlement): int
+    {
+        // Grants first: the one that ran out has to leave the record before
+        // the plan time behind it can begin.
+        $grants = $this->expireGrants($administer);
+        $planTime = $this->settlePlanTime($settlement);
+
+        return $grants === self::SUCCESS && $planTime === self::SUCCESS ? self::SUCCESS : self::FAILURE;
+    }
 
     /**
      * Settle every open grant and print how many ended.
-     *
-     * @return int non-zero when any grant failed to settle
      */
-    public function handle(AdministerBilling $administer): int
+    protected function expireGrants(AdministerBilling $administer): int
     {
         if (! (new BillingGrant)->getConnection()->getSchemaBuilder()->hasTable((new BillingGrant)->getTable())) {
             $this->components->info('Skipped grant expiry: billing_grants does not exist.');
@@ -97,6 +116,60 @@ class ExpireBillingGrantsCommand extends Command
         }
 
         $this->components->error(sprintf('%d grant(s) could not be settled; see the reported exceptions.', $failed));
+
+        return self::FAILURE;
+    }
+
+    /**
+     * Settle every billable holding an open trial or earned month, while the
+     * feature is on. Each on its own, like a grant.
+     */
+    protected function settlePlanTime(PlanTimeSettlement $settlement): int
+    {
+        $model = new BillingPlanTime;
+
+        if (! Features::hasPlanTimeFeatures()
+            || ! $model->getConnection()->getSchemaBuilder()->hasTable($model->getTable())
+        ) {
+            return self::SUCCESS;
+        }
+
+        $seen = [];
+        $failed = 0;
+
+        BillingPlanTime::query()
+            ->open()
+            ->lazyById(self::CHUNK_SIZE)
+            ->each(function (BillingPlanTime $row) use ($settlement, &$seen, &$failed): void {
+                $subject = $row->billable_type . ':' . $row->billable_id;
+
+                if (isset($seen[$subject])) {
+                    return;
+                }
+
+                $seen[$subject] = true;
+
+                try {
+                    // A trashed or removed billable is left as it is: its
+                    // delete action takes the rows along.
+                    $billable = $row->billable;
+
+                    if ($billable !== null) {
+                        $settlement->settle($billable);
+                    }
+                } catch (Throwable $failure) {
+                    report($failure);
+                    $failed++;
+                }
+            });
+
+        $this->components->info(sprintf('Settled the plan time of %d billable(s).', count($seen) - $failed));
+
+        if ($failed === 0) {
+            return self::SUCCESS;
+        }
+
+        $this->components->error(sprintf('%d billable(s) could not be settled; see the reported exceptions.', $failed));
 
         return self::FAILURE;
     }

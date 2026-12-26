@@ -3,7 +3,6 @@
 namespace AnilcanCakir\MagicStarter\Traits;
 
 use AnilcanCakir\MagicStarter\Enums\BillingProvider;
-use AnilcanCakir\MagicStarter\Enums\PlanStatus;
 use AnilcanCakir\MagicStarter\Support\BillingCatalogue;
 use AnilcanCakir\MagicStarter\Support\ReadsBillableAttributes;
 use Carbon\Exceptions\InvalidFormatException;
@@ -41,7 +40,7 @@ trait HasEntitlement
     {
         return $this->holdsPaidTier(
             $this->stringAttribute($this, 'plan'),
-            PlanStatus::fromWire($this->stringAttribute($this, 'plan_status')),
+            $this->effectivePlanStatus($this),
         );
     }
 

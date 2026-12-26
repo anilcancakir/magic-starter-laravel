@@ -3,9 +3,12 @@
 namespace AnilcanCakir\MagicStarter\Http\Resources;
 
 use AnilcanCakir\MagicStarter\Actions\WriteEntitlement;
+use AnilcanCakir\MagicStarter\Contracts\EarnsPlanTime;
 use AnilcanCakir\MagicStarter\Contracts\ReportsUsage;
 use AnilcanCakir\MagicStarter\Enums\BillingProvider;
 use AnilcanCakir\MagicStarter\Enums\PlanStatus;
+use AnilcanCakir\MagicStarter\Enums\PlanTimeKind;
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Support\BillingCatalogue;
 use AnilcanCakir\MagicStarter\Support\JsonObject;
 use AnilcanCakir\MagicStarter\Support\ReadsBillableAttributes;
@@ -77,7 +80,7 @@ class SubscriptionResource extends JsonResource
     {
         $billable = $this->resource;
         $plan = $this->stringAttribute($billable, 'plan');
-        $status = PlanStatus::fromWire($this->stringAttribute($billable, 'plan_status'));
+        $status = $this->effectivePlanStatus($billable);
         $provider = BillingProvider::fromWire($this->stringAttribute($billable, 'plan_provider'));
         $productId = $this->stringAttribute($billable, 'plan_product_id');
         $product = $this->catalogueProduct($productId);
@@ -121,6 +124,23 @@ class SubscriptionResource extends JsonResource
             'owned' => [],
             'balances' => JsonObject::map([]),
             'allowances' => $this->allowances($billable),
+            // Only with the feature, so an application without it sees no new key.
+            ...(Features::hasPlanTimeFeatures() ? ['earned_months' => $this->earnedMonths($billable)] : []),
+        ];
+    }
+
+    /**
+     * The earned months still waiting and already run.
+     *
+     * @return array{waiting: int, ran: int}
+     */
+    protected function earnedMonths(Model $billable): array
+    {
+        $balance = app(EarnsPlanTime::class)->balance($billable);
+
+        return [
+            'waiting' => $balance->waiting,
+            'ran' => $balance->ran,
         ];
     }
 
@@ -279,6 +299,14 @@ class SubscriptionResource extends JsonResource
      */
     protected function trialEndsAt(Model $billable): ?string
     {
+        // A local trial ends where its entitlement does.
+        if (str_starts_with(
+            (string) $this->stringAttribute($billable, 'plan_product_id'),
+            PlanTimeKind::TRIAL->value . ':',
+        )) {
+            return $this->dateAttribute($billable, 'plan_current_period_end')?->toIso8601String();
+        }
+
         if (! method_exists($billable, 'subscription')) {
             return null;
         }
