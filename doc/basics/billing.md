@@ -862,7 +862,7 @@ Every billing outcome leaves one row in `billing_events` and dispatches one Lara
 | `subscription_resumed` | `admin` | none | `stripe_status`. |
 | `invoice_refunded` | `admin` | none | `invoice_id`, `amount`, `currency`, `reason`. One row per refund id. |
 | `entitlement_synced` | `admin` | none | `rail` (`stripe` or `store`), `changed`. |
-| `request_refused` | `admin` | The refusal keys of the [admin panel](#admin-panel). | `operation`, and `rail_message` on a `rail_error`. |
+| `request_refused` | `admin`, `system` | The refusal keys of the [admin panel](#admin-panel). | `operation`, and `rail_message` on a `rail_error`. |
 
 An operator's cancel is a `subscription_cancelled` row with source `admin`, and every entitlement write an admin action makes is an `entitlement_applied` or `entitlement_dropped` row with source `admin`.
 
@@ -957,7 +957,7 @@ An action is shown only to an admin [billing authorization](#billing-authorizati
 | Refund last invoice | A Stripe customer with a local subscription. | `no_subscription`, `invalid_reason`, `nothing_refundable`, `stale_target`, `rail_error` |
 | Sync now | A local Stripe subscription, or the store rail is configured and the record is a store's, or nobody's or a manual one no open grant holds. | `nothing_to_sync`, `unmapped_price`, `rail_error` |
 
-The sentences are `magic-starter::admin_billing.refusals.*` in `en` and `tr`. A refusal is recorded as a `request_refused` row (source `admin`, the key as `reason`) **before** it is thrown, outside any transaction the action opened, and the panel halts the action without rolling its own transaction back, so the row survives. `rail_error` keeps the rail's own message on the row.
+The sentences are `magic-starter::admin_billing.refusals.*` in `en` and `tr`. A refusal is recorded as a `request_refused` row (source `admin`, or `system` when `SystemActor` asked; the key as `reason`) **before** it is thrown, outside any transaction the action opened, and the panel halts the action without rolling its own transaction back, so the row survives. `rail_error` keeps the rail's own message on the row.
 
 ### Manual grants
 

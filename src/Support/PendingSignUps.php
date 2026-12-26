@@ -152,14 +152,15 @@ class PendingSignUps
 
         $minutes = (int) config('auth.passwords.' . config('auth.defaults.passwords') . '.expire', 60);
 
+        $expiresAt = Carbon::now()->addMinutes($minutes)->min($signUp->expires_at);
         $signUp->forceFill([
             'reset_hash' => self::resetHash($signUp, $token),
-            'reset_expires_at' => Carbon::now()->addMinutes($minutes)->min($signUp->expires_at),
+            'reset_expires_at' => $expiresAt,
         ])->save();
 
         $this->send($signUp, new PendingSignUpNotification(
             reset: PasswordResetUrl::to($email, $token),
-            minutes: $minutes,
+            minutes: self::minutesUntil($expiresAt),
         ));
     }
 
@@ -271,7 +272,7 @@ class PendingSignUps
 
         $this->send($signUp, new PendingSignUpNotification(
             link: $isUsed ? null : VerificationUrl::signUp($signUp->getKey(), $token, $signUp->expires_at),
-            minutes: (int) ceil(Carbon::now()->diffInMinutes($signUp->expires_at)),
+            minutes: self::minutesUntil($signUp->expires_at),
         ));
     }
 
@@ -324,6 +325,11 @@ class PendingSignUps
         }
 
         return $kept;
+    }
+
+    private static function minutesUntil(Carbon $expiresAt): int
+    {
+        return (int) ceil(Carbon::now()->diffInMinutes($expiresAt));
     }
 
     private static function linkHash(PendingSignUp $signUp, #[SensitiveParameter] string $token): string

@@ -508,6 +508,17 @@ final class PendingSignUpTest extends TestCase
         Notification::assertCount(3);
     }
 
+    public function test_a_reset_mail_near_the_end_of_a_sign_up_says_how_long_it_still_works(): void
+    {
+        $this->freezeSecond();
+        $this->register('ada@example.com');
+        $this->travel(1430)->minutes();
+
+        $this->postJson('/auth/forgot-password', ['email' => 'ada@example.com'])->assertOk();
+
+        $this->assertSame(10, $this->mailTo('ada@example.com')->minutes);
+    }
+
     public function test_a_reset_link_completes_a_pending_sign_up_with_the_new_password(): void
     {
         config(['magic-starter.auth.phone' => true]);
