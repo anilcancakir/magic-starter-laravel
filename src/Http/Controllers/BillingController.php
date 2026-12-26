@@ -14,6 +14,7 @@ use AnilcanCakir\MagicStarter\Enums\ProductType;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Resources\SubscriptionResource;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Models\BillingPlanTime;
 use AnilcanCakir\MagicStarter\Models\BillingTrial;
 use AnilcanCakir\MagicStarter\Models\Campaign;
 use AnilcanCakir\MagicStarter\Policies\BillingPolicy;
@@ -1354,16 +1355,23 @@ class BillingController
      * not while `plan_charging_provider` names a store that will charge again;
      * the refusal then names that store, which need not be the one that sold
      * the tier.
+     *
+     * A local trial or an earned month holds the record as `manual`, which says
+     * nothing about a store, so there the charging store alone decides.
      */
     protected function guardStoreOwnedSubscription(Model $billable): void
     {
         $provider = BillingProvider::fromWire($this->stringAttribute($billable, 'plan_provider'));
 
-        if (! $provider->isStore()) {
+        $holdsPlanTime = BillingPlanTime::ownsProductId(
+            (string) $this->stringAttribute($billable, 'plan_product_id'),
+        );
+
+        if (! $provider->isStore() && ! $holdsPlanTime) {
             return;
         }
 
-        if ($this->storePlanHasFinished($billable)) {
+        if ($holdsPlanTime || $this->storePlanHasFinished($billable)) {
             $provider = $this->chargingStore($billable);
 
             if ($provider === null) {

@@ -1137,6 +1137,35 @@ class BillingWriteEndpointsTest extends TestCase
     }
 
     /**
+     * An earned month or a local trial holds the record as `manual`, which does
+     * not say that a store is still retrying its charge behind it.
+     */
+    public function test_plan_time_on_the_record_does_not_open_the_web_while_a_store_will_charge(): void
+    {
+        $this->bootBillingRoutes('user');
+
+        app('db.schema')->table('users', function (Blueprint $table): void {
+            $table->string('plan_charging_provider')->nullable();
+        });
+
+        $user = $this->createUser('plan-time-charging@example.test', [
+            'plan_status' => 'expired',
+            'plan_provider' => 'manual',
+            'plan_product_id' => 'earned:1',
+            'plan_charging_provider' => 'play_store',
+        ]);
+
+        $this->buy($user, 'pro_monthly')
+            ->assertStatus(409)
+            ->assertJsonPath('billing.reason', BillingController::REASON_MANAGED_BY_STORE)
+            ->assertJsonPath('billing.provider', 'play_store');
+
+        $user->forceFill(['plan_charging_provider' => null])->save();
+
+        $this->buy($user, 'pro_monthly')->assertOk();
+    }
+
+    /**
      * Once the store plan has finished, swap and cancel answer for the card
      * rail alone: they act on the subscription bought there, and say there is
      * none before it exists.

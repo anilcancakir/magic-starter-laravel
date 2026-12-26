@@ -544,9 +544,10 @@ $balance = app(EarnsPlanTime::class)->balance($billable);  // waiting, running, 
 - While a paid rail grants they wait. A cancellation that still runs, and the grace of a late payment, are still a paid subscription; a refund or an expiry that ends it is not.
 - A subscription or a grant started while a month runs sends what is left of it back to waiting, also when the webhook arrives after the month was closed.
 - A plan your application wrote through `WritesEntitlement` with no grant behind it holds the months back too.
+- A paused store plan has not ended, so the months wait and no trial starts. While a store is recorded to charge again behind a trial or a month (`plan_charging_provider`), a web checkout is still refused with `managed_by_store`.
 - With the feature on, a `customer.subscription.updated` that arrives after the subscription was cancelled is ignored: `canceled` is final at Stripe.
 - A paid claim takes the record from a trial or a month even for a lower tier, and a delivery older than the last one plan time replaced is dropped as stale, as between two rails.
-- Consecutive months of one plan are laid end to end, so no job runs between them. A month of another plan, and the first month after a trial or a grant, begin at the next hourly run (`magic-starter:billing:expire-grants`).
+- Consecutive months of one plan are laid end to end, so no job runs between them. A month of another plan, and the first month after a trial, begin at the next hourly run (`magic-starter:billing:expire-grants`); after a grant the months begin when it is revoked or closed as expired.
 
 `GET billing` adds `earned_months: {waiting, ran}` while the feature is on. The values of `provider` and `plan_status` are ones clients already know.
 

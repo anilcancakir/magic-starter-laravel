@@ -78,6 +78,17 @@ trait ReadsPaidRail
     }
 
     /**
+     * Whether the record is a store's paused plan. It grants nothing for now,
+     * but it has not ended, and a `manual` write over it would open the web
+     * checkout beside a subscription that resumes.
+     */
+    protected function holdsPausedStorePlan(Model $billable): bool
+    {
+        return BillingProvider::fromWire($this->stringAttribute($billable, 'plan_provider'))->isStore()
+            && PlanStatus::fromWire($this->stringAttribute($billable, 'plan_status')) === PlanStatus::PAUSED;
+    }
+
+    /**
      * Whether the record holds a paid tier that neither a grant row nor plan
      * time put there: a plan the application wrote itself, which plan time has
      * to leave alone.

@@ -72,7 +72,10 @@ class PlanTimeSettlement
         // 1. Who holds the record, and since when: a paid rail's own last event
         //    dates the takeover, so a late delivery does not eat earned time.
         $paid = $this->paidRail($fresh);
-        $held = $paid !== null || $this->grantOnRecord($fresh) !== null || $this->holdsForeignPlan($fresh);
+        $held = $paid !== null
+            || $this->grantOnRecord($fresh) !== null
+            || $this->holdsForeignPlan($fresh)
+            || $this->holdsPausedStorePlan($fresh);
         $at = $held ? $this->takenOverAt($fresh, $paid, $now) : $now;
 
         if ($paid !== null) {

@@ -13,14 +13,17 @@ use AnilcanCakir\MagicStarter\Enums\BillingProvider;
 use AnilcanCakir\MagicStarter\Enums\BillingSource;
 use AnilcanCakir\MagicStarter\Enums\LocalTrialOutcome;
 use AnilcanCakir\MagicStarter\Enums\PlanStatus;
+use AnilcanCakir\MagicStarter\Events\Billing\EntitlementApplied;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Http\Resources\SubscriptionResource;
+use AnilcanCakir\MagicStarter\Listeners\SettlePlanTime;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\BillingEvent;
 use AnilcanCakir\MagicStarter\Models\BillingPlanTime;
 use AnilcanCakir\MagicStarter\Models\Subscription;
 use AnilcanCakir\MagicStarter\Support\BillingAdministrationRefused;
 use AnilcanCakir\MagicStarter\Support\EntitlementWrite;
+use AnilcanCakir\MagicStarter\Support\PlanTimeSettlement;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasEntitlement;
@@ -29,12 +32,16 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Laravel\Cashier\Billable;
 use Laravel\Cashier\Cashier;
 use Laravel\Cashier\Subscription as CashierSubscription;
+use LogicException;
+use RuntimeException;
 
 /**
  * The life of free plan time: a local trial and earned months beside the paid
@@ -621,6 +628,168 @@ class PlanTimeTest extends TestCase
 
         $this->assertStringContainsString('schema.billing_plan_time', $output);
         $this->assertStringContainsString('billing.local_trial', $output);
+    }
+
+    public function test_a_paused_store_plan_keeps_the_months_waiting_and_starts_no_trial(): void
+    {
+        $billable = $this->makeBillable();
+        $now = CarbonImmutable::now();
+        $this->claim($billable, BillingProvider::PLAY_STORE, 'pro', PlanStatus::ACTIVE, $now);
+        $this->claim($billable, BillingProvider::PLAY_STORE, null, PlanStatus::PAUSED, $now->addSecond());
+
+        $this->earner()->earn($billable, 'pro', 1, 'Referral', 'a');
+
+        $this->assertBalance($billable, waiting: 1, running: 0, ran: 0);
+        $this->assertSame(LocalTrialOutcome::PLAN_ACTIVE, $this->trials()->start($billable));
+        $this->assertSame('play_store', $billable->fresh()->plan_provider);
+
+        $this->claim($billable, BillingProvider::PLAY_STORE, null, PlanStatus::EXPIRED, $now->addSeconds(2));
+
+        $this->assertBalance($billable, waiting: 0, running: 1, ran: 0);
+    }
+
+    // -------------------------------------------------------------------------
+    // What is refused, dropped or raced
+    // -------------------------------------------------------------------------
+
+    public function test_input_outside_the_bounds_is_refused(): void
+    {
+        $billable = $this->makeBillable();
+
+        $this->assertThrows(
+            fn () => $this->earner()->earn($billable, 'pro', 0, 'Referral', 'a'),
+            InvalidArgumentException::class,
+        );
+        $this->assertThrows(
+            fn () => $this->earner()->earn($billable, 'pro', 1, ' ', 'a'),
+            InvalidArgumentException::class,
+        );
+        $this->assertSame(0, BillingPlanTime::query()->count());
+    }
+
+    public function test_nothing_is_started_or_earned_without_the_feature(): void
+    {
+        $billable = $this->makeBillable();
+        config()->set('magic-starter.features', [Features::billing()]);
+
+        $this->assertThrows(fn () => $this->trials()->start($billable), LogicException::class);
+        $this->assertThrows(
+            fn () => $this->earner()->earn($billable, 'pro', 1, 'Referral', 'a'),
+            LogicException::class,
+        );
+    }
+
+    public function test_a_trial_without_a_length_is_a_loud_configuration_fault(): void
+    {
+        config()->set('magic-starter.billing.local_trial.days', 0);
+
+        $this->assertThrows(fn () => $this->trials()->start($this->makeBillable()), LogicException::class);
+    }
+
+    public function test_any_plan_can_be_earned_without_a_published_ranking(): void
+    {
+        config()->set('magic-starter.billing.tier_order', []);
+
+        $this->assertTrue($this->earner()->earn($this->makeBillable(), 'solo', 1, 'Referral', 'a'));
+    }
+
+    public function test_a_write_the_rules_drop_uses_up_no_trial_and_leaves_the_month_waiting(): void
+    {
+        $this->app->instance(WritesEntitlement::class, new class implements WritesEntitlement
+        {
+            public function write(EntitlementWrite $write): bool
+            {
+                return false;
+            }
+        });
+        $billable = $this->makeBillable();
+
+        $this->assertSame(LocalTrialOutcome::PLAN_ACTIVE, $this->trials()->start($billable));
+        $this->assertFalse($this->trials()->used($billable));
+
+        $this->earner()->earn($billable, 'pro', 1, 'Referral', 'a');
+
+        $this->assertBalance($billable, waiting: 1, running: 0, ran: 0);
+    }
+
+    public function test_a_row_the_check_could_not_see_counts_once(): void
+    {
+        BillingPlanTime::creating(static function (BillingPlanTime $row): void {
+            $attributes = $row->getAttributes();
+
+            if (! $row->getIncrementing()) {
+                $attributes[$row->getKeyName()] = (string) Str::uuid();
+            }
+
+            DB::table($row->getTable())->insert($attributes);
+        });
+        $billable = $this->makeBillable();
+
+        $this->assertSame(LocalTrialOutcome::ALREADY_USED, $this->trials()->start($billable));
+        $this->assertFalse($this->earner()->earn($billable, 'pro', 1, 'Referral', 'a'));
+    }
+
+    public function test_time_of_a_billable_that_is_gone_cannot_be_taken_back(): void
+    {
+        $billable = $this->makeBillable();
+        $this->earner()->earn($billable, 'pro', 1, 'Referral', 'a');
+        $billable->newQuery()->whereKey($billable->getKey())->toBase()->delete();
+
+        $this->assertThrows(
+            fn () => $this->earner()->takeBack($this->operator(), BillingPlanTime::query()->firstOrFail(), 'Fraud'),
+            InvalidArgumentException::class,
+        );
+    }
+
+    public function test_the_hourly_command_fails_when_a_billable_cannot_be_settled(): void
+    {
+        $this->earner()->earn($this->makeBillable(), 'pro', 1, 'Referral', 'a');
+        $this->mock(PlanTimeSettlement::class)->shouldReceive('settle')->andThrow(new RuntimeException('Down.'));
+
+        $this->artisan(ExpireBillingGrantsCommand::NAME)->assertFailed();
+    }
+
+    public function test_billing_doctor_names_a_missing_table_and_an_unset_trial_plan(): void
+    {
+        config()->set('magic-starter.billing.local_trial.plan', null);
+        Schema::drop('billing_plan_time');
+
+        Artisan::call('billing:doctor', ['--json' => true]);
+        $output = Artisan::output();
+
+        $this->assertStringContainsString('table is missing', $output);
+        $this->assertStringContainsString('No local trial plan is set', $output);
+    }
+
+    public function test_billing_doctor_warns_when_the_table_cannot_be_looked_for(): void
+    {
+        config([
+            'database.connections.unreachable' => [
+                'driver' => 'sqlite',
+                'database' => '/nonexistent/magic-starter-doctor.sqlite',
+                'prefix' => '',
+            ],
+        ]);
+        $default = config('database.default');
+        config()->set('database.default', 'unreachable');
+
+        Artisan::call('billing:doctor', ['--json' => true]);
+        $output = Artisan::output();
+        config()->set('database.default', $default);
+
+        $this->assertStringContainsString('so plan time was not checked', $output);
+    }
+
+    public function test_an_event_of_an_unknown_billable_type_settles_nothing(): void
+    {
+        $record = (new BillingEvent)->forceFill([
+            'billable_type' => 'gone',
+            'billable_id' => '1',
+        ]);
+
+        $this->app->make(SettlePlanTime::class)->handle(new EntitlementApplied($record));
+
+        $this->assertSame(0, BillingPlanTime::query()->count());
     }
 
     // -------------------------------------------------------------------------

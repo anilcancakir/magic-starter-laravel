@@ -91,6 +91,17 @@ class PlanTimeRelationManagerTest extends FilamentTestCase
         );
     }
 
+    public function test_a_month_past_its_end_reads_as_run_before_a_job_closes_it(): void
+    {
+        $team = $this->team();
+        $this->app->make(EarnsPlanTime::class)->earn($team, 'pro', 1, 'Referral', 'a');
+        $month = BillingPlanTime::query()->firstOrFail();
+
+        $this->travel(32)->days();
+
+        $this->tab($team)->assertTableColumnStateSet('state', 'Ran', $month);
+    }
+
     public function test_an_admin_without_billing_clearance_cannot_take_back(): void
     {
         config()->set('magic-starter.admin.billing_emails', ['somebody-else@example.com']);

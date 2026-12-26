@@ -874,6 +874,14 @@ class StripeWebhookTest extends TestCase
             'active',
             created: static::EVENT_AT + 30,
         ))->assertOk();
+        // An update that itself says `canceled` revives nothing and goes through.
+        $this->postSignedWebhook($this->subscriptionEvent(
+            'evt_cancelled_update',
+            'customer.subscription.updated',
+            'price_pro',
+            'canceled',
+            created: static::EVENT_AT + 90,
+        ))->assertOk();
         $this->artisan(ExpireBillingGrantsCommand::NAME)->assertSuccessful();
 
         $billable->refresh();

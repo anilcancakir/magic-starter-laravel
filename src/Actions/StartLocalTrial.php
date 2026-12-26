@@ -127,7 +127,10 @@ class StartLocalTrial implements StartsLocalTrials
      */
     protected function planIsActive(Model $fresh): bool
     {
-        if ($this->paidRail($fresh) !== null || $this->holdsForeignPlan($fresh)) {
+        if ($this->paidRail($fresh) !== null
+            || $this->holdsForeignPlan($fresh)
+            || $this->holdsPausedStorePlan($fresh)
+        ) {
             return true;
         }
 
