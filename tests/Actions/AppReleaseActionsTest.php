@@ -179,6 +179,14 @@ class AppReleaseActionsTest extends TestCase
         ));
     }
 
+    public function test_create_refuses_items_that_are_no_list(): void
+    {
+        $this->assertRefused('items', fn () => app(CreatesAppReleases::class)->create(
+            new ConcreteUser,
+            $this->input(['items' => 'Dark mode']),
+        ));
+    }
+
     public function test_create_refuses_items_without_the_default_locale_text(): void
     {
         $this->assertRefused('items.0.text.en', fn () => app(CreatesAppReleases::class)->create(

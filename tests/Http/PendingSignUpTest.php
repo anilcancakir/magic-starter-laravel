@@ -417,6 +417,46 @@ final class PendingSignUpTest extends TestCase
         $this->assertInvalidHandle($this->claimSession($handle));
     }
 
+    public function test_a_proven_sign_up_is_not_mailed_again(): void
+    {
+        $handle = $this->register('ada@example.com')->json('data.handle');
+        $this->open($this->mailTo('ada@example.com')->link)->assertOk();
+
+        $this->assertInvalidHandle($this->postJson('/auth/pending-sign-up/resend', ['handle' => $handle]));
+
+        Notification::assertCount(1);
+        $this->claimSession($handle)->assertOk();
+    }
+
+    /**
+     * @param  array<string, string|null>  $change
+     */
+    #[TestWith(['pending_sign_ups', ['handle_hash' => null]], 'another request spent the handle')]
+    #[TestWith(['users', ['remember_token' => 'rotated']], 'the account was reset')]
+    public function test_a_handle_overtaken_while_it_is_swapped_opens_nothing(string $table, array $change): void
+    {
+        $handle = $this->register('ada@example.com')->json('data.handle');
+        $this->open($this->mailTo('ada@example.com')->link)->assertOk();
+        $tokens = DB::table('personal_access_tokens')->count();
+        PendingSignUpTestUser::retrieved(fn () => DB::table($table)->update($change));
+
+        $this->assertInvalidHandle($this->claimSession($handle));
+
+        $this->assertSame($tokens, DB::table('personal_access_tokens')->count());
+    }
+
+    public function test_a_link_whose_account_is_reset_while_it_opens_signs_nobody_in(): void
+    {
+        $this->register('ada@example.com');
+        Event::listen(Verified::class, fn () => DB::table('users')->update(['remember_token' => 'rotated']));
+
+        $this->open($this->mailTo('ada@example.com')->link)
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'pending_sign_up_link_invalid');
+
+        $this->assertDatabaseCount('personal_access_tokens', 0);
+    }
+
     #[TestWith(['used@example.com'])]
     #[TestWith(['free@example.com'])]
     public function test_a_code_ends_the_handle_whether_or_not_the_address_had_an_account(string $address): void
