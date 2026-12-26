@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Http\Requests;
 
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Http\Requests\Concerns\MergesApplicationRules;
 use AnilcanCakir\MagicStarter\Http\Requests\Concerns\NormalizesEmailInput;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Rules\E164Phone;
@@ -20,6 +21,7 @@ use Illuminate\Validation\Rules\Password;
  */
 class RegisterRequest extends FormRequest
 {
+    use MergesApplicationRules;
     use NormalizesEmailInput;
 
     /**
@@ -120,7 +122,7 @@ class RegisterRequest extends FormRequest
             ];
         }
 
-        return $rules;
+        return $this->withApplicationRules($rules, MagicStarter::registerRules($this));
     }
 
     /**

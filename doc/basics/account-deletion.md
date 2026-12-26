@@ -56,7 +56,8 @@ The caller confirms their identity with `password`. A password-less account uses
 ```json
 {
   "data": {
-    "deletion_scheduled_at": "2026-10-03T12:00:00.000000Z"
+    "deletion_scheduled_at": "2026-10-03T12:00:00.000000Z",
+    "purge_on": "2026-11-02"
   },
   "message": "Your account will be deleted in 30 days. Sign in again before then to cancel the deletion."
 }

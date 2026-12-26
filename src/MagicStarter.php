@@ -56,6 +56,16 @@ class MagicStarter
     protected static $serializeUser = null;
 
     /**
+     * @var (callable(Request): array<string, mixed>)|null
+     */
+    protected static $registerRules = null;
+
+    /**
+     * @var (callable(Request): array<string, mixed>)|null
+     */
+    protected static $profileRules = null;
+
+    /**
      * Package model classes mapped to their App\Models equivalents.
      *
      * When the consumer publishes model stubs, this map allows the package
@@ -470,6 +480,83 @@ class MagicStarter
     }
 
     /**
+     * Add validated fields of your own to `POST auth/register` without replacing its request.
+     *
+     * ```php
+     * MagicStarter::useRegisterRules(fn (Request $request) => [
+     *     'company' => ['required', 'string', 'max:120'],
+     * ]);
+     * ```
+     *
+     * The fields reach {@see Contracts\CreatesUsers} in its input; the default action ignores them, so bind your
+     * own to store them. A key the package validates cannot be redefined: the request fails with a
+     * `LogicException`.
+     *
+     * @param  (callable(Request): array<string, mixed>)|null  $callback  Null clears it.
+     */
+    public static function useRegisterRules(?callable $callback): static
+    {
+        static::$registerRules = $callback;
+
+        return new static;
+    }
+
+    /**
+     * Add validated fields of your own to `PUT user/profile`, as {@see self::useRegisterRules()} does for
+     * registration. They reach {@see Contracts\UpdatesUserProfiles} in its input.
+     *
+     * @param  (callable(Request): array<string, mixed>)|null  $callback  Null clears it.
+     */
+    public static function useProfileRules(?callable $callback): static
+    {
+        static::$profileRules = $callback;
+
+        return new static;
+    }
+
+    /**
+     * The registration rules a consumer registered, or an empty array.
+     *
+     * @return array<string, mixed>
+     */
+    public static function registerRules(Request $request): array
+    {
+        return static::applicationRules(static::$registerRules, 'useRegisterRules', $request);
+    }
+
+    /**
+     * The profile rules a consumer registered, or an empty array.
+     *
+     * @return array<string, mixed>
+     */
+    public static function profileRules(Request $request): array
+    {
+        return static::applicationRules(static::$profileRules, 'useProfileRules', $request);
+    }
+
+    /**
+     * @param  (callable(Request): array<string, mixed>)|null  $callback
+     * @return array<string, mixed>
+     */
+    protected static function applicationRules(?callable $callback, string $hook, Request $request): array
+    {
+        if ($callback === null) {
+            return [];
+        }
+
+        $rules = $callback($request);
+
+        if (! is_array($rules)) {
+            throw new InvalidArgumentException(
+                "The callback given to MagicStarter::{$hook} must return an array, " . get_debug_type($rules)
+                . ' returned.',
+            );
+        }
+
+        return $rules;
+    }
+
+    /**
      * Reset all static configuration to defaults.
      */
     public static function reset(): void
@@ -477,5 +564,7 @@ class MagicStarter
         static::$ignoreRoutes = false;
         static::$using = [];
         static::$serializeUser = null;
+        static::$registerRules = null;
+        static::$profileRules = null;
     }
 }

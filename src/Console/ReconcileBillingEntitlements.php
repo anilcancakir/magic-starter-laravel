@@ -2,10 +2,13 @@
 
 namespace AnilcanCakir\MagicStarter\Console;
 
+use AnilcanCakir\MagicStarter\Actions\DiscardStoreTransaction;
 use AnilcanCakir\MagicStarter\Contracts\RecordsStoreTransaction;
 use AnilcanCakir\MagicStarter\Contracts\WritesEntitlement;
+use AnilcanCakir\MagicStarter\Enums\BillingChannel;
 use AnilcanCakir\MagicStarter\Enums\BillingProvider;
 use AnilcanCakir\MagicStarter\Enums\BillingSource;
+use AnilcanCakir\MagicStarter\Enums\ProductType;
 use AnilcanCakir\MagicStarter\Jobs\CheckTrialCard;
 use AnilcanCakir\MagicStarter\Jobs\SyncRevenueCatEntitlement;
 use AnilcanCakir\MagicStarter\MagicStarter;
@@ -15,6 +18,7 @@ use AnilcanCakir\MagicStarter\Support\BillingLog;
 use AnilcanCakir\MagicStarter\Support\EntitlementWrite;
 use AnilcanCakir\MagicStarter\Support\ReadsBillableAttributes;
 use AnilcanCakir\MagicStarter\Support\RevenueCatClient;
+use AnilcanCakir\MagicStarter\Support\StoreRailConfiguration;
 use AnilcanCakir\MagicStarter\Support\StripeSubscriptionState;
 use AnilcanCakir\MagicStarter\Support\TeamKey;
 use Carbon\CarbonImmutable;
@@ -27,6 +31,7 @@ use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 use RuntimeException;
+use Throwable;
 
 /**
  * The only thing that heals a dropped webhook.
@@ -92,8 +97,9 @@ use RuntimeException;
  * passes each one to {@see RecordsStoreTransaction} for the purchase whose
  * webhook never arrived, with its price where RevenueCat names one. It costs no
  * extra call, and it reaches only the subjects this command walks: a customer
- * whose record names no store rail, one who only ever bought consumables
- * included, is not among them.
+ * whose record names no store rail is not among them. A subject with no record
+ * at all (one who only ever bought consumables) is walked after the others, and
+ * only when {@see self::sweepsOneOffBuyers()} says its purchases are wanted.
  *
  * ## Which subjects are walked
  *
@@ -260,6 +266,18 @@ class ReconcileBillingEntitlements extends Command
                     $this->reconcile($billable);
                 }
             });
+
+        // After the subjects a rail bills, so that a rate limit reached here costs none of them their read.
+        if ($this->sweepsOneOffBuyers()) {
+            $this->withoutARecord(is_string($only) ? $only : null)
+                ->chunkById(self::CHUNK_SIZE, function (Collection $billables): void {
+                    /** @var Collection<int, Model> $billables */
+                    foreach ($billables as $billable) {
+                        $this->walked++;
+                        $this->reconcileStoreRail($billable);
+                    }
+                });
+        }
 
         $this->info(sprintf(
             'Reconciled %d billable(s): %d corrected, %d unreadable.',
@@ -434,6 +452,69 @@ class ReconcileBillingEntitlements extends Command
                             : $signal->whereNotNull('stripe_id')));
             })
             ->when($only !== null, fn (Builder $query): Builder => $query->whereKey($only));
+    }
+
+    /**
+     * Whether a subject with no record is worth a store read: the store rail is configured, something takes the
+     * purchases, and the catalogue sells a one-off product in a store.
+     *
+     * A one-off purchase grants no tier and leaves nothing on the billable, so a buyer of only those cannot be
+     * told from a free account without asking the store. An application that sells none, or keeps none, is
+     * asked about nobody.
+     */
+    protected function sweepsOneOffBuyers(): bool
+    {
+        if (! StoreRailConfiguration::railIsConfigured()) {
+            return false;
+        }
+
+        $sellsOneOffs = collect(BillingCatalogue::products())->contains(
+            fn (array $product): bool => in_array(
+                $product['type'],
+                [ProductType::CONSUMABLE, ProductType::NON_CONSUMABLE],
+                true,
+            )
+                && ($product['refs'][BillingChannel::APP_STORE->value]
+                    ?? $product['refs'][BillingChannel::PLAY->value]
+                    ?? null) !== null,
+        );
+
+        if (! $sellsOneOffs) {
+            return false;
+        }
+
+        // A recorder that cannot be built takes no purchase; the walk above reports it for its own subjects.
+        try {
+            return ! app(RecordsStoreTransaction::class) instanceof DiscardStoreTransaction;
+        } catch (Throwable $failure) {
+            report($failure);
+
+            return false;
+        }
+    }
+
+    /**
+     * The subjects {@see self::onAReadableRail()} leaves out for want of any record or local signal.
+     *
+     * @return Builder<Model>
+     */
+    protected function withoutARecord(?string $only): Builder
+    {
+        /** @var class-string<Model> $model */
+        $model = MagicStarter::billableModel();
+
+        $query = $model::query()->whereNull('plan_provider');
+
+        if (method_exists($model, 'subscriptions')) {
+            $query->whereDoesntHave(
+                'subscriptions',
+                fn (Builder $row): Builder => $row->where('type', self::STRIPE_SUBSCRIPTION_TYPE),
+            );
+        } elseif (Schema::hasColumn((new $model)->getTable(), 'stripe_id')) {
+            $query->whereNull('stripe_id');
+        }
+
+        return $query->when($only !== null, fn (Builder $query): Builder => $query->whereKey($only));
     }
 
     /**

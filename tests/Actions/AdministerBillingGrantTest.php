@@ -17,6 +17,7 @@ use AnilcanCakir\MagicStarter\Models\Subscription;
 use AnilcanCakir\MagicStarter\Support\BillingAdministrationRefused;
 use AnilcanCakir\MagicStarter\Support\EntitlementWrite;
 use AnilcanCakir\MagicStarter\Support\RevenueCatClient;
+use AnilcanCakir\MagicStarter\Support\SystemActor;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Carbon\CarbonImmutable;
@@ -746,6 +747,38 @@ class AdministerBillingGrantTest extends TestCase
     private function now(): CarbonImmutable
     {
         return CarbonImmutable::parse('2026-10-10 12:00:00');
+    }
+
+    public function test_a_grant_the_system_makes_is_not_recorded_as_an_operators(): void
+    {
+        $billable = $this->makeBillable();
+
+        $grant = app(AdministersBilling::class)->grant(new SystemActor, $billable, 'pro', 'Referral reward', null);
+
+        $this->assertNull($grant->granted_by);
+        $this->assertSame('pro', $billable->refresh()->getAttribute('plan'));
+
+        $rows = BillingEvent::query()->get();
+        $this->assertNotEmpty($rows);
+
+        foreach ($rows as $row) {
+            $this->assertSame(BillingSource::SYSTEM, $row->source, $row->type->value);
+            $this->assertNull($row->actor_user_id);
+        }
+    }
+
+    public function test_a_refused_grant_of_the_system_is_recorded_with_its_own_source(): void
+    {
+        $billable = $this->makeBillable();
+
+        try {
+            app(AdministersBilling::class)->grant(new SystemActor, $billable, 'unranked', 'Referral reward', null);
+            $this->fail('An unranked tier was granted.');
+        } catch (BillingAdministrationRefused $refusal) {
+            $this->assertSame('unknown_plan', $refusal->reason());
+        }
+
+        $this->assertSame(BillingSource::SYSTEM, BillingEvent::query()->sole()->source);
     }
 
     private function operator(): User

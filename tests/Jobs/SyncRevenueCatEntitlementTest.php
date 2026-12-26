@@ -20,12 +20,14 @@ use AnilcanCakir\MagicStarter\Tests\Support\FeederInvariantWriter;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Carbon\CarbonImmutable;
 use GuzzleHttp\Promise\PromiseInterface;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Queue\Jobs\FakeJob;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -2234,6 +2236,89 @@ class SyncRevenueCatEntitlementTest extends TestCase
         $job->failed(new RuntimeException('upstream is down'));
 
         $this->assertSame(0, BillingEvent::query()->count());
+    }
+
+    // -------------------------------------------------------------------------
+    // One read and write at a time per billable
+    // -------------------------------------------------------------------------
+
+    public function test_the_billable_is_locked_while_its_subscriber_is_read_and_released_after(): void
+    {
+        $billable = $this->makeBillable([]);
+        $lock = SyncRevenueCatEntitlement::lockKey($billable);
+        $heldDuringRead = null;
+
+        Http::fake(function () use ($lock, &$heldDuringRead): PromiseInterface {
+            $heldDuringRead = ! Cache::lock($lock, 1)->get();
+
+            return Http::response($this->subscriber([
+                self::APP_STORE_BUSINESS => $this->subscription(),
+            ]));
+        });
+
+        $this->sync($this->event('INITIAL_PURCHASE', $billable));
+
+        $this->assertTrue($heldDuringRead);
+        $this->assertTrue(Cache::lock($lock, 1)->get(), 'The lock was not released.');
+    }
+
+    public function test_a_failed_read_releases_the_billable(): void
+    {
+        $billable = $this->makeBillable([]);
+        Http::fake(['*' => Http::response([], 500)]);
+
+        try {
+            $this->sync($this->event('INITIAL_PURCHASE', $billable));
+            $this->fail('A failed read did not raise.');
+        } catch (RequestException) {
+            $this->assertTrue(Cache::lock(SyncRevenueCatEntitlement::lockKey($billable), 1)->get());
+        }
+    }
+
+    public function test_a_run_that_cannot_get_the_billable_reads_nothing_and_raises(): void
+    {
+        $billable = $this->makeBillable([]);
+        Http::fake();
+        $this->assertTrue(Cache::lock(SyncRevenueCatEntitlement::lockKey($billable), 60)->get());
+
+        $job = new class($this->event('INITIAL_PURCHASE', $billable)) extends SyncRevenueCatEntitlement
+        {
+            protected const LOCK_WAIT_SECONDS = 0;
+        };
+
+        try {
+            $job->handle(app(RevenueCatClient::class), app(WritesEntitlement::class));
+            $this->fail('A locked billable was synced.');
+        } catch (RuntimeException $busy) {
+            $this->assertInstanceOf(LockTimeoutException::class, $busy->getPrevious());
+        }
+
+        Http::assertNothingSent();
+    }
+
+    /**
+     * Whatever reached the row while the store was being asked is what the claim is judged against.
+     */
+    public function test_the_claim_is_judged_against_the_row_as_it_stands_after_the_read(): void
+    {
+        $billable = $this->makeBillable([]);
+
+        Http::fake(function () use ($billable): PromiseInterface {
+            DB::table('users')->where('id', $billable->getKey())->update([
+                'plan' => 'pro',
+                'plan_status' => PlanStatus::ACTIVE->value,
+                'plan_provider' => BillingProvider::APP_STORE->value,
+                'plan_source_event_at' => $this->eventAt()->addDay(),
+            ]);
+
+            return Http::response($this->subscriber([
+                self::APP_STORE_BUSINESS => $this->subscription(),
+            ]));
+        });
+
+        $this->sync($this->event('INITIAL_PURCHASE', $billable));
+
+        $this->assertSame('pro', $billable->refresh()->getAttribute('plan'));
     }
 
     /**

@@ -1797,6 +1797,12 @@ class MagicStarterServiceProvider extends ServiceProvider
             return $limits;
         });
 
+        // The billing writes (checkout, plan change, cancel): each one talks to the payment rail. One
+        // budget per caller across the three.
+        RateLimiter::for('magic-starter-billing-write', function ($request) {
+            return Limit::perMinute(10)->by($request->user()?->getAuthIdentifier() ?: $this->addressKey($request));
+        });
+
         // Public settings
         RateLimiter::for('magic-starter-settings', function ($request) {
             return Limit::perMinute(30)->by($this->addressKey($request));

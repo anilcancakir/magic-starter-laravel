@@ -409,6 +409,68 @@ class ReconcileBillingEntitlementsTest extends TestCase
         $this->assertNull($transaction->eventId);
     }
 
+    public function test_a_subject_with_no_record_is_asked_for_one_off_purchases(): void
+    {
+        $ledger = new StoreTransactionLedger;
+        $this->app->instance(RecordsStoreTransaction::class, $ledger);
+        $this->sellAConsumable();
+        Log::spy();
+
+        $buyer = $this->makeBillable([]);
+        $nobody = $this->makeBillable([]);
+
+        $read = $this->subscriber([]);
+        $read['subscriber']['non_subscriptions'] = ['2100_tokens' => [$this->oneOffPurchase()]];
+        $this->fakeAuthoritativeReads([
+            (string) $buyer->getKey() => $read,
+            (string) $nobody->getKey() => $this->subscriber([]),
+        ]);
+
+        $this->artisan(ReconcileBillingEntitlements::NAME)
+            ->expectsOutputToContain('Reconciled 2 billable(s): 0 corrected, 0 unreadable.')
+            ->assertExitCode(0)
+            ->run();
+
+        $this->assertCount(1, $ledger->transactions);
+        $this->assertTrue($buyer->is($ledger->transactions[0]->billable));
+        $this->assertNull($buyer->refresh()->getAttribute('plan_provider'));
+        $this->assertNull($nobody->refresh()->getAttribute('plan_status'));
+        Log::shouldNotHaveReceived('warning');
+    }
+
+    public function test_a_subject_with_no_record_is_not_read_when_nothing_takes_its_purchases(): void
+    {
+        $this->sellAConsumable();
+        $this->makeBillable([]);
+        Http::fake();
+
+        $this->artisan(ReconcileBillingEntitlements::NAME)->assertExitCode(0)->run();
+
+        Http::assertNothingSent();
+    }
+
+    public function test_a_subject_with_no_record_is_not_read_when_no_one_off_product_is_sold_in_a_store(): void
+    {
+        $this->app->instance(RecordsStoreTransaction::class, new StoreTransactionLedger);
+        $this->makeBillable([]);
+        Http::fake();
+
+        $this->artisan(ReconcileBillingEntitlements::NAME)->assertExitCode(0)->run();
+
+        Http::assertNothingSent();
+    }
+
+    private function sellAConsumable(): void
+    {
+        config([
+            'magic-starter.billing.products.tokens' => [
+                'type' => 'consumable',
+                'credits' => 2100,
+                'refs' => ['app_store' => '2100_tokens'],
+            ],
+        ]);
+    }
+
     /**
      * @param  array<string, mixed>|null  $price
      */

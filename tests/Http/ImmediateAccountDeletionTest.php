@@ -114,6 +114,24 @@ class ImmediateAccountDeletionTest extends TestCase
         $this->assertSame(0, $user->tokens()->count());
     }
 
+    public function test_the_answer_names_the_day_the_account_is_gone(): void
+    {
+        $this->travelTo('2026-03-10 23:30:00');
+        config(['magic-starter.account_deletion.grace_days' => 30]);
+
+        $this->actingAs($this->createUser('later@example.test'))
+            ->deleteJson('/user', ['password' => 'Password123'])
+            ->assertStatus(202)
+            ->assertJsonPath('data.purge_on', '2026-04-09');
+
+        $this->app['auth']->forgetGuards();
+
+        $this->actingAs($this->createUser('now@example.test'))
+            ->deleteJson('/user', ['password' => 'Password123', 'immediately' => true])
+            ->assertStatus(202)
+            ->assertJsonPath('data.purge_on', '2026-03-10');
+    }
+
     public function test_the_immediate_answer_carries_the_scheduled_date(): void
     {
         $user = $this->createUser('now@example.test');
@@ -154,8 +172,8 @@ class ImmediateAccountDeletionTest extends TestCase
             ->assertStatus(202)
             ->assertJsonPath('message', __('magic-starter::social.deletion_scheduled', ['days' => 30]));
 
-        $this->assertSame(['deletion_scheduled_at'], array_keys($omitted->json('data')));
-        $this->assertSame(['deletion_scheduled_at'], array_keys($false->json('data')));
+        $this->assertSame(['deletion_scheduled_at', 'purge_on'], array_keys($omitted->json('data')));
+        $this->assertSame(['deletion_scheduled_at', 'purge_on'], array_keys($false->json('data')));
         Queue::assertNothingPushed();
     }
 
@@ -312,8 +330,8 @@ class ImmediateAccountDeletionTest extends TestCase
             ->assertStatus(202)
             ->assertJsonPath('message', __('magic-starter::social.deletion_scheduled', ['days' => 30]));
 
-        $this->assertSame(['deletion_scheduled_at'], array_keys($omitted->json('data')));
-        $this->assertSame(['deletion_scheduled_at'], array_keys($false->json('data')));
+        $this->assertSame(['deletion_scheduled_at', 'purge_on'], array_keys($omitted->json('data')));
+        $this->assertSame(['deletion_scheduled_at', 'purge_on'], array_keys($false->json('data')));
         $this->assertNotNull($first->refresh()->deletion_scheduled_at);
         Queue::assertNothingPushed();
     }

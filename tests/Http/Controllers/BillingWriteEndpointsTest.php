@@ -277,6 +277,22 @@ class BillingWriteEndpointsTest extends TestCase
      * accepts any string, and the refusing limb alone passes against a rule that
      * accepts nothing at all.
      */
+    public function test_the_three_writes_share_one_limit_per_caller(): void
+    {
+        $this->bootBillingRoutes('user');
+        $user = $this->createUser('limited@example.test');
+        $other = $this->createUser('other@example.test');
+
+        for ($attempt = 0; $attempt < 10; $attempt++) {
+            $this->assertNotSame(429, $this->write($user, '/billing/cancel')->getStatusCode());
+        }
+
+        $this->write($user, '/billing/checkout')->assertStatus(429);
+        $this->write($user, '/billing/swap')->assertStatus(429);
+        $this->write($user, '/billing/cancel')->assertStatus(429);
+        $this->assertNotSame(429, $this->write($other, '/billing/cancel')->getStatusCode());
+    }
+
     public function test_a_sellable_product_is_sold_and_an_unknown_key_is_refused(): void
     {
         $this->bootBillingRoutes('user');

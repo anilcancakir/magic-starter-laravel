@@ -49,13 +49,16 @@ class CreateAppRelease implements CreatesAppReleases
      */
     public function attributes(array $input, ?Model $ignoring = null): array
     {
-        // 1. Validate against the default locale (required) and the other supported ones (optional).
+        // 1. Validate the default locale (required) and every other supported one that was sent. A null is a
+        //    locale nobody typed in, which is what the panel form sends for one, so it counts as not sent.
         $defaultLocale = (string) config('magic-starter.defaults.locale');
         $textRules = ['items.*.text.' . $defaultLocale => ['required', 'string', 'max:500']];
 
         foreach ((array) config('magic-starter.supported_locales') as $locale) {
-            $textRules['items.*.text.' . $locale] ??= ['nullable', 'string', 'max:500'];
+            $textRules['items.*.text.' . $locale] ??= ['sometimes', 'required', 'string', 'max:500'];
         }
+
+        $input = $this->withoutNullTexts($input);
 
         $validated = Validator::make($input, [
             'version' => [
@@ -75,10 +78,10 @@ class CreateAppRelease implements CreatesAppReleases
             ...$textRules,
         ])->validate();
 
-        // 2. Store the backed value of each type and drop the locales left blank.
+        // 2. Store the backed value of each type.
         $items = array_map(fn (array $item): array => [
             'type' => $item['type'] instanceof ReleaseItemType ? $item['type']->value : $item['type'],
-            'text' => array_filter($item['text'], fn (mixed $text): bool => filled($text)),
+            'text' => $item['text'],
         ], array_values($validated['items']));
 
         // 3. A release published without a date goes live now.
@@ -99,5 +102,28 @@ class CreateAppRelease implements CreatesAppReleases
             'android_build' => Arr::get($validated, 'android_build'),
             'items' => $items,
         ];
+    }
+
+    /**
+     * The input without the item texts that are null. Anything of another shape is left for the rules to refuse.
+     *
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    private function withoutNullTexts(array $input): array
+    {
+        if (! is_array($input['items'] ?? null)) {
+            return $input;
+        }
+
+        $input['items'] = array_map(function (mixed $item): mixed {
+            if (is_array($item) && is_array($item['text'] ?? null)) {
+                $item['text'] = array_filter($item['text'], fn (mixed $text): bool => $text !== null);
+            }
+
+            return $item;
+        }, $input['items']);
+
+        return $input;
     }
 }

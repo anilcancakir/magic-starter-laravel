@@ -423,10 +423,12 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 // adopter publishes, so an application that has published no
                 // catalogue serves these routes and refuses every call to them,
                 // which is a different fact from the route being absent.
-                Route::post('billing/checkout', [BillingController::class, 'checkout']);
-                Route::post('billing/swap', [BillingController::class, 'swap']);
-                Route::post('billing/cancel', [BillingController::class, 'cancel'])
-                    ->name('magic-starter.billing.cancel');
+                Route::middleware('throttle:magic-starter-billing-write')->group(function (): void {
+                    Route::post('billing/checkout', [BillingController::class, 'checkout']);
+                    Route::post('billing/swap', [BillingController::class, 'swap']);
+                    Route::post('billing/cancel', [BillingController::class, 'cancel'])
+                        ->name('magic-starter.billing.cancel');
+                });
             }
         });
 
