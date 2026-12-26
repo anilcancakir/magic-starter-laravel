@@ -401,7 +401,15 @@ class SyncRevenueCatEntitlement implements ShouldQueue
         return $this->source === BillingSource::RECONCILE
             && ($subscriber['subscriptions'] ?? []) === []
             && (BillingProvider::fromWire($this->stringAttribute($billable, 'plan_provider')) === BillingProvider::NONE
-                || BillingPlanTime::ownsProductId((string) $this->stringAttribute($billable, 'plan_product_id')));
+                || $this->isOnPlanTime($billable));
+    }
+
+    /**
+     * Whether the record is a local trial's or an earned month's, running or over.
+     */
+    protected function isOnPlanTime(Model $billable): bool
+    {
+        return BillingPlanTime::ownsProductId((string) $this->stringAttribute($billable, 'plan_product_id'));
     }
 
     /**
@@ -1178,6 +1186,12 @@ class SyncRevenueCatEntitlement implements ShouldQueue
      */
     protected function revocation(Model $billable, array $subscriber, array $ranked): ?EntitlementWrite
     {
+        // A trial or an earned month is no store's to revoke. The sweep reads such a billable for its one-off
+        // purchases, and would record the same refused claim on every run.
+        if ($this->source === BillingSource::RECONCILE && $this->isOnPlanTime($billable)) {
+            return null;
+        }
+
         $latest = $ranked === [] ? null : (array) reset($ranked);
         $provider = $this->revokingProvider($billable, $latest);
 

@@ -464,6 +464,35 @@ class ReconcileBillingEntitlementsTest extends TestCase
         $this->assertSame('trial:1', $buyer->getAttribute('plan_product_id'));
     }
 
+    public function test_an_expired_store_plan_is_not_claimed_against_running_plan_time(): void
+    {
+        config(['magic-starter.features' => [Features::billing(), Features::planTime()]]);
+        $ledger = new StoreTransactionLedger;
+        $this->app->instance(RecordsStoreTransaction::class, $ledger);
+        $this->sellAConsumable();
+        $buyer = $this->makeBillable([
+            'plan' => 'pro',
+            'plan_status' => PlanStatus::ACTIVE->value,
+            'plan_provider' => BillingProvider::MANUAL->value,
+            'plan_product_id' => 'earned:1',
+            'plan_current_period_end' => $this->periodEnd(),
+        ]);
+        $read = $this->subscriber([
+            'pro_monthly' => $this->subscription([
+                'expires_date' => $this->grantedAt()->subMonth()->toIso8601ZuluString(),
+            ]),
+        ]);
+        $read['subscriber']['non_subscriptions'] = ['2100_tokens' => [$this->oneOffPurchase()]];
+        $this->fakeAuthoritativeReads([(string) $buyer->getKey() => $read]);
+
+        $this->artisan(ReconcileBillingEntitlements::NAME)->assertExitCode(0)->run();
+
+        $this->assertCount(1, $ledger->transactions);
+        $this->assertSame('active', $buyer->refresh()->getAttribute('plan_status'));
+        $this->assertSame('earned:1', $buyer->getAttribute('plan_product_id'));
+        $this->assertSame(0, BillingEvent::query()->count());
+    }
+
     public function test_a_subject_with_no_record_is_not_read_when_nothing_takes_its_purchases(): void
     {
         $this->sellAConsumable();
