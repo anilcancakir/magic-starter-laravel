@@ -571,7 +571,7 @@ class ScheduleUserDeletionTest extends TestCase
             ->deleteJson('/user', ['password' => 'Password123'])
             ->assertStatus(202);
 
-        $this->assertSame(['deletion_scheduled_at'], array_keys($response->json('data')));
+        $this->assertSame(['deletion_scheduled_at', 'purge_on'], array_keys($response->json('data')));
         $this->assertSame($this->nothingReleased(), $this->app->make(SchedulesUserDeletion::class)->schedule($free));
     }
 

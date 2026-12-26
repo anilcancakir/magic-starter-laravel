@@ -161,6 +161,7 @@ The route is throttled to 60 requests per minute per IP (the `magic-starter-rele
 - At most `releases.limit` releases are returned.
 - `type` is one of `new`, `improved` or `fixed`.
 - `text` carries every key of `magic-starter.supported_locales`. A locale the staff left empty shows the `defaults.locale` text, so a client can read its own locale without a fallback of its own.
+- Writing a release through `CreatesAppReleases` or `UpdatesAppReleases`, only the `defaults.locale` text is required. A supported locale you send as a blank string is refused; leave it out, or send `null`, to use the default text.
 - `meta.latest_build.ios` and `meta.latest_build.android` hold the highest build number across all published releases, not only the ones in `data`. Each is `null` when no published release carries a build for that platform.
 - `meta.minimum_build.ios` and `meta.minimum_build.android` hold the lowest build of that platform the app still supports: the value [staff stored](#minimum-supported-build), else `releases.minimum_build`. Each is `null` when neither sets a minimum for that platform. The server only reports it: the app compares its own build with it, for instance to show a required-update screen. It is read outside the cached response body, so a change does not wait for that cache; with `php artisan config:cache` in production, rebuild the config cache after changing the env value, and reload long-lived workers (`php artisan octane:reload` under Octane) so they boot with the new value.
 

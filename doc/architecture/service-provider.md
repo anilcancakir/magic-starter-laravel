@@ -76,6 +76,7 @@ All bindings are registered in `register()`. Each entry maps an interface from `
 | `Contracts\UpdatesUserProfiles` | `Actions\UpdateUserProfile` | Auth / Profile |
 | `Contracts\UpdatesUserPasswords` | `Actions\UpdateUserPassword` | Auth |
 | `Contracts\ConfirmsPendingEmails` | `Actions\ConfirmPendingEmail` | Auth / Profile |
+| `Contracts\CompletesPendingSignUps` | `Actions\CompletePendingSignUp` | Auth |
 | `Contracts\DeletesUsers` | `Actions\DeleteUser` | Auth |
 | `Contracts\SchedulesUserDeletion` | `Actions\ScheduleUserDeletion` | Account deletion |
 | `Contracts\ReleasesUserBilling` | `Actions\ReleaseUserBilling` | Account deletion |
@@ -181,6 +182,9 @@ The route prefix is read from `config('magic-starter.route_prefix')` (default: `
 | the same, with `pending-email` on | `profile.email_changes_per_address_per_day` / day | the new email |
 | `magic-starter-pending-email` | 10 / minute and 30 / hour | `user.id\|token.id` |
 | `magic-starter-pending-email` | 60 / hour | `user.id` |
+| `magic-starter-pending-sign-up` | `pending_sign_up.requests_per_hour_per_ip` / hour, with `pending-sign-up` on | `ip` |
+| `magic-starter-pending-sign-up` | `pending_sign_up.mails_per_address_per_day` / day | the receiving email |
+| `magic-starter-pending-sign-up-session` | 30 / minute | `ip` |
 | `magic-starter-settings` | 30 / minute | `ip` |
 | `magic-starter-email-verification` | 1 / minute | `user.id` or `ip` |
 | `magic-starter-auth-handoff` | 10 / minute | `user.id\|ip` |

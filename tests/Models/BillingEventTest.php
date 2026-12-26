@@ -251,7 +251,7 @@ class BillingEventTest extends TestCase
             array_map(static fn (BillingEventType $type): string => $type->value, BillingEventType::cases()),
         );
         $this->assertSame(
-            ['webhook', 'reconcile', 'request', 'trial_check', 'admin'],
+            ['webhook', 'reconcile', 'request', 'trial_check', 'admin', 'system'],
             array_map(static fn (BillingSource $source): string => $source->value, BillingSource::cases()),
         );
     }

@@ -11,7 +11,7 @@ use Throwable;
  * An operator's billing action that may not run as asked.
  *
  * An outcome rather than a crash: {@see AdministersBilling} records the
- * `request_refused` row (source `admin`) BEFORE it throws this, outside any
+ * `request_refused` row (source `admin` or `system`) BEFORE it throws this, outside any
  * transaction it opened, so the refusal is on record whatever the caller does
  * with its own transaction. The message is the translated
  * `magic-starter::admin_billing.refusals.<reason>` sentence the panel shows,

@@ -66,4 +66,30 @@ return [
         'discard' => 'If it was not you, you can ignore this email.',
     ],
 
+    'pending_sign_up' => [
+        'subject' => 'Confirm your email address',
+        'intro' => 'Please click the button below to finish creating your account.',
+        'action' => 'Confirm Email Address',
+        'expires' => 'The link expires in :minutes minutes.',
+        'discard' => 'If you did not sign up, you can ignore this email. No account is created until the link is opened.',
+    ],
+
+    'pending_sign_up_reset' => [
+        'subject' => 'Reset your password',
+        'intro' => 'Please click the button below to choose a password and finish creating your account.',
+        'action' => 'Reset Password',
+        'expires' => 'The link expires in :minutes minutes.',
+        'discard' => 'If you did not ask for this, you can ignore this email.',
+    ],
+
+    /*
+     * Sent instead of `pending_sign_up` when an account holds the address.
+     */
+    'sign_up_address_in_use' => [
+        'subject' => 'This email address already has an account',
+        'intro' => 'Somebody signed up with this email address, but it already belongs to an account. '
+            . 'Nothing has changed. If it was you, sign in, or reset your password.',
+        'discard' => 'If it was not you, you can ignore this email.',
+    ],
+
 ];

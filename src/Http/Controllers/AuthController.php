@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Contracts\AcceptsTeamInvitations;
 use AnilcanCakir\MagicStarter\Contracts\CreatesUsers;
 use AnilcanCakir\MagicStarter\Contracts\RevokesApiTokens;
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AnswersPendingSignUps;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
 use AnilcanCakir\MagicStarter\Http\Requests\LoginRequest;
 use AnilcanCakir\MagicStarter\Http\Requests\RegisterRequest;
@@ -13,6 +14,7 @@ use AnilcanCakir\MagicStarter\Http\Requests\SwitchTeamRequest;
 use AnilcanCakir\MagicStarter\Http\Resources\UserResource;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Support\HashCheck;
+use AnilcanCakir\MagicStarter\Support\PendingSignUps;
 use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\Events\Registered;
@@ -34,6 +36,7 @@ use RuntimeException;
  */
 class AuthController
 {
+    use AnswersPendingSignUps;
     use AuthenticatesUsers;
 
     /**
@@ -45,12 +48,22 @@ class AuthController
      * verified, joins the team through {@see AcceptsTeamInvitations}, switches
      * to it, and the response carries `joined_team`. Any other token registers
      * exactly as a registration without one.
+     *
+     * With `pending-sign-up` on, a registration with an email address and no
+     * such invitation creates no account yet: it answers 202 with a handle, the
+     * same for a free and a used address.
      */
-    public function register(RegisterRequest $request): JsonResponse
+    public function register(RegisterRequest $request, PendingSignUps $signUps): JsonResponse
     {
         // 1. Only a matching invitation proves the address; the request never sets the verified timestamp.
-        $invitation = $this->invitationFor($request);
+        $invitation = $request->provingInvitation();
         $input = Arr::except($request->validated(), ['invitation']);
+
+        if ($invitation === null && Features::hasPendingSignUpFeatures() && filled($input['email'] ?? null)) {
+            [$signUp, $handle] = $signUps->start($input, $request);
+
+            return $this->pending($signUp, $handle);
+        }
 
         if ($invitation !== null) {
             $input['email_verified_at'] = now();
@@ -239,33 +252,6 @@ class AuthController
             'data' => new UserResource($request->user()->fresh()),
             'message' => __('magic-starter::teams.switched'),
         ]);
-    }
-
-    /**
-     * The invitation a registration answers, when it is one the registering address may use.
-     *
-     * Null without the teams feature, for an unknown or expired token, and
-     * for an invitation sent to another address (compared ignoring case).
-     */
-    private function invitationFor(RegisterRequest $request): ?Model
-    {
-        $token = $request->validated('invitation');
-        $email = $request->validated('email');
-
-        if (! Features::hasTeamFeatures() || ! is_string($token) || ! is_string($email)) {
-            return null;
-        }
-
-        $invitation = MagicStarter::teamInvitationModel()::query()->where('token', $token)->first();
-
-        if ($invitation === null
-            || $invitation->isExpired()
-            || mb_strtolower($invitation->email) !== mb_strtolower($email)
-        ) {
-            return null;
-        }
-
-        return $invitation;
     }
 
     /**

@@ -293,6 +293,7 @@ class UserResourceTest extends TestCase
 
         $this->assertTrue($resource['has_password']);
         $this->assertNotNull($resource['deletion_scheduled_at']);
+        $this->assertSame('2026-12-01', $resource['purge_on']);
         $this->assertCount(1, $resource['social_accounts']);
         $this->assertSame(
             ['provider', 'email_at_link', 'created_at', 'revoked_at'],
@@ -300,6 +301,16 @@ class UserResourceTest extends TestCase
         );
         $this->assertSame('google', $resource['social_accounts'][0]['provider']);
         $this->assertSame('test@example.com', $resource['social_accounts'][0]['email_at_link']);
+    }
+
+    public function test_an_account_nobody_is_deleting_has_no_purge_day(): void
+    {
+        config(['magic-starter.features' => [Features::socialLogin()]]);
+
+        $resource = (new UserResource($this->makeUser()))->resolve(Request::create('/'));
+
+        $this->assertArrayHasKey('purge_on', $resource);
+        $this->assertNull($resource['purge_on']);
     }
 
     public function test_has_password_is_false_for_a_social_only_account(): void

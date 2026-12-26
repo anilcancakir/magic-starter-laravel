@@ -33,6 +33,15 @@
 - `POST auth/guest` answers 422 on `device_id` when the guest registered or was deleted while the request ran; the client sends it again and gets a new guest.
 - `POST auth/guest/claim` (`ClaimsGuestAccounts`) moves a guest session's rows into an existing account the caller signs in to.
 
+### A sign-up that waits (`pending-sign-up`)
+
+- Off by default. `POST auth/register` with an email and no matching invitation answers 202 `{data: {handle, email, expires_at}}` for a free and a used address alike; no user row exists until the address is proven. Phone-only, invitation, guest, code, provider and device sign-ins keep their answers.
+- With the handle: `POST auth/pending-sign-up/resend`, `PUT auth/pending-sign-up` (new `email`), `POST auth/pending-sign-up/session` (409 `pending_sign_up_unverified`, 422 `pending_sign_up_invalid`, or the session, once). The mailed link is `GET auth/pending-sign-up/verify/{id}/{hash}` (422 `pending_sign_up_link_invalid`).
+- A password reset or a one-time code for the address completes the sign-up too, and ends its handle (`src/Actions/CompletePendingSignUp.php`, bound to `CompletesPendingSignUps`).
+- A custom `CreatesUsers` gets a random `password` and `email_verified_at`; the stored hash is written after it returns.
+- With the feature on, `forgot-password` mails after the response, and an unlinked provider identity with an unverified email is refused with `social_email_unverified`.
+- Setup: `magic-starter:install --features=pending-sign-up`, `migrate`, a queue worker and the scheduler (`magic-starter:pending-sign-ups:prune`).
+
 ### A password reset signs every device out
 
 - `POST auth/reset-password` replaces the password, rotates the remember token, deletes approved device codes and revokes every API token (`RevokesApiTokens`) in one transaction, then fires `PasswordReset` and deletes the provisional provider links. The client signs in again with the new password.

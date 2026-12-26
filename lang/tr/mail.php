@@ -66,4 +66,30 @@ return [
         'discard' => 'Bunu siz yapmadıysanız bu e-postayı yok sayabilirsiniz.',
     ],
 
+    'pending_sign_up' => [
+        'subject' => 'E-posta adresinizi onaylayın',
+        'intro' => 'Hesabınızı oluşturmayı tamamlamak için lütfen aşağıdaki düğmeye tıklayın.',
+        'action' => 'E-posta adresini onaylayın',
+        'expires' => 'Bağlantı :minutes dakika içinde geçerliliğini yitirir.',
+        'discard' => 'Kaydolan siz değilseniz bu e-postayı yok sayabilirsiniz. Bağlantı açılmadan hesap oluşturulmaz.',
+    ],
+
+    'pending_sign_up_reset' => [
+        'subject' => 'Şifrenizi sıfırlayın',
+        'intro' => 'Bir şifre belirleyip hesabınızı oluşturmayı tamamlamak için lütfen aşağıdaki düğmeye tıklayın.',
+        'action' => 'Şifreyi sıfırla',
+        'expires' => 'Bağlantı :minutes dakika içinde geçerliliğini yitirir.',
+        'discard' => 'Bunu siz istemediyseniz bu e-postayı yok sayabilirsiniz.',
+    ],
+
+    /*
+     * Sent instead of `pending_sign_up` when an account holds the address.
+     */
+    'sign_up_address_in_use' => [
+        'subject' => 'Bu e-posta adresinin zaten bir hesabı var',
+        'intro' => 'Birisi bu e-posta adresiyle kaydoldu, ancak adres zaten bir hesaba ait. '
+            . 'Hiçbir şey değişmedi. Bunu siz yaptıysanız giriş yapın veya şifrenizi sıfırlayın.',
+        'discard' => 'Bunu siz yapmadıysanız bu e-postayı yok sayabilirsiniz.',
+    ],
+
 ];

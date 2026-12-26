@@ -283,6 +283,8 @@ A finished or paused plan reads as the floor even if the tier is still stored, s
 | `GET {prefix}/billing/store-funded-team` | See [Refusals](#refusals). |
 | `GET {prefix}/billing/usage` | Registered only while your app binds `Contracts\ReportsUsage`. |
 
+`checkout`, `swap` and `cancel` share one limit of 10 requests a minute per caller (the `magic-starter-billing-write` limiter); past it they answer `429`.
+
 ### Checkout and swap
 
 ```json
@@ -716,13 +718,15 @@ What your implementation has to expect:
 
 The billable is resolved exactly as the entitlement's is. A purchase nobody here owns is not recorded.
 
+Two runs of the job for one billable take turns: each holds a cache lock (`magic-starter:billing:store-sync:...`) while it reads the subscriber and writes, so an older read never replaces a newer one. A run that waits more than 15 seconds fails like a failed read and is retried. The lock spans your servers only on a shared cache store (`redis`, `memcached`, `database`). With the `sync` queue, the `database` cache store and PostgreSQL, the webhook runs the job inside a transaction: give the locks their own connection (`DB_CACHE_LOCK_CONNECTION`) or use Redis, else a held lock aborts that transaction.
+
 The job calls the recorder after it has written the entitlement. When yours throws, the entitlement stands and the job is retried, so let the failure propagate. After the last attempt the job is in `failed_jobs`, and `queue:retry` hands the same transaction over again. On the `sync` queue the job runs inside the webhook's transaction, so a throw there rolls the entitlement back as well and answers 500 until RevenueCat delivers again: use a real queue.
 
 `billing:reconcile` hands over the one-off purchases in the subscriber's `non_subscriptions`, for a webhook that never arrived, with the price RevenueCat names there. A purchase at price zero is skipped, and one without a price is handed over with none. The sweep has limits:
 
 - It carries no original transaction id and no quantity, and it cannot see a missed refund.
 - It cannot tell a one-off purchase shared by a family member from a paid one, because RevenueCat's subscriber read does not mark it.
-- It covers only the billables the sweep walks on the store rail, those whose `plan_provider` is `app_store` or `play_store`. A customer who never had a store subscription is not reached.
+- It covers the billables whose `plan_provider` is `app_store` or `play_store`, and, so that somebody who only ever bought one-off products is reached, the billables with no record at all (no `plan_provider`, no local card subscription). The second group is read only when your recorder is bound and `billing.products` lists a `consumable` or `non_consumable` product with a `refs.app_store` or `refs.play`. It costs one RevenueCat read per such billable on every run, after the others, and RevenueCat creates a customer record for an id it has not seen. A billable on the Stripe rail or on a manual grant is not reached.
 - It needs the store's own transaction id (`store_transaction_id`) on the purchase. One without it is logged as `unrecordable_transaction` and skipped, because RevenueCat's internal id would record the purchase twice.
 - Missed subscription renewals cannot be rebuilt: RevenueCat's subscriber read holds the latest period of a subscription and nothing before it.
 
@@ -823,7 +827,7 @@ Every billing outcome leaves one row in `billing_events` and dispatches one Lara
 | Column | Holds |
 |--------|-------|
 | `type` | What happened, one of the values below. Indexed. |
-| `source` | Which path acted: `webhook` (a Stripe or RevenueCat delivery), `reconcile` (`billing:reconcile`), `request` (an authenticated API call), `trial_check` (the queued card check), `admin` (an operator in the [admin panel](#admin-panel), or the hourly grant expiry). |
+| `source` | Which path acted: `webhook` (a Stripe or RevenueCat delivery), `reconcile` (`billing:reconcile`), `request` (an authenticated API call), `trial_check` (the queued card check), `admin` (an operator in the [admin panel](#admin-panel), or the hourly grant expiry), `system` (a grant your own code made with no operator, and its expiry: see [Manual grants](#manual-grants)). |
 | `provider` | The rail (`stripe`, `app_store`, `play_store`), or null. |
 | `billable_type`, `billable_id` | The subject, as `getMorphClass()` and its key. Plain nullable strings with no foreign key: a refusal may have no billable, and a raw store id must fit. |
 | `actor_user_id` | The signed-in user who caused it, or null for a rail-driven outcome. Nullable foreign key to `users`, set to null when the user is deleted. |
@@ -858,7 +862,7 @@ Every billing outcome leaves one row in `billing_events` and dispatches one Lara
 | `subscription_resumed` | `admin` | none | `stripe_status`. |
 | `invoice_refunded` | `admin` | none | `invoice_id`, `amount`, `currency`, `reason`. One row per refund id. |
 | `entitlement_synced` | `admin` | none | `rail` (`stripe` or `store`), `changed`. |
-| `request_refused` | `admin` | The refusal keys of the [admin panel](#admin-panel). | `operation`, and `rail_message` on a `rail_error`. |
+| `request_refused` | `admin`, `system` | The refusal keys of the [admin panel](#admin-panel). | `operation`, and `rail_message` on a `rail_error`. |
 
 An operator's cancel is a `subscription_cancelled` row with source `admin`, and every entitlement write an admin action makes is an `entitlement_applied` or `entitlement_dropped` row with source `admin`.
 
@@ -931,7 +935,7 @@ Billing log lines (webhook outcomes, reconciler runs, drops, refusals) go to the
 
 `billing:doctor` reports a missing `billing_events` table as an `error` with the id `schema.billing_events`.
 
-A refused request still leaves a `request_refused` row, so put a throttle on the billing routes: name it in `magic-starter.route_middleware` (which wraps every package API route) or in the route group your application loads them from.
+A refused request still leaves a `request_refused` row. `checkout`, `swap` and `cancel` are [throttled](#endpoints); to bound the reads too, name a throttle in `magic-starter.route_middleware` (which wraps every package API route) or in the route group your application loads them from.
 
 ---
 
@@ -953,13 +957,19 @@ An action is shown only to an admin [billing authorization](#billing-authorizati
 | Refund last invoice | A Stripe customer with a local subscription. | `no_subscription`, `invalid_reason`, `nothing_refundable`, `stale_target`, `rail_error` |
 | Sync now | A local Stripe subscription, or the store rail is configured and the record is a store's, or nobody's or a manual one no open grant holds. | `nothing_to_sync`, `unmapped_price`, `rail_error` |
 
-The sentences are `magic-starter::admin_billing.refusals.*` in `en` and `tr`. A refusal is recorded as a `request_refused` row (source `admin`, the key as `reason`) **before** it is thrown, outside any transaction the action opened, and the panel halts the action without rolling its own transaction back, so the row survives. `rail_error` keeps the rail's own message on the row.
+The sentences are `magic-starter::admin_billing.refusals.*` in `en` and `tr`. A refusal is recorded as a `request_refused` row (source `admin`, or `system` when `SystemActor` asked; the key as `reason`) **before** it is thrown, outside any transaction the action opened, and the panel halts the action without rolling its own transaction back, so the row survives. `rail_error` keeps the rail's own message on the row.
 
 ### Manual grants
 
 A grant gives the billable a plan with no payment behind it, until an optional expiry or a revoke. The plan is a tier of `tier_order`, the expiry must be in the future, and the reason is kept on the grant. It is how a plan no rail sells (an enterprise contract invoiced outside the panel, a partner, a comp) is set up.
 
 A grant is made from the billable's **Billing** tab, or from **Grant a plan** on the **Manual plans** and **Subscriptions** lists, which asks for the customer as well (searched by name or email, a team by its own name or the name or email of its owner or any member, and labelled with the owner's email). Both go through the same `AdministersBilling::grant()`, are shown only to an admin the billing list allows, and refuse with the same sentences. **Manual plans** (`billing_grants` key, Billing group) lists every grant, open or ended, with its customer, plan, reason, status, expiry and who made it; a grant is revoked from the customer's Billing tab.
+
+- Your own code can grant too, with nobody as the operator: pass `new Support\SystemActor` as the actor, for a referral reward or a migration of old customers. The grant has no `granted_by`, and its `billing_events` rows, a refusal and the later expiry included, carry the source `system` instead of `admin`. The expiry reads that from the grant's `grant_added` row, so once `events_retention_days` has pruned the row it records `admin`.
+
+  ```php
+  app(AdministersBilling::class)->grant(new SystemActor, $team, 'pro', 'Referral reward', now()->addMonth());
+  ```
 
 - A grant is refused while a paid rail grants: the record names Stripe or a store on a granting status, or the local Cashier `default` subscription grants and has not ended. The check runs again under a row lock inside the write, because a checkout can land in between, and the grant is written as a projection that yields to anybody paying.
 - There is **one open grant per billable**. A new grant closes the previous one as `superseded`. The grant's row id travels in `plan_product_id` as `grant:{id}`, which is how a revoke or an expiry knows the billable is still on it.

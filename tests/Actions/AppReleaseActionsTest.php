@@ -12,6 +12,7 @@ use AnilcanCakir\MagicStarter\Models\AppRelease;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Attributes\TestWith;
 
 /**
  * Locks the write contracts staff curate app releases through: what they
@@ -61,13 +62,16 @@ class AppReleaseActionsTest extends TestCase
         $this->assertSame(ReleaseStatus::DRAFT, $release->fresh()->status);
     }
 
-    public function test_create_removes_a_blank_non_default_locale(): void
+    /**
+     * The panel form sends null for a locale nobody typed in, and for one that was cleared.
+     */
+    public function test_create_leaves_out_a_locale_sent_as_null(): void
     {
         $release = app(CreatesAppReleases::class)->create(new ConcreteUser, $this->input([
             'items' => [
                 [
                     'type' => 'fixed',
-                    'text' => ['en' => 'Crash fixed', 'tr' => ''],
+                    'text' => ['en' => 'Crash fixed'],
                 ],
                 [
                     'type' => 'improved',
@@ -155,6 +159,31 @@ class AppReleaseActionsTest extends TestCase
                     ],
                 ],
             ]),
+        ));
+    }
+
+    #[TestWith([''])]
+    #[TestWith(['   '])]
+    public function test_create_refuses_a_blank_text_for_a_locale_that_was_sent(string $blank): void
+    {
+        $this->assertRefused('items.0.text.tr', fn () => app(CreatesAppReleases::class)->create(
+            new ConcreteUser,
+            $this->input([
+                'items' => [
+                    [
+                        'type' => 'new',
+                        'text' => ['en' => 'Dark mode', 'tr' => $blank],
+                    ],
+                ],
+            ]),
+        ));
+    }
+
+    public function test_create_refuses_items_that_are_no_list(): void
+    {
+        $this->assertRefused('items', fn () => app(CreatesAppReleases::class)->create(
+            new ConcreteUser,
+            $this->input(['items' => 'Dark mode']),
         ));
     }
 

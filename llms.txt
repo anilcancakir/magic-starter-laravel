@@ -35,7 +35,7 @@ class AppServiceProvider extends ServiceProvider
 
 - `AnilcanCakir\MagicStarter\MagicStarterServiceProvider`: auto-discovered; binds the `Contracts\*` interfaces to their `Actions\*` defaults, loads the routes with each one gated by its feature, registers the named rate limiters (`magic-starter-auth-login` and the rest) and the console commands.
 - `Features`: the toggle keys (`teams()`, `twoFactorAuthentication()`, `socialLogin()`, `billing()`, `support()`, ...), `enabled(string)` and one `has...Features()` check per key. Keys live in `config('magic-starter.features')`.
-- `MagicStarter`: model resolution `userModel()`, `teamModel()`, `membershipModel()`, `teamInvitationModel()`, `socialAccountModel()`, `billableModel()`, which pick up a published `App\Models\*`; overrides `useUserModel()`, `useTeamModel()`; `ignoreRoutes()`; `serializeUserUsing()`.
+- `MagicStarter`: model resolution `userModel()`, `teamModel()`, `membershipModel()`, `teamInvitationModel()`, `socialAccountModel()`, `billableModel()`, which pick up a published `App\Models\*`; overrides `useUserModel()`, `useTeamModel()`; `ignoreRoutes()`; `serializeUserUsing()`; `useRegisterRules()` and `useProfileRules()` for an app's own request fields.
 - `Contracts\*`: one interface per action (`CreatesUsers`, `UpdatesUserProfiles`, `CreatesTeams`, `InvitesTeamMembers`, `SchedulesUserDeletion`, `SendsOtpCodes`, `WritesEntitlement`, ...). `RespondsToSupport`, `AssistsSupportStaff`, `DescribesSupportPage` and `ReportsUsage` ship unbound and switch their feature path on when the host binds them.
 - `Contracts\RecordsStoreTransaction`: receives a `Support\StoreTransaction` per verified App Store or Google Play purchase and refund; the default discards it.
 - Traits for the user model: `HasTeams`, `HasGuestSupport`, `HasProfilePhoto`, `HasNotifications`, `TwoFactorAuthenticatable`, `MustVerifyEmail`, `HasSocialAccounts`, `HasEntitlement`; `Support\ConditionallyUsesUuids` for UUID-optional keys.
@@ -68,6 +68,7 @@ class AppServiceProvider extends ServiceProvider
 - Keep `MAGIC_STARTER_EXTERNAL_ID_PREFIX` (default `user_`) equal to the client's `magic_starter.notifications.external_id_prefix`: a device with another prefix is refused with a 422 and gets no push.
 - Bind `SendsOtpCodes` before `phone-otp` serves real users: the default `LogOtpProvider` only logs the code.
 - With `pending-email`, a new email on `PUT user/profile` needs a proof and stays in `pending_email` until confirmed: add `pending_email_secret` to the user model's `$hidden` and run a queue worker for the mails.
+- With `pending-sign-up`, `POST auth/register` with an email answers 202 with `data.handle` instead of a session: see the Pending Sign-Up section of the authentication page. It needs a queue worker and the scheduler.
 - With `device-code`, set `MAGIC_STARTER_DEVICE_CODE_VERIFICATION_URI` and schedule `model:prune --model="AnilcanCakir\MagicStarter\Models\DeviceCode"`: the package does neither.
 - Keep `device_code.user_code` (alphabet, length, group) equal to the client's `magic_starter.device_code`: the app may refuse a code of another alphabet or length.
 - Schedule `magic-starter:purge-deleted-users`, and `magic-starter:purge-trashed-teams` with `restorable-teams`: the package registers them and schedules neither.

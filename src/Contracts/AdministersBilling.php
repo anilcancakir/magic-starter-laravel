@@ -13,7 +13,8 @@ use Illuminate\Database\Eloquent\Model;
  * subscription from the panel.
  *
  * Every write lands through {@see WritesEntitlement} and leaves a
- * `billing_events` row with source `admin`. A refusal is a
+ * `billing_events` row with source `admin`, or `system` for a grant whose actor
+ * is a {@see \AnilcanCakir\MagicStarter\Support\SystemActor}. A refusal is a
  * {@see BillingAdministrationRefused}, thrown after its `request_refused` row is
  * recorded outside any transaction the implementation opened; anything else
  * that escapes is a defect.
@@ -26,6 +27,10 @@ interface AdministersBilling
     /**
      * Give the billable a plan with no payment behind it, until `$expiresAt` or
      * until revoked. Supersedes any grant still open for the billable.
+     *
+     * A {@see \AnilcanCakir\MagicStarter\Support\SystemActor} as `$actor` is a
+     * grant no person made: it has no `granted_by`, and it is recorded as the
+     * system's.
      *
      * @param  string  $plan  a tier id of `magic-starter.billing.tier_order`
      * @param  string  $reason  the operator's own words, kept on the grant row

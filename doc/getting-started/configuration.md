@@ -79,6 +79,7 @@ Features follow a toggle pattern inspired by Jetstream. Enable features by addin
     \AnilcanCakir\MagicStarter\Features::twoFactorAuthentication(),
     \AnilcanCakir\MagicStarter\Features::emailVerification(),
     \AnilcanCakir\MagicStarter\Features::pendingEmail(),
+    // \AnilcanCakir\MagicStarter\Features::pendingSignUp(),
     \AnilcanCakir\MagicStarter\Features::guestAuth(),
     \AnilcanCakir\MagicStarter\Features::phoneOtp(),
     \AnilcanCakir\MagicStarter\Features::emailOtp(),
@@ -104,6 +105,7 @@ The main features and their toggle methods:
 | `two-factor-authentication` | `Features::twoFactorAuthentication()` | `Features::hasTwoFactorAuthenticationFeatures()` | TOTP-based two-factor authentication with recovery codes |
 | `email-verification` | `Features::emailVerification()` | `Features::hasEmailVerificationFeatures()` | Email verification flow after registration |
 | `pending-email` | `Features::pendingEmail()` | `Features::hasPendingEmailFeatures()` | A new email address waits until it is proven, and a password change ends the other sessions ([details](../basics/profile.md#pending-email-change)) |
+| `pending-sign-up` | `Features::pendingSignUp()` | `Features::hasPendingSignUpFeatures()` | A registration with an email opens no session until the address is proven ([details](../basics/authentication.md#pending-sign-up)) |
 | `guest-auth` | `Features::guestAuth()` | `Features::hasGuestAuthFeatures()` | Anonymous guest user authentication |
 | `phone-otp` | `Features::phoneOtp()` | `Features::hasPhoneOtpFeatures()` | Phone-based OTP verification flow |
 | `email-otp` | `Features::emailOtp()` | `Features::hasEmailOtpFeatures()` | Sign-in with a one-time code mailed to the address ([details](../basics/authentication.md#one-time-codes)) |
@@ -197,6 +199,9 @@ Every key available in `config/magic-starter.php`:
 | `profile.contact_changes_per_hour` | `5` | Requests an hour in which one account may send another email or phone to `PUT user/profile`; any other save is not limited. With `pending-email` on, one session gets half of it, rounded up |
 | `profile.contact_changes_per_hour_per_ip` | `30` | With `pending-email` on, requests an hour from one network address that change an email or phone, over all accounts |
 | `profile.email_changes_per_address_per_day` | `10` | With `pending-email` on, changes a day that may name one receiving address, over all accounts, see [Pending Email Change](../basics/profile.md#pending-email-change) |
+| `pending_sign_up.expires_minutes` | `env('MAGIC_STARTER_PENDING_SIGN_UP_EXPIRES_MINUTES', 1440)` | With `pending-sign-up` on, how long a sign-up waits for its proof |
+| `pending_sign_up.requests_per_hour_per_ip` | `30` | Registrations, resends and changes of address an hour from one network address |
+| `pending_sign_up.mails_per_address_per_day` | `10` | Those that may name one receiving address in a day |
 | `two_factor.company_name` | `env('APP_NAME', 'Laravel')` | Company name displayed in authenticator apps (Google Authenticator, Authy, etc.) |
 | `two_factor.recovery_codes_count` | `8` | Number of recovery codes generated when a user enables 2FA |
 | `two_factor.geoip_db_path` | `null` | Absolute path to MaxMind GeoIP2 `.mmdb` database file; read only for the location shown in the sessions list, and `null` disables it |
@@ -242,6 +247,7 @@ Every key available in `config/magic-starter.php`:
 | `schedule.ai_runs_prune` | `env('MAGIC_STARTER_SCHEDULE_AI_RUNS_PRUNE', '0 * * * *')` | Cron expression for `magic-starter:ai-runs:prune` (hourly) |
 | `schedule.billing_expire_grants` | `env('MAGIC_STARTER_SCHEDULE_BILLING_EXPIRE_GRANTS', '0 * * * *')` | Cron expression for `magic-starter:billing:expire-grants` (hourly) |
 | `schedule.idle_tokens_prune` | `env('MAGIC_STARTER_SCHEDULE_IDLE_TOKENS_PRUNE', '0 0 * * *')` | Cron expression for the `model:prune` of idle tokens (daily, only while `token_idle_minutes` is set) |
+| `schedule.pending_sign_up_prune` | `env('MAGIC_STARTER_SCHEDULE_PENDING_SIGN_UP_PRUNE', '0 * * * *')` | Cron expression for `magic-starter:pending-sign-ups:prune` (hourly, with `pending-sign-up`) |
 
 <a name="authentication-identity"></a>
 ## Authentication Identity
@@ -593,6 +599,8 @@ All environment variables recognized by the package:
 | `MAGIC_STARTER_SCHEDULE_AI_RUNS_PRUNE` | `schedule.ai_runs_prune` | `'0 * * * *'` | Cron expression for `magic-starter:ai-runs:prune` |
 | `MAGIC_STARTER_SCHEDULE_BILLING_EXPIRE_GRANTS` | `schedule.billing_expire_grants` | `'0 * * * *'` | Cron expression for `magic-starter:billing:expire-grants` |
 | `MAGIC_STARTER_SCHEDULE_IDLE_TOKENS_PRUNE` | `schedule.idle_tokens_prune` | `'0 0 * * *'` | Cron expression for the `model:prune` of idle tokens |
+| `MAGIC_STARTER_SCHEDULE_PENDING_SIGN_UP_PRUNE` | `schedule.pending_sign_up_prune` | `'0 * * * *'` | Cron expression for `magic-starter:pending-sign-ups:prune` |
+| `MAGIC_STARTER_PENDING_SIGN_UP_EXPIRES_MINUTES` | `pending_sign_up.expires_minutes` | `1440` | Minutes a pending sign-up waits |
 
 <a name="related-documentation"></a>
 ## Related Documentation

@@ -11,6 +11,7 @@ use AnilcanCakir\MagicStarter\Support\UserPassword;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Carbon;
 
 class UserResource extends JsonResource
 {
@@ -94,6 +95,11 @@ class UserResource extends JsonResource
                 $hasSocialAccounts,
                 fn () => $this->deletion_scheduled_at,
             ),
+            // The day the scheduled deletion takes the account, as `Y-m-d`; null while none is scheduled.
+            'purge_on' => $this->when(
+                $hasSocialAccounts,
+                fn () => static::purgeOn($this->deletion_scheduled_at),
+            ),
             'suspension' => $this->when($suspension !== null, fn () => $suspension?->toArray()),
             'current_team' => $this->when(
                 Features::hasTeamFeatures()
@@ -109,5 +115,23 @@ class UserResource extends JsonResource
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
         ];
+    }
+
+    /**
+     * The day, as `Y-m-d` in the application's timezone, on which an account scheduled for deletion is gone.
+     *
+     * @param  mixed  $scheduledAt  `deletion_scheduled_at` as the user model holds it
+     * @param  int|null  $graceDays  null for `account_deletion.grace_days`
+     * @return string|null null when no deletion is scheduled
+     */
+    public static function purgeOn(mixed $scheduledAt, ?int $graceDays = null): ?string
+    {
+        if (blank($scheduledAt)) {
+            return null;
+        }
+
+        $graceDays ??= (int) config('magic-starter.account_deletion.grace_days', 30);
+
+        return Carbon::parse($scheduledAt)->addDays(max(0, $graceDays))->toDateString();
     }
 }

@@ -60,7 +60,7 @@ class ProfileController
      * With `immediately` the same schedule runs and the purge is queued at once
      * rather than after the grace period; still 202, since the deletion happens
      * on the queue, and `data.immediate` is true. Without it the body is the
-     * scheduled one, unchanged.
+     * scheduled one. Both carry `data.purge_on`, the day the account is gone.
      *
      * With `account_deletion.billing` set to `release` the body also carries
      * `data.billing`: the subscriptions ended now (`cancelled`) and the store
@@ -75,8 +75,12 @@ class ProfileController
 
         $billing = app(SchedulesUserDeletion::class)->schedule($user, immediately: $immediately);
 
+        $scheduledAt = $user->deletion_scheduled_at;
+
         $data = [
-            'deletion_scheduled_at' => $user->deletion_scheduled_at,
+            'deletion_scheduled_at' => $scheduledAt,
+            // An immediate deletion waits out no grace period.
+            'purge_on' => UserResource::purgeOn($scheduledAt, $immediately ? 0 : null),
         ];
 
         if ($immediately) {
