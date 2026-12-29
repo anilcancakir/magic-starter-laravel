@@ -9,6 +9,9 @@ use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
 use AnilcanCakir\MagicStarter\Models\SocialAccount;
 use AnilcanCakir\MagicStarter\Notifications\SocialLinkConfirmationNotification;
+use AnilcanCakir\MagicStarter\Social\AppleProviderFactory;
+use AnilcanCakir\MagicStarter\Social\SocialFlowStore;
+use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
 use AnilcanCakir\MagicStarter\Support\ConditionallyUsesUuids;
 use AnilcanCakir\MagicStarter\Support\SocialLinkConfirmations;
@@ -16,6 +19,10 @@ use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
 use AnilcanCakir\MagicStarter\Traits\TwoFactorAuthenticatable;
 use Firebase\JWT\JWT;
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Psr7\Response;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -48,6 +55,8 @@ final class SocialLinkConfirmationTest extends TestCase
     private const GOOGLE_CERTS = 'https://www.googleapis.com/oauth2/v3/certs';
 
     private const GOOGLE_CLIENT = 'ios-client.apps.googleusercontent.com';
+
+    private const APPLE_BUNDLE_ID = 'com.example.app';
 
     private const EMAIL = 'jane@example.com';
 
@@ -594,6 +603,119 @@ final class SocialLinkConfirmationTest extends TestCase
         $this->assertSame('bundle', $account->client_id);
     }
 
+    public function test_an_apple_grant_waits_with_the_confirmation_and_reaches_the_joined_account(): void
+    {
+        $this->makeUser();
+        $this->fakeApple();
+        $handle = $this->signInWithApple()->assertStatus(409)->json('data.handle');
+
+        $this->postJson($this->mail()->link)->assertOk();
+        $this->session_($handle)->assertOk();
+
+        $account = SocialAccount::query()->sole();
+        $this->assertSame('apple', $account->provider);
+        $this->assertSame('apple-refresh-1', $account->refresh_token);
+        $this->assertSame(self::APPLE_BUNDLE_ID, $account->client_id);
+    }
+
+    // ------------------------------------------------------------------
+    // Races and refusals
+    // ------------------------------------------------------------------
+
+    public function test_a_reset_between_reading_the_account_and_joining_joins_nothing(): void
+    {
+        $user = $this->makeUser();
+        $this->signIn();
+        $link = $this->mail()->link;
+
+        $this->resetAfterTheNextReadOf($user);
+        $this->postJson($link)->assertStatus(422)->assertJsonPath('code', 'social_link_invalid');
+
+        $this->assertSame(0, SocialAccount::query()->count());
+    }
+
+    public function test_a_reset_between_reading_the_account_and_mailing_again_mails_nothing(): void
+    {
+        $user = $this->makeUser();
+        $handle = $this->signIn()->json('data.handle');
+        $this->travel(5)->minutes();
+
+        $this->resetAfterTheNextReadOf($user);
+        $this->resend($handle)->assertStatus(422);
+
+        Notification::assertSentOnDemandTimes(SocialLinkConfirmationNotification::class, 1);
+    }
+
+    public function test_an_account_deleted_before_a_resend_is_mailed_nothing(): void
+    {
+        $user = $this->makeUser();
+        $handle = $this->signIn()->json('data.handle');
+        $this->travel(5)->minutes();
+        DB::table('users')->where('id', $user->getKey())->delete();
+
+        $this->resend($handle)->assertStatus(422);
+
+        Notification::assertSentOnDemandTimes(SocialLinkConfirmationNotification::class, 1);
+    }
+
+    public function test_an_address_that_moved_on_starts_no_confirmation(): void
+    {
+        $user = $this->makeUser();
+        $identity = new VerifiedIdentity('google', 'google-sub-1', 'old@example.com', emailVerified: true);
+
+        try {
+            $this->app->make(SocialLinkConfirmations::class)->start($user, $identity);
+            $this->fail('A confirmation was started for an address the account no longer has.');
+        } catch (SocialSignInRefused $refusal) {
+            $this->assertSame('social_email_taken', $refusal->code());
+        }
+
+        $this->assertDatabaseCount('social_link_confirmations', 0);
+    }
+
+    public function test_a_browser_code_of_a_dropped_confirmation_is_refused(): void
+    {
+        $user = $this->makeUser();
+        $this->signIn();
+        $verifier = str_repeat('v', 64);
+        $code = $this->app->make(SocialFlowStore::class)->mintCode(
+            challenge: rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '='),
+            intent: SocialFlowStore::INTENT_LINK_CONFIRMATION,
+            confirmationId: (string) DB::table('social_link_confirmations')->value('id'),
+        );
+        $this->app->make(SocialLinkConfirmations::class)->drop($user);
+
+        $this->postJson('/auth/social/exchange', ['code' => $code, 'code_verifier' => $verifier])
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'flow_expired');
+    }
+
+    public function test_the_page_of_an_expired_confirmation_says_so(): void
+    {
+        $this->makeUser();
+        $this->signIn();
+        $link = $this->mail()->link;
+        DB::table('social_link_confirmations')->delete();
+
+        $this->get($link)->assertStatus(422)->assertDontSee('method="POST"', false);
+    }
+
+    public function test_an_id_no_confirmation_can_have_finds_nothing(): void
+    {
+        $this->assertNull($this->app->make(SocialLinkConfirmations::class)->waiting('not-an-id', 'token'));
+    }
+
+    public function test_nothing_fails_before_the_migration_has_run(): void
+    {
+        $user = $this->makeUser();
+        Schema::drop('social_link_confirmations');
+
+        $this->artisan(PruneSocialLinkConfirmationsCommand::NAME)->assertSuccessful();
+        $this->app->make(SocialLinkConfirmations::class)->drop($user);
+
+        $this->assertFalse(Schema::hasTable('social_link_confirmations'));
+    }
+
     #[DefineEnvironment('audited')]
     public function test_the_audit_trail_records_neither_the_token_nor_the_handle(): void
     {
@@ -687,6 +809,73 @@ final class SocialLinkConfirmationTest extends TestCase
                 ...$claims,
             ], $this->signingKey, 'RS256', 'google-key'),
         ]);
+    }
+
+    /**
+     * Another request resets the account right after this one has read it.
+     */
+    private function resetAfterTheNextReadOf(SocialLinkTestUser $user): void
+    {
+        $reset = false;
+
+        SocialLinkTestUser::retrieved(function (SocialLinkTestUser $read) use ($user, &$reset): void {
+            if ($reset || ! $read->is($user)) {
+                return;
+            }
+
+            $reset = true;
+            DB::table('users')->where('id', $user->getKey())->update(['remember_token' => 'rotated']);
+        });
+    }
+
+    private function signInWithApple(): TestResponse
+    {
+        Auth::forgetGuards();
+
+        return $this->postJson('/auth/social/apple/token', [
+            'id_token' => JWT::encode([
+                'iss' => 'https://appleid.apple.com',
+                'aud' => self::APPLE_BUNDLE_ID,
+                'sub' => 'apple-sub-1',
+                'email' => self::EMAIL,
+                'email_verified' => 'true',
+                'nonce' => hash('sha256', 'raw-nonce'),
+                'iat' => time() - 10,
+                'exp' => time() + 600,
+            ], $this->signingKey, 'RS256', 'google-key'),
+            'nonce' => 'raw-nonce',
+            'authorization_code' => 'apple-code-1',
+        ]);
+    }
+
+    /**
+     * Apple's key set, then the answer to the code, which it redeems once.
+     */
+    private function fakeApple(): void
+    {
+        $key = openssl_pkey_new([
+            'private_key_type' => OPENSSL_KEYTYPE_EC,
+            'curve_name' => 'prime256v1',
+        ]);
+        openssl_pkey_export($key, $pem);
+        config([
+            'magic-starter.social.providers' => ['google', 'apple'],
+            'magic-starter.social.audiences.apple' => [self::APPLE_BUNDLE_ID],
+            'magic-starter.social.apple' => [
+                'team_id' => 'TEAM123456',
+                'key_id' => 'KEY1234567',
+                'private_key' => $pem,
+                'bundle_id' => self::APPLE_BUNDLE_ID,
+                'services_id' => 'com.example.web',
+            ],
+        ]);
+
+        $this->app->make(AppleProviderFactory::class)->setHttpClient(new Client([
+            'handler' => HandlerStack::create(new MockHandler([
+                new Response(200, [], (string) json_encode($this->jwks())),
+                new Response(200, [], (string) json_encode(['refresh_token' => 'apple-refresh-1'])),
+            ])),
+        ]));
     }
 
     private function session_(string $handle): TestResponse
