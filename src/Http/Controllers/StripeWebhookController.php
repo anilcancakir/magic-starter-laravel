@@ -137,10 +137,18 @@ use Symfony\Component\HttpFoundation\Response;
  * Cashier's default endpoint events do not include it, so an adopter adds it to
  * `cashier.webhook.events` (or the dashboard endpoint), and `billing:doctor
  * --remote` flags the endpoint that lacks it. A session whose
- * `client_reference_id` names a campaign leaves a `campaign_redeemed` row. This
- * is the one handler that may call Stripe, and only when the payload does not
- * carry the redeemed promotion code itself: a failed read-back throws, which
- * rolls the dedup claim back and lets Stripe's retry record it.
+ * `client_reference_id` names a campaign leaves a `campaign_redeemed` row. That
+ * calls Stripe only when the payload does not carry the redeemed promotion code
+ * itself: a failed read-back throws, which rolls the dedup claim back and lets
+ * Stripe's retry record it.
+ *
+ * ## The sales record reads Stripe for a refund the payload cannot place
+ *
+ * With `sales-record` on, a refund that names no invoice on a payment intent no
+ * row carries asks Stripe what the intent belongs to, and one that names no
+ * customer (API versions before 2026-07-29) with no row to take the billable
+ * from retrieves the intent. Both run inside {@see self::processOnce()}, so a
+ * failed read rolls the claim back and Stripe sends the refund again.
  */
 class StripeWebhookController extends CashierWebhookController
 {
