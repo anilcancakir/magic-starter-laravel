@@ -188,6 +188,7 @@ The route prefix is read from `config('magic-starter.route_prefix')` (default: `
 | `magic-starter-pending-sign-up-session` | 30 / minute | `ip` |
 | `magic-starter-social-link` | `social_link_confirmation.requests_per_hour_per_ip` / hour | `ip` |
 | `magic-starter-social-link-session` | 30 / minute | `ip` |
+| `magic-starter-social-link-open` | 30 / minute | `ip` |
 | `magic-starter-settings` | 30 / minute | `ip` |
 | `magic-starter-email-verification` | 1 / minute | `user.id` or `ip` |
 | `magic-starter-auth-handoff` | 10 / minute | `user.id\|ip` |

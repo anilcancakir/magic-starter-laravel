@@ -135,9 +135,11 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 Route::post('resend', [SocialLinkController::class, 'resend'])
                     ->middleware('throttle:magic-starter-social-link')
                     ->name('magic-starter.social-link.resend');
-                Route::middleware(['throttle:magic-starter-social-link-session'])->group(function (): void {
-                    Route::post('session', [SocialLinkController::class, 'session'])
-                        ->name('magic-starter.social-link.session');
+                Route::post('session', [SocialLinkController::class, 'session'])
+                    ->middleware('throttle:magic-starter-social-link-session')
+                    ->name('magic-starter.social-link.session');
+                // A limit of their own: an app polling the session from the same network must not shut the link out.
+                Route::middleware(['throttle:magic-starter-social-link-open'])->group(function (): void {
                     Route::get('confirm/{id}/{hash}', [SocialLinkController::class, 'show'])
                         ->middleware('signed:relative')
                         ->name(SocialLinkConfirmations::LINK_ROUTE);

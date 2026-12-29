@@ -219,18 +219,21 @@ class Auditor
      * The request the change happened in.
      *
      * The url is taken without its query string, which is where signed links
-     * and reset tokens travel.
+     * and reset tokens travel. A social link's token is a path segment, so it is
+     * masked.
      *
      * @return array{ip: string|null, user_agent: string|null, url: string, route: string|null}
      */
     private static function requestContext(): array
     {
         $request = request();
+        $url = $request->url();
+        $token = $request->routeIs('magic-starter.social-link.*') ? $request->route('hash') : null;
 
         return [
             'ip' => $request->ip(),
             'user_agent' => $request->userAgent(),
-            'url' => $request->url(),
+            'url' => is_string($token) ? str_replace($token, '{hash}', $url) : $url,
             'route' => $request->route()?->getName(),
         ];
     }

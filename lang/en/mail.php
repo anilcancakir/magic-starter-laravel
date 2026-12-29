@@ -55,10 +55,6 @@ return [
     ],
 
     /*
-     * Sent instead of `pending_email` when another account holds the address. Its
-     * reader owns that account and did not necessarily ask for anything.
-     */
-    /*
      * The mail that asks the owner of an address to connect a provider that signed in with it.
      */
     'social_link' => [
@@ -71,6 +67,10 @@ return [
             . 'Do not share the link with anyone.',
     ],
 
+    /*
+     * Sent instead of `pending_email` when another account holds the address. Its
+     * reader owns that account and did not necessarily ask for anything.
+     */
     'email_in_use' => [
         'subject' => 'This email address already has an account',
         'intro' => 'Somebody asked to move their account to this email address, but it already belongs to an account. '

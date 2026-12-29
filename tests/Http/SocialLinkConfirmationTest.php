@@ -9,7 +9,9 @@ use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
 use AnilcanCakir\MagicStarter\Models\SocialAccount;
 use AnilcanCakir\MagicStarter\Notifications\SocialLinkConfirmationNotification;
+use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
 use AnilcanCakir\MagicStarter\Support\ConditionallyUsesUuids;
+use AnilcanCakir\MagicStarter\Support\SocialLinkConfirmations;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasSocialAccounts;
 use AnilcanCakir\MagicStarter\Traits\TwoFactorAuthenticatable;
@@ -17,6 +19,7 @@ use Firebase\JWT\JWT;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Contracts\Translation\HasLocalePreference;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\AnonymousNotifiable;
@@ -281,6 +284,15 @@ final class SocialLinkConfirmationTest extends TestCase
         $this->post($link)->assertStatus(422)->assertSee(__('magic-starter::social.link_page.invalid_heading'));
     }
 
+    public function test_the_page_speaks_the_language_of_the_account(): void
+    {
+        $this->makeUser(['name' => 'Türkçe']);
+        $this->signIn();
+        $link = $this->mail()->link;
+
+        $this->post($link)->assertOk()->assertSee(__('magic-starter::social.link_page.done_heading', [], 'tr'));
+    }
+
     public function test_the_second_factor_is_still_asked(): void
     {
         $this->makeUser([
@@ -501,6 +513,71 @@ final class SocialLinkConfirmationTest extends TestCase
         Notification::assertCount(1);
     }
 
+    public function test_polling_for_the_session_does_not_shut_the_link_out(): void
+    {
+        $this->makeUser();
+        $handle = $this->signIn()->json('data.handle');
+
+        foreach (range(1, 30) as $ignored) {
+            $this->session_($handle)->assertStatus(409);
+        }
+
+        $this->session_($handle)->assertStatus(429);
+        $this->get($this->mail()->link)->assertOk();
+        $this->postJson($this->mail()->link)->assertOk();
+    }
+
+    public function test_a_sign_in_after_the_confirmation_was_dropped_is_mailed_at_once(): void
+    {
+        $user = $this->makeUser();
+        $this->signIn();
+        $user->forceFill(['password' => Hash::make('Another-123')])->save();
+
+        $this->signIn()->assertJsonPath('code', 'social_link_confirmation_required');
+
+        Notification::assertCount(2);
+        $this->postJson($this->mail()->link)->assertOk();
+    }
+
+    public function test_a_grant_redeemed_after_the_link_was_confirmed_still_reaches_it(): void
+    {
+        $user = $this->makeUser();
+        $confirmations = $this->app->make(SocialLinkConfirmations::class);
+        [$confirmation] = $confirmations->start(
+            $user,
+            new VerifiedIdentity('apple', 'apple-sub-1', self::EMAIL, emailVerified: true),
+        );
+        $this->postJson($this->mail()->link)->assertOk();
+
+        $confirmations->keepGrant($confirmation, 'refresh-token', 'bundle');
+
+        $account = SocialAccount::query()->sole();
+        $this->assertSame('refresh-token', $account->refresh_token);
+        $this->assertSame('bundle', $account->client_id);
+    }
+
+    #[DefineEnvironment('audited')]
+    public function test_the_audit_trail_records_neither_the_token_nor_the_handle(): void
+    {
+        (require __DIR__ . '/../../database/migrations/create_magic_starter_audits_table.php')->up();
+        $this->makeUser();
+        $handle = $this->signIn()->json('data.handle');
+        $link = $this->mail()->link;
+
+        $this->postJson($link)->assertOk();
+        $this->session_($handle)->assertOk();
+
+        $trail = (string) json_encode(DB::table('magic_starter_audits')->get());
+        $this->assertStringContainsString('social-link', $trail);
+        $this->assertStringNotContainsString($this->token($link), $trail);
+        $this->assertStringNotContainsString($handle, $trail);
+    }
+
+    protected function audited(): void
+    {
+        $this->features[] = 'audit';
+    }
+
     // ------------------------------------------------------------------
     // The mail and the prune
     // ------------------------------------------------------------------
@@ -639,7 +716,7 @@ final class SocialLinkConfirmationTest extends TestCase
     }
 }
 
-class SocialLinkTestUser extends Authenticatable implements MustVerifyEmail
+class SocialLinkTestUser extends Authenticatable implements HasLocalePreference, MustVerifyEmail
 {
     use ConditionallyUsesUuids;
     use HasApiTokens;
@@ -660,6 +737,11 @@ class SocialLinkTestUser extends Authenticatable implements MustVerifyEmail
             'email_verified_at' => 'datetime',
             'two_factor_confirmed_at' => 'datetime',
         ];
+    }
+
+    public function preferredLocale(): ?string
+    {
+        return $this->getAttribute('name') === 'Türkçe' ? 'tr' : null;
     }
 
     /**

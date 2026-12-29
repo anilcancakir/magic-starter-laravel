@@ -55,10 +55,6 @@ return [
     ],
 
     /*
-     * Sent instead of `pending_email` when another account holds the address. Its
-     * reader owns that account and did not necessarily ask for anything.
-     */
-    /*
      * The mail that asks the owner of an address to connect a provider that signed in with it.
      */
     'social_link' => [
@@ -71,6 +67,10 @@ return [
             . 'Bağlantıyı kimseyle paylaşmayın.',
     ],
 
+    /*
+     * Sent instead of `pending_email` when another account holds the address. Its
+     * reader owns that account and did not necessarily ask for anything.
+     */
     'email_in_use' => [
         'subject' => 'Bu e-posta adresinin zaten bir hesabı var',
         'intro' => 'Birisi hesabını bu e-posta adresine taşımak istedi, ancak adres zaten bir hesaba ait. '

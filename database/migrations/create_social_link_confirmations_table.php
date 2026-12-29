@@ -40,8 +40,8 @@ return new class extends Migration
             $table->char('link_hash', 64)->nullable();
             $table->char('stamp', 64);
             $table->timestamp('confirmed_at')->nullable();
-            // The prune reads it.
-            $table->timestamp('expires_at')->index();
+            // The prune reads it. Not a timestamp: MySQL and MariaDB may refuse a second one without a default.
+            $table->dateTime('expires_at')->index();
 
             $table->timestamps();
 

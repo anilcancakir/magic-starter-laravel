@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Support;
 
+use AnilcanCakir\MagicStarter\Contracts\ConnectsSocialAccounts;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\SocialLinkConfirmation;
 use AnilcanCakir\MagicStarter\Notifications\SocialLinkConfirmationNotification;
@@ -12,6 +13,7 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
@@ -205,8 +207,14 @@ class SocialLinkConfirmations
     public function retryAfter(SocialLinkConfirmation $confirmation): int
     {
         $seconds = 0;
+        $limits = $this->limits($confirmation);
 
-        foreach ($this->limits($confirmation) as $key => [$attempts]) {
+        // With no live link there is no mail to wait behind: only the day's limit holds.
+        if ($confirmation->link_hash === null) {
+            unset($limits[$this->waitKey($confirmation)]);
+        }
+
+        foreach ($limits as $key => [$attempts]) {
             if (RateLimiter::tooManyAttempts($key, $attempts)) {
                 $seconds = max($seconds, RateLimiter::availableIn($key));
             }
@@ -217,6 +225,10 @@ class SocialLinkConfirmations
 
     /**
      * Keep Apple's refresh token for the link to take, so an account deletion can revoke the grant.
+     *
+     * Redeeming it takes a network call and the mail is already out, so the link may have been confirmed meanwhile:
+     * then the token goes to the link itself. Best effort there, as the redemption is: a failure is reported and the
+     * sign-in still gets its answer.
      */
     public function keepGrant(
         SocialLinkConfirmation $confirmation,
@@ -227,10 +239,38 @@ class SocialLinkConfirmations
             return;
         }
 
-        $confirmation->forceFill([
-            'refresh_token' => $refreshToken,
-            'client_id' => $clientId,
-        ])->save();
+        $confirmed = DB::transaction(function () use ($confirmation, $refreshToken, $clientId): bool {
+            $locked = SocialLinkConfirmation::query()->whereKey($confirmation->getKey())->lockForUpdate()->first();
+
+            if ($locked === null || $locked->confirmed_at !== null) {
+                return $locked !== null;
+            }
+
+            $locked->forceFill([
+                'refresh_token' => $refreshToken,
+                'client_id' => $clientId,
+            ])->save();
+
+            return false;
+        });
+        $account = $confirmed ? MagicStarter::userModel()::query()->find($confirmation->user_id) : null;
+
+        if (! $account instanceof Authenticatable) {
+            return;
+        }
+
+        $identity = new VerifiedIdentity(
+            provider: $confirmation->provider,
+            providerUserId: $confirmation->provider_user_id,
+            email: $confirmation->email,
+            emailVerified: true,
+            tenantId: $confirmation->tenant_id,
+        );
+
+        rescue(
+            static fn () => app(ConnectsSocialAccounts::class)->connect($account, $identity, $refreshToken, $clientId),
+            report: true,
+        );
     }
 
     /**
@@ -312,9 +352,6 @@ class SocialLinkConfirmations
      */
     private function limits(SocialLinkConfirmation $confirmation): array
     {
-        $identity = KeyedHash::of(
-            "{$confirmation->user_id}|{$confirmation->provider}|{$confirmation->provider_user_id}",
-        );
         $limits = [
             'magic-starter:social-link-mail-day:' . KeyedHash::of($confirmation->email) => [
                 (int) config('magic-starter.social_link_confirmation.mails_per_address_per_day', 10),
@@ -327,10 +364,17 @@ class SocialLinkConfirmations
         );
 
         if ($wait > 0) {
-            $limits["magic-starter:social-link-mail:{$identity}"] = [1, $wait];
+            $limits[$this->waitKey($confirmation)] = [1, $wait];
         }
 
         return $limits;
+    }
+
+    private function waitKey(SocialLinkConfirmation $confirmation): string
+    {
+        return 'magic-starter:social-link-mail:' . KeyedHash::of(
+            "{$confirmation->user_id}|{$confirmation->provider}|{$confirmation->provider_user_id}",
+        );
     }
 
     /**

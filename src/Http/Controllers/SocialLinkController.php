@@ -145,16 +145,9 @@ class SocialLinkController
      */
     public function show(Request $request, string $id, string $hash): Response
     {
-        $confirmation = $this->confirmations->waiting($id, $hash);
-        $user = $confirmation === null
-            ? null
-            : MagicStarter::userModel()::query()->find($confirmation->user_id);
-
-        if ($user === null) {
+        if (! $this->speakToOwner($id, $hash)) {
             return $this->page('invalid', status: 422);
         }
-
-        App::setLocale(MailLocale::for($user));
 
         // The same signed url: the signature covers the path and the query, not the method.
         return $this->page('confirm', action: $request->getRequestUri());
@@ -169,6 +162,11 @@ class SocialLinkController
         string $id,
         string $hash,
     ): JsonResponse|Response {
+        // Read before the link is spent: a browser's page is written in the owner's language, as the mail was.
+        if (! $request->expectsJson()) {
+            $this->speakToOwner($id, $hash);
+        }
+
         try {
             $outcome = $links->confirm($id, $hash);
         } catch (SocialSignInRefused $refusal) {
@@ -195,6 +193,25 @@ class SocialLinkController
                 'message' => __('magic-starter::social.social_link_confirmed'),
             ])
             : $this->page('done');
+    }
+
+    /**
+     * Take the language of the account a live link names; false when the link names none.
+     */
+    private function speakToOwner(string $id, string $hash): bool
+    {
+        $confirmation = $this->confirmations->waiting($id, $hash);
+        $user = $confirmation === null
+            ? null
+            : MagicStarter::userModel()::query()->find($confirmation->user_id);
+
+        if ($user === null) {
+            return false;
+        }
+
+        App::setLocale(MailLocale::for($user));
+
+        return true;
     }
 
     /**

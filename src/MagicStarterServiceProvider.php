@@ -1696,6 +1696,10 @@ class MagicStarterServiceProvider extends ServiceProvider
             return Limit::perMinute(30)->by($this->addressKey($request));
         });
 
+        RateLimiter::for('magic-starter-social-link-open', function ($request) {
+            return Limit::perMinute(30)->by($this->addressKey($request));
+        });
+
         RateLimiter::for('magic-starter-auth-social', function ($request) {
             return Limit::perMinute(10)->by($this->addressKey($request) . '|' . $request->route('provider', ''));
         });

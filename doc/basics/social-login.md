@@ -476,7 +476,7 @@ There is one open confirmation per account and provider identity. A second sign-
 
 **Endpoint:** `POST {prefix}/auth/social-link/session`, body `{"handle": "9Qm..."}`
 
-Ask when the app returns to the foreground, or on an interval.
+Ask when the app returns to the foreground, or on an interval of a few seconds: one network address may ask 30 times a minute.
 
 | Status | Body | Meaning |
 |:-------|:-----|:--------|
