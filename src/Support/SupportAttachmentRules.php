@@ -14,10 +14,10 @@ use Illuminate\Validation\Rules\File;
  * passes under a `.png` name. The two are checked apart, each against the whole
  * list, so {@see self::sameFamily()} then holds the sniffed type and the
  * extension to one family: a PDF named `.png`, or an image named `.pdf`, is
- * refused. An image's size is read from its header with `getimagesize()`,
- * which decodes no pixel, and refused past `support.attachments.max_edge` on a
- * side or `max_pixels` in total; `bail` keeps a file of the wrong type from
- * reaching that check at all.
+ * refused. An image's size is read with {@see ImageReencoder::header()}, which
+ * decodes no pixel and measures a JPEG by the largest frame it declares, and
+ * refused past `support.attachments.max_edge` on a side or `max_pixels` in
+ * total; `bail` keeps a file of the wrong type from reaching that check at all.
  */
 final class SupportAttachmentRules
 {

@@ -112,6 +112,21 @@ final class PhotosTest extends TestCase
         $this->assertSame([], Storage::disk('photos')->allFiles());
     }
 
+    public function test_a_jpeg_full_of_frame_markers_is_measured_in_little_memory(): void
+    {
+        ob_start();
+        imagejpeg($this->canvas(40, 20));
+        $photo = $this->upload('markers.jpg', ob_get_clean() . str_repeat("\xFF\xC0", 1024 * 1024));
+        $path = (string) $photo->getRealPath();
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+
+        $size = ImageReencoder::header($path);
+
+        $this->assertSame([40, 20, IMAGETYPE_JPEG], $size);
+        $this->assertLessThan(16 * 1024 * 1024, memory_get_peak_usage() - $before);
+    }
+
     #[TestWith([50000, 50000])]
     #[TestWith([10, 10])]
     public function test_a_photo_that_cannot_be_decoded_is_refused_and_writes_nothing(int $width, int $height): void

@@ -5,6 +5,7 @@ namespace AnilcanCakir\MagicStarter\Support;
 use Closure;
 use ErrorException;
 use GdImage;
+use Generator;
 use RuntimeException;
 
 /**
@@ -63,23 +64,24 @@ class ImageReencoder
      *
      * The length has to fit the count and the count be one a decoder takes, so other data is not read as a frame.
      *
-     * @return list<array{int, int}> width and height
+     * One is found at a time, so a file full of markers costs no memory of its own.
+     *
+     * @return Generator<int, array{int, int}> width and height
      */
-    private static function frames(string $jpeg): array
+    private static function frames(string $jpeg): Generator
     {
-        $found = [];
-        preg_match_all('/\xFF[\xC0-\xC3\xC5-\xC7\xC9-\xCB\xCD-\xCF](?=(.{8}))/s', $jpeg, $matches);
+        $marker = '/\xFF[\xC0-\xC3\xC5-\xC7\xC9-\xCB\xCD-\xCF](?=.{8})/s';
+        $offset = 0;
 
-        foreach ($matches[1] as $fields) {
+        while (preg_match($marker, $jpeg, $match, PREG_OFFSET_CAPTURE, $offset) === 1) {
+            $offset = $match[0][1] + 2;
             /** @var array{length: int, precision: int, height: int, width: int, components: int} $frame */
-            $frame = unpack('nlength/Cprecision/nheight/nwidth/Ccomponents', $fields);
+            $frame = unpack('nlength/Cprecision/nheight/nwidth/Ccomponents', $jpeg, $offset);
 
             if ($frame['components'] <= self::MAX_COMPONENTS && $frame['length'] === 8 + 3 * $frame['components']) {
-                $found[] = [$frame['width'], $frame['height']];
+                yield [$frame['width'], $frame['height']];
             }
         }
-
-        return $found;
     }
 
     /**
