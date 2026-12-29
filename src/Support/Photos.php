@@ -43,7 +43,7 @@ final class Photos
         $path = (string) $photo->getRealPath();
         $size = ImageReencoder::header($path);
 
-        if ($size !== false && $size[0] * $size[1] > self::MAX_PIXELS) {
+        if ($size !== null && $size[0] * $size[1] > self::MAX_PIXELS) {
             throw self::refused('validation.dimensions');
         }
 

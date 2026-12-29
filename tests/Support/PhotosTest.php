@@ -3,6 +3,7 @@
 namespace AnilcanCakir\MagicStarter\Tests\Support;
 
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Support\ImageReencoder;
 use AnilcanCakir\MagicStarter\Support\Photos;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use GdImage;
@@ -86,6 +87,29 @@ final class PhotosTest extends TestCase
 
         $stored = (string) Storage::disk('photos')->get($path);
         $this->assertSame([40, 20], array_slice((array) getimagesizefromstring($stored), 0, 2));
+    }
+
+    public function test_the_pixel_limit_counts_every_frame_a_jpeg_declares(): void
+    {
+        ob_start();
+        imagejpeg($this->canvas(40, 20));
+        $jpeg = (string) ob_get_clean();
+        $frame = "\xFF\xC0" . pack('nCnnC', 17, 8, 8000, 8000, 3) . "\x01\x11\x00\x02\x11\x00\x03\x11\x00";
+
+        foreach ([$frame . substr($jpeg, 2), substr($jpeg, 2) . $frame] as $rest) {
+            $photo = $this->upload('two.jpg', "\xFF\xD8" . $rest);
+
+            $this->assertSame([8000, 8000, IMAGETYPE_JPEG], ImageReencoder::header((string) $photo->getRealPath()));
+
+            try {
+                Photos::store($photo, 'profile-photos', 'photos');
+                $this->fail('The photo was stored.');
+            } catch (ValidationException $exception) {
+                $this->assertSame(['photo'], array_keys($exception->errors()));
+            }
+        }
+
+        $this->assertSame([], Storage::disk('photos')->allFiles());
     }
 
     #[TestWith([50000, 50000])]

@@ -265,6 +265,27 @@ class SupportAttachmentTest extends TestCase
         $this->assertSame([], $this->storedFiles());
     }
 
+    public function test_a_jpeg_is_measured_by_the_largest_frame_it_declares(): void
+    {
+        ob_start();
+        imagejpeg(imagecreatetruecolor(40, 20));
+        $jpeg = (string) ob_get_clean();
+        $frame = "\xFF\xC0" . pack('nCnnC', 17, 8, 7900, 7900, 3) . "\x01\x11\x00\x02\x11\x00\x03\x11\x00";
+
+        $this->actingAs($this->user('opener@example.com'), 'sanctum');
+
+        $this->postJson('/support/conversations', [
+            'topic' => 'technical',
+            'body' => 'Two frames.',
+            'attachments' => [
+                $this->upload('two.jpg', $jpeg . $frame),
+            ],
+        ])->assertJsonValidationErrors([
+            'attachments.0' => 'This image is too large. Attach a smaller one.',
+        ]);
+        $this->assertSame([], $this->storedFiles());
+    }
+
     public function test_an_image_within_the_edge_but_past_the_pixel_budget_is_refused(): void
     {
         config()->set('magic-starter.support.attachments.max_pixels', 100);

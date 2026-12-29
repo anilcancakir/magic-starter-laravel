@@ -131,7 +131,7 @@ final class SupportAttachmentRules
 
             $size = ImageReencoder::header((string) $value->getRealPath());
 
-            if ($size === false || ! in_array($size[2], self::IMAGE_TYPES, true)) {
+            if ($size === null || ! in_array($size[2], self::IMAGE_TYPES, true)) {
                 $fail(SupportRules::packageKey('file_unreadable', 'image') ?? 'validation.image')->translate();
 
                 return;

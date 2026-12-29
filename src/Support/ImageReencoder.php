@@ -25,13 +25,61 @@ class ImageReencoder
     private const LOSSY_QUALITY = 85;
 
     /**
-     * What `getimagesize()` reads, without the warnings it raises about an image it can read all the same.
-     *
-     * @return array{0: int, 1: int, 2: int, ...}|false
+     * Most components libjpeg takes in one frame (`MAX_COMPONENTS`).
      */
-    public static function header(string $path): array|false
+    private const MAX_COMPONENTS = 10;
+
+    /**
+     * The width, height and `IMAGETYPE_*` an image declares, without PHP's warnings about one it can read all the same.
+     *
+     * A JPEG answers the largest frame it declares anywhere: which one a decoder
+     * takes is the decoder's reading, not that of `getimagesize()`.
+     *
+     * @return array{int, int, int}|null null when the file has no header PHP reads
+     */
+    public static function header(string $path): ?array
     {
-        return self::quietly(static fn (): array|false => getimagesize($path));
+        $size = self::quietly(static fn (): array|false => getimagesize($path));
+
+        if ($size === false) {
+            return null;
+        }
+
+        [$width, $height, $type] = $size;
+
+        if ($type === IMAGETYPE_JPEG) {
+            foreach (self::frames((string) file_get_contents($path)) as [$frameWidth, $frameHeight]) {
+                if ($frameWidth * $frameHeight > $width * $height) {
+                    [$width, $height] = [$frameWidth, $frameHeight];
+                }
+            }
+        }
+
+        return [$width, $height, $type];
+    }
+
+    /**
+     * Every frame header in the bytes of a JPEG: marker, length, precision, height, width, component count.
+     *
+     * The length has to fit the count and the count be one a decoder takes, so other data is not read as a frame.
+     *
+     * @return list<array{int, int}> width and height
+     */
+    private static function frames(string $jpeg): array
+    {
+        $found = [];
+        preg_match_all('/\xFF[\xC0-\xC3\xC5-\xC7\xC9-\xCB\xCD-\xCF](?=(.{8}))/s', $jpeg, $matches);
+
+        foreach ($matches[1] as $fields) {
+            /** @var array{length: int, precision: int, height: int, width: int, components: int} $frame */
+            $frame = unpack('nlength/Cprecision/nheight/nwidth/Ccomponents', $fields);
+
+            if ($frame['components'] <= self::MAX_COMPONENTS && $frame['length'] === 8 + 3 * $frame['components']) {
+                $found[] = [$frame['width'], $frame['height']];
+            }
+        }
+
+        return $found;
     }
 
     /**
@@ -44,9 +92,9 @@ class ImageReencoder
     public function reencode(string $path, int $maxEdge): ?array
     {
         $size = self::header($path);
-        $image = $size === false ? null : $this->decode($path);
+        $image = $size === null ? null : $this->decode($path);
 
-        if ($size === false || $image === null) {
+        if ($size === null || $image === null) {
             return null;
         }
 

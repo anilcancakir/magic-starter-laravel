@@ -20,6 +20,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - **A support image with stray bytes in its JPEG header is accepted.** PHP warns about such a file and still reads it; the warning answered 500. (`src/Support/ImageReencoder.php`, `src/Support/SupportAttachmentRules.php`)
+- **The pixel limit of an uploaded JPEG counts every frame its file declares.** (`src/Support/ImageReencoder.php`)
 
 ## [1.16.0] - 2026-12-29
 
