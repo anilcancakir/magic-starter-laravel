@@ -119,6 +119,29 @@ return [
      * Billing events: the read-only history of what the package decided about
      * a subscriber's plan, and by which path.
      */
+    'billing_sales' => [
+        'navigation_label' => 'Sales',
+        'model_label' => 'sale',
+        'plural_model_label' => 'sales',
+        'columns' => [
+            'occurred_at' => 'When',
+            'kind' => 'Kind',
+            'provider' => 'Provider',
+            'billable' => 'Billable',
+            'product' => 'Product',
+            'gross' => 'Gross amount',
+            'sandbox' => 'Sandbox',
+            'transaction_id' => 'Transaction ID',
+        ],
+        'filters' => [
+            'kind' => 'Kind',
+            'provider' => 'Provider',
+            'sandbox' => 'Sandbox',
+            'occurred_from' => 'From',
+            'occurred_until' => 'Until',
+        ],
+    ],
+
     'billing_events' => [
         'navigation_label' => 'Billing events',
         'model_label' => 'billing event',
