@@ -140,8 +140,8 @@ class Features
     }
 
     /**
-     * A verified provider identity meeting an account it cannot claim is mailed a link that joins the two, instead
-     * of being refused. Needs `social-login`.
+     * A verified provider identity meeting an account that verified the address and cannot be claimed is mailed a
+     * link that joins the two, instead of being refused. Needs `social-login`.
      */
     public static function socialLinkConfirmation(): string
     {

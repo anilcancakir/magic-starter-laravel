@@ -2023,8 +2023,9 @@ return [
     |--------------------------------------------------------------------------
     |
     | Applies with the `social-link-confirmation` feature, where a verified
-    | provider identity meeting an account it cannot claim mails that address a
-    | link. `expires_minutes` is how long the link works and
+    | provider identity meeting an account that verified the address and cannot
+    | be claimed mails that address a link. A guest is never mailed.
+    | `expires_minutes` is how long the link works and
     | `resend_wait_seconds` how long before the same identity is mailed again;
     | the two limits bound the resends one network address can ask for in an
     | hour and the mails one receiving address can be sent in a day.

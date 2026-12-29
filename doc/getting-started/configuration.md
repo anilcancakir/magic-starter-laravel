@@ -107,7 +107,7 @@ The main features and their toggle methods:
 | `email-verification` | `Features::emailVerification()` | `Features::hasEmailVerificationFeatures()` | Email verification flow after registration |
 | `pending-email` | `Features::pendingEmail()` | `Features::hasPendingEmailFeatures()` | A new email address waits until it is proven, and a password change ends the other sessions ([details](../basics/profile.md#pending-email-change)) |
 | `pending-sign-up` | `Features::pendingSignUp()` | `Features::hasPendingSignUpFeatures()` | A registration with an email opens no session until the address is proven ([details](../basics/authentication.md#pending-sign-up)) |
-| `social-link-confirmation` | `Features::socialLinkConfirmation()` | `Features::hasSocialLinkConfirmationFeatures()` | A held address is connected to a provider by a mailed link; needs `social-login` ([details](../basics/social-login.md#link-confirmation)) |
+| `social-link-confirmation` | `Features::socialLinkConfirmation()` | `Features::hasSocialLinkConfirmationFeatures()` | A verified account's address is connected to a provider by a mailed link; needs `social-login` ([details](../basics/social-login.md#link-confirmation)) |
 | `guest-auth` | `Features::guestAuth()` | `Features::hasGuestAuthFeatures()` | Anonymous guest user authentication |
 | `phone-otp` | `Features::phoneOtp()` | `Features::hasPhoneOtpFeatures()` | Phone-based OTP verification flow |
 | `email-otp` | `Features::emailOtp()` | `Features::hasEmailOtpFeatures()` | Sign-in with a one-time code mailed to the address ([details](../basics/authentication.md#one-time-codes)) |
