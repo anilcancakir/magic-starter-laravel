@@ -13,6 +13,7 @@ The TOTP second factor: enrolling a user, confirming the code, recovery codes an
 - [2FA Challenge](#2fa-challenge)
   - [Verify with TOTP Code](#verify-with-totp-code)
   - [Verify with Recovery Code](#verify-with-recovery-code)
+- [From the Admin Panel](#admin-panel)
 - [TwoFactorAuthenticatable Trait](#twofactorauthenticatable-trait)
 - [Configuration](#configuration)
 - [Gotchas](#gotchas)
@@ -370,6 +371,27 @@ POST /api/v1/auth/two-factor-challenge
 
 ---
 
+<a name="admin-panel"></a>
+## From the Admin Panel
+
+With the Filament panel, a staff member turns the same second factor on and off without the app: on the panel's profile page (`->profile()`), and on the page Filament shows when the panel requires a second factor. It writes the columns the API writes, through `EnablesTwoFactorAuthentication`, `ConfirmsTwoFactorAuthentication`, `DisablesTwoFactorAuthentication` and `GeneratesNewRecoveryCodes`, so your override of any of them applies to both.
+
+> [!IMPORTANT]
+> **A factor set up in the panel is asked at the API sign-in too.** The login answers `two_factor_token` for that account from then on. If your client has no [challenge](#2fa-challenge) screen, add one before staff set up a factor here, or they can no longer sign in to the app.
+
+| Step | Asks for |
+|:-----|:---------|
+| Set up, or set up again | The proof, then a code from the new authenticator. The factor is off until that code is accepted. |
+| Show recovery codes | The proof. |
+| Renew recovery codes | The proof. |
+| Turn off | The proof. |
+
+The proof is the one the API asks for: the current password, or for an account without a password the current code of its confirmed factor. The panel cannot run the social or mailed step-up, so an account with neither sets the factor up in the app. A user gets five password or code guesses a minute.
+
+As through the API, setting up again switches the old factor off as soon as it starts. On a panel that requires a second factor, setting up again from the profile page turns the old factor off and continues on Filament's set-up page, which asks for the password again; an account without a password cannot replace its factor there.
+
+---
+
 <a name="twofactorauthenticatable-trait"></a>
 ## TwoFactorAuthenticatable Trait
 
@@ -444,6 +466,7 @@ All 2FA settings live under the `two_factor` key in `config/magic-starter.php`.
 | Showing the recovery codes once and discarding the new set after a regeneration | Regenerating invalidates every earlier code at once. Present the new set before the user leaves the screen. |
 | Rotating `APP_KEY` without re-encrypting the 2FA columns | The secret and recovery codes are stored encrypted, so every enrolled user would be locked out of the second factor. |
 | Taking a long time to submit the challenge | The `two_factor_token` expires after `two_factor.challenge_token_ttl` minutes (5 by default). |
+| Letting staff set up a factor in the panel while the app has no challenge screen | The same account is challenged at the API sign-in. Add the screen first. |
 
 <a name="related-documentation"></a>
 ## Related Documentation
