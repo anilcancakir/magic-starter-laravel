@@ -200,7 +200,7 @@ class TwoFactorAuthentication implements MultiFactorAuthenticationProvider
                 default => 'replace_description',
             }))
             ->schema(fn (): array => $this->getProofComponents($this->user()))
-            ->mountUsing(fn (Action $action, Schema $schema) => $this->mountProof($action, $schema))
+            ->mountUsing(fn (Action $action, ?Schema $schema) => $this->mountProof($action, $schema))
             ->modalSubmitActionLabel($this->text('continue'))
             ->action(function (HasActions $livewire): void {
                 $user = $this->user();
@@ -244,10 +244,11 @@ class TwoFactorAuthentication implements MultiFactorAuthenticationProvider
             ->closeModalByClickingAway(false)
             ->schema(fn (array $arguments): array => $this->getConfirmComponents($arguments))
             ->modalSubmitActionLabel($this->text('confirm'))
-            ->action(function (array $arguments, array $data, Schema $schema, HasActions $livewire): void {
+            ->action(function (array $arguments, array $data, ?Schema $schema, HasActions $livewire): void {
                 $user = $this->user();
 
-                if ($this->pendingSecret($user, $arguments) === null) {
+                // No schema means the step was submitted without the payload that draws its form.
+                if ($schema === null || $this->pendingSecret($user, $arguments) === null) {
                     return;
                 }
 
@@ -323,7 +324,7 @@ class TwoFactorAuthentication implements MultiFactorAuthenticationProvider
             ->modalDescription($this->text('turn_off_description'))
             ->schema(fn (): array => $this->getProofComponents($this->user()))
             // A required panel leaves an account that cannot prove again stuck on its set-up page.
-            ->mountUsing(fn (Action $action, Schema $schema) => $this->mountProof($action, $schema))
+            ->mountUsing(fn (Action $action, ?Schema $schema) => $this->mountProof($action, $schema))
             ->modalSubmitActionLabel($this->text('turn_off'))
             ->action(function (): void {
                 if (! $this->canProve($this->user())) {
@@ -415,15 +416,17 @@ class TwoFactorAuthentication implements MultiFactorAuthenticationProvider
 
     /**
      * Open a proof form, or say where to go when the account could not finish what the action starts.
+     *
+     * @param  Schema|null  $schema  Null for a guest without a password, which has no proof to enter.
      */
-    protected function mountProof(Action $action, Schema $schema): void
+    protected function mountProof(Action $action, ?Schema $schema): void
     {
         if (! $this->canProve($this->user())) {
             Notification::make()->title($this->text('no_proof'))->warning()->send();
             $action->cancel();
         }
 
-        $schema->fill();
+        $schema?->fill();
     }
 
     /**

@@ -576,6 +576,51 @@ class BillingDoctorCommandTest extends TestCase
         $this->assertArrayNotHasKey('schema.billing_currency', $doctor['checks']);
     }
 
+    public function test_the_sales_record_table_is_checked_only_with_the_feature_on(): void
+    {
+        $this->assertArrayNotHasKey('schema.billing_sales', $this->doctor()['checks']);
+
+        config(['magic-starter.features' => [Features::billing(), Features::salesRecord()]]);
+        $this->assertSame('error', $this->doctor()['checks']['schema.billing_sales']['status']);
+
+        (require __DIR__ . '/../../database/migrations/create_billing_sales_table.php')->up();
+        $this->assertSame('ok', $this->doctor()['checks']['schema.billing_sales']['status']);
+    }
+
+    public function test_an_unreadable_schema_leaves_the_billing_sales_check_a_warning(): void
+    {
+        config([
+            'magic-starter.features' => [Features::billing(), Features::salesRecord()],
+            'database.connections.unreachable' => [
+                'driver' => 'sqlite',
+                'database' => '/nonexistent/magic-starter-doctor.sqlite',
+                'prefix' => '',
+            ],
+            'database.default' => 'unreachable',
+        ]);
+
+        $check = $this->doctor()['checks']['schema.billing_sales'];
+
+        $this->assertSame('warning', $check['status']);
+        $this->assertStringNotContainsString('/nonexistent', $check['message']);
+    }
+
+    public function test_remote_with_the_sales_record_on_names_the_stripe_events_it_needs(): void
+    {
+        config(['magic-starter.features' => [Features::billing(), Features::salesRecord()]]);
+        $this->fakeRevenueCat();
+        $this->app->instance(StripeWebhookEndpointReader::class, $this->webhookEndpoints([
+            $this->webhookEndpoint(['invoice.payment_succeeded']),
+        ]));
+
+        $check = $this->doctor(['--remote' => true])['checks']['stripe.webhook_events'];
+
+        $this->assertSame('warning', $check['status']);
+        $this->assertStringContainsString('refund.created', $check['message']);
+        $this->assertStringContainsString('checkout.session.async_payment_succeeded', $check['message']);
+        $this->assertStringNotContainsString('invoice.payment_succeeded', $check['message']);
+    }
+
     public function test_an_unreadable_schema_leaves_the_billing_grants_check_a_warning(): void
     {
         config([

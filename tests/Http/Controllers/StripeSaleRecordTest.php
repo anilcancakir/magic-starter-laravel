@@ -330,6 +330,39 @@ class StripeSaleRecordTest extends TestCase
         $this->assertSame(0, BillingSale::query()->count());
     }
 
+    public function test_money_of_somebody_the_application_does_not_bill_is_not_recorded(): void
+    {
+        $stranger = ['customer' => 'cus_stranger'];
+        $this->stripe->answer([...$this->paymentIntent(), ...$stranger]);
+
+        $this->deliver('invoice.payment_succeeded', $this->invoice($stranger))->assertOk();
+        $this->deliver('checkout.session.completed', $this->checkoutSession($stranger))->assertOk();
+        $this->deliver('refund.created', $this->refund('re_1', 500, ['metadata' => ['invoice' => 'in_x']]))
+            ->assertOk();
+
+        $this->assertSame(0, BillingSale::query()->count());
+    }
+
+    public function test_a_refund_that_names_no_refund_or_payment_writes_nothing(): void
+    {
+        $this->deliver('refund.created', [...$this->refund('re_1', 500), 'id' => null])->assertOk();
+        $this->deliver('refund.created', $this->refund('re_2', 500, ['payment_intent' => null]))->assertOk();
+
+        $this->assertSame(0, BillingSale::query()->count());
+        $this->assertSame([], $this->stripe->requests);
+    }
+
+    public function test_an_ariary_amount_is_stored_with_the_decimals_the_package_counts(): void
+    {
+        $this->deliver('checkout.session.completed', $this->checkoutSession([
+            'currency' => 'mga',
+            'amount_total' => 5000,
+            'total_details' => ['amount_tax' => 0],
+        ]));
+
+        $this->assertSame(500000, BillingSale::query()->sole()->gross_minor);
+    }
+
     public function test_a_failed_write_keeps_its_amount_out_of_the_exception(): void
     {
         Schema::table('billing_sales', static fn ($table) => $table->dropColumn('tax_share'));

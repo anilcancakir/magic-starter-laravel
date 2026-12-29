@@ -19,8 +19,10 @@ use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
@@ -631,6 +633,20 @@ class SyncRevenueCatStoreTransactionTest extends TestCase
         $this->assertSame(BillingSaleKind::ONE_OFF_PURCHASE, $sale->kind);
         $this->assertSame(499, $sale->gross_minor);
         $this->assertNull($sale->event_id);
+    }
+
+    public function test_a_sweep_whose_row_cannot_be_written_still_hands_the_purchase_over(): void
+    {
+        $this->recordSales();
+        $billable = $this->makeBillable();
+        Schema::drop('billing_sales');
+        Exceptions::fake();
+
+        $this->fakeOneOffSubscriber('starter_unlock');
+        dispatch_sync(new SyncRevenueCatEntitlement($this->sweepEvent($billable), BillingSource::RECONCILE));
+
+        $this->assertCount(1, $this->ledger->transactions);
+        Exceptions::assertReported(RuntimeException::class);
     }
 
     public function test_a_trial_is_recorded_without_an_amount_and_its_conversion_as_one(): void

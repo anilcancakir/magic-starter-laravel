@@ -48,10 +48,11 @@ class BillingSaleResourceTest extends FilamentTestCase
     {
         $sale = $this->sale(['gross_minor' => 1250, 'currency' => 'EUR']);
         $trial = $this->sale(['record_key' => 'app_store:trial_started:2', 'kind' => BillingSaleKind::TRIAL_STARTED]);
+        $refund = $this->sale(['record_key' => 'app_store:refund:1', 'kind' => BillingSaleKind::REFUND]);
 
         Livewire::actingAs($this->admin(self::BILLING_EMAIL))
             ->test(ListBillingSales::class)
-            ->assertCanSeeTableRecords([$sale, $trial])
+            ->assertCanSeeTableRecords([$sale, $trial, $refund])
             ->assertSee('12.50 EUR')
             ->assertSee('User 42')
             ->assertActionDoesNotExist('create')

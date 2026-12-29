@@ -276,7 +276,10 @@ class TwoFactorSetUpTest extends FilamentTestCase
             ->mountAction($this->action('setUpTwoFactor'))
             ->call('mountAction', 'confirmTwoFactor')
             ->assertSet('mountedActions.1.name', 'confirmTwoFactor')
-            ->assertMountedActionModalDontSee($secret);
+            ->assertMountedActionModalDontSee($secret)
+            ->callMountedAction();
+
+        $this->assertFalse($user->fresh()->hasEnabledTwoFactorAuthentication());
 
         $user->forceFill(['two_factor_confirmed_at' => now()])->save();
 
@@ -382,6 +385,53 @@ class TwoFactorSetUpTest extends FilamentTestCase
             ->assertNotified(__('magic-starter::admin.two_factor.no_proof'));
 
         $this->assertTrue($user->fresh()->hasEnabledTwoFactorAuthentication());
+    }
+
+    public function test_a_submit_that_passed_the_mount_earlier_is_checked_again(): void
+    {
+        $user = $this->adminUser(twoFactor: true, attributes: ['password' => null]);
+        $this->actingAs($user);
+        $secret = $user->twoFactorSecret();
+
+        // Mounted while the account could prove, submitted once the panel requires the factor.
+        foreach (['turnOffTwoFactor', 'setUpTwoFactor'] as $action) {
+            Filament::getPanel('admin')->multiFactorAuthentication([TwoFactorAuthentication::make()]);
+            $page = Livewire::test(EditProfile::class)->mountAction($this->action($action));
+
+            Filament::getPanel('admin')->multiFactorAuthentication([TwoFactorAuthentication::make()], isRequired: true);
+            $page->setActionData(['code' => $this->currentCode($user)])->callMountedAction();
+        }
+
+        $this->assertTrue($user->fresh()->hasEnabledTwoFactorAuthentication());
+        $this->assertSame($secret, $user->fresh()->twoFactorSecret());
+    }
+
+    public function test_a_guest_without_a_password_has_nothing_to_prove(): void
+    {
+        $user = $this->adminUser(twoFactor: true, attributes: ['password' => null, 'is_guest' => true]);
+        $this->actingAs($user);
+
+        Livewire::test(EditProfile::class)
+            ->callAction($this->action('turnOffTwoFactor'))
+            ->assertHasNoActionErrors();
+
+        $this->assertFalse($user->fresh()->hasEnabledTwoFactorAuthentication());
+
+        Livewire::test(EditProfile::class)
+            ->callAction($this->action('setUpTwoFactor'))
+            ->assertHasNoActionErrors();
+
+        $this->assertNotNull($user->fresh()->two_factor_secret);
+    }
+
+    public function test_with_the_feature_off_the_profile_only_says_where_the_factor_lives(): void
+    {
+        config()->set('magic-starter.features', []);
+        $this->actingAs($this->adminUser());
+
+        Livewire::test(EditProfile::class)
+            ->assertSee(__('magic-starter::admin.two_factor.managed_in_app'))
+            ->assertActionDoesNotExist($this->action('setUpTwoFactor'));
     }
 
     public function test_setting_up_goes_through_the_applications_contract(): void
