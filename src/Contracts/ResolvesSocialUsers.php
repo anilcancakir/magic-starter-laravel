@@ -28,7 +28,8 @@ interface ResolvesSocialUsers
      * @return Authenticatable the user to issue a token for
      *
      * @throws SocialSignInRefused `social_email_taken` when an unlinked account holds the address,
-     *                             `provider_email_missing` when a new identity carries no address
+     *                             `provider_email_missing` when a new identity carries no address,
+     *                             `social_link_confirmation_required` (a subclass) when its owner was mailed instead
      * @throws AuthenticationException When the account was claimed or reset while this ran.
      */
     public function resolve(VerifiedIdentity $identity, Request $request): Authenticatable;

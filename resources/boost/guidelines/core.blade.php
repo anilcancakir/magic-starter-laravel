@@ -53,6 +53,7 @@ Each flag is a static method on `Features` returning its string; list it in `con
 | `Features::emailVerification()` | `'email-verification'` | `Features::hasEmailVerificationFeatures()` |
 | `Features::pendingEmail()` | `'pending-email'` | `Features::hasPendingEmailFeatures()` |
 | `Features::pendingSignUp()` | `'pending-sign-up'` | `Features::hasPendingSignUpFeatures()` |
+| `Features::socialLinkConfirmation()` | `'social-link-confirmation'` | `Features::hasSocialLinkConfirmationFeatures()` |
 | `Features::newsletterSubscription()` | `'newsletter-subscription'` | `Features::hasNewsletterSubscriptionFeatures()` |
 | `Features::analyticsPreference()` | `'analytics-preference'` | `Features::hasAnalyticsPreferenceFeatures()` |
 | `Features::timezones()` | `'timezones'` | `Features::hasTimezoneFeatures()` |
@@ -75,6 +76,7 @@ Each flag is a static method on `Features` returning its string; list it in `con
 - `UpdatesUserPasswords`: `UpdateUserPassword`
 - `ConfirmsPendingEmails`: `ConfirmPendingEmail` (confirms a pending email change by code)
 - `CompletesPendingSignUps`: `CompletePendingSignUp` (creates the account of a proven sign-up)
+- `ConfirmsSocialLinks`: `ConfirmSocialLink` (connects a provider confirmed by a mailed link)
 - `DeletesUsers`: `DeleteUser`; `SchedulesUserDeletion`: `ScheduleUserDeletion`
 - `CreatesTeams`: `CreateTeam`; `UpdatesTeams`: `UpdateTeam`; `DeletesTeams`: `SubscriptionGuardedDeleteTeam` (wraps `DeleteTeam` with the billing guard)
 - `AddsTeamMembers`: `AddTeamMember`; `RemovesTeamMembers`: `RemoveTeamMember`

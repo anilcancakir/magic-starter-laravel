@@ -80,6 +80,7 @@ Features follow a toggle pattern inspired by Jetstream. Enable features by addin
     \AnilcanCakir\MagicStarter\Features::emailVerification(),
     \AnilcanCakir\MagicStarter\Features::pendingEmail(),
     // \AnilcanCakir\MagicStarter\Features::pendingSignUp(),
+    // \AnilcanCakir\MagicStarter\Features::socialLinkConfirmation(),
     \AnilcanCakir\MagicStarter\Features::guestAuth(),
     \AnilcanCakir\MagicStarter\Features::phoneOtp(),
     \AnilcanCakir\MagicStarter\Features::emailOtp(),
@@ -106,6 +107,7 @@ The main features and their toggle methods:
 | `email-verification` | `Features::emailVerification()` | `Features::hasEmailVerificationFeatures()` | Email verification flow after registration |
 | `pending-email` | `Features::pendingEmail()` | `Features::hasPendingEmailFeatures()` | A new email address waits until it is proven, and a password change ends the other sessions ([details](../basics/profile.md#pending-email-change)) |
 | `pending-sign-up` | `Features::pendingSignUp()` | `Features::hasPendingSignUpFeatures()` | A registration with an email opens no session until the address is proven ([details](../basics/authentication.md#pending-sign-up)) |
+| `social-link-confirmation` | `Features::socialLinkConfirmation()` | `Features::hasSocialLinkConfirmationFeatures()` | A held address is connected to a provider by a mailed link; needs `social-login` ([details](../basics/social-login.md#link-confirmation)) |
 | `guest-auth` | `Features::guestAuth()` | `Features::hasGuestAuthFeatures()` | Anonymous guest user authentication |
 | `phone-otp` | `Features::phoneOtp()` | `Features::hasPhoneOtpFeatures()` | Phone-based OTP verification flow |
 | `email-otp` | `Features::emailOtp()` | `Features::hasEmailOtpFeatures()` | Sign-in with a one-time code mailed to the address ([details](../basics/authentication.md#one-time-codes)) |
@@ -203,6 +205,10 @@ Every key available in `config/magic-starter.php`:
 | `pending_sign_up.expires_minutes` | `env('MAGIC_STARTER_PENDING_SIGN_UP_EXPIRES_MINUTES', 1440)` | With `pending-sign-up` on, how long a sign-up waits for its proof |
 | `pending_sign_up.requests_per_hour_per_ip` | `30` | Registrations, resends and changes of address an hour from one network address |
 | `pending_sign_up.mails_per_address_per_day` | `10` | Those that may name one receiving address in a day |
+| `social_link_confirmation.expires_minutes` | `env('MAGIC_STARTER_SOCIAL_LINK_EXPIRES_MINUTES', 60)` | With `social-link-confirmation` on, how long a mailed link works |
+| `social_link_confirmation.resend_wait_seconds` | `60` | Seconds before the same identity is mailed again |
+| `social_link_confirmation.requests_per_hour_per_ip` | `30` | Resends an hour from one network address |
+| `social_link_confirmation.mails_per_address_per_day` | `10` | Confirmation mails one receiving address is sent in a day |
 | `two_factor.company_name` | `env('APP_NAME', 'Laravel')` | Company name displayed in authenticator apps (Google Authenticator, Authy, etc.) |
 | `two_factor.recovery_codes_count` | `8` | Number of recovery codes generated when a user enables 2FA |
 | `two_factor.geoip_db_path` | `null` | Absolute path to MaxMind GeoIP2 `.mmdb` database file; read only for the location shown in the sessions list, and `null` disables it |
@@ -251,6 +257,7 @@ Every key available in `config/magic-starter.php`:
 | `schedule.billing_expire_grants` | `env('MAGIC_STARTER_SCHEDULE_BILLING_EXPIRE_GRANTS', '0 * * * *')` | Cron expression for `magic-starter:billing:expire-grants` (hourly) |
 | `schedule.idle_tokens_prune` | `env('MAGIC_STARTER_SCHEDULE_IDLE_TOKENS_PRUNE', '0 0 * * *')` | Cron expression for the `model:prune` of idle tokens (daily, only while `token_idle_minutes` is set) |
 | `schedule.pending_sign_up_prune` | `env('MAGIC_STARTER_SCHEDULE_PENDING_SIGN_UP_PRUNE', '0 * * * *')` | Cron expression for `magic-starter:pending-sign-ups:prune` (hourly, with `pending-sign-up`) |
+| `schedule.social_link_prune` | `env('MAGIC_STARTER_SCHEDULE_SOCIAL_LINK_PRUNE', '0 * * * *')` | Cron expression for `magic-starter:social-links:prune` (hourly, with `social-link-confirmation`) |
 
 <a name="authentication-identity"></a>
 ## Authentication Identity
@@ -606,6 +613,8 @@ All environment variables recognized by the package:
 | `MAGIC_STARTER_SCHEDULE_IDLE_TOKENS_PRUNE` | `schedule.idle_tokens_prune` | `'0 0 * * *'` | Cron expression for the `model:prune` of idle tokens |
 | `MAGIC_STARTER_SCHEDULE_PENDING_SIGN_UP_PRUNE` | `schedule.pending_sign_up_prune` | `'0 * * * *'` | Cron expression for `magic-starter:pending-sign-ups:prune` |
 | `MAGIC_STARTER_PENDING_SIGN_UP_EXPIRES_MINUTES` | `pending_sign_up.expires_minutes` | `1440` | Minutes a pending sign-up waits |
+| `MAGIC_STARTER_SCHEDULE_SOCIAL_LINK_PRUNE` | `schedule.social_link_prune` | `'0 * * * *'` | Cron expression for `magic-starter:social-links:prune` |
+| `MAGIC_STARTER_SOCIAL_LINK_EXPIRES_MINUTES` | `social_link_confirmation.expires_minutes` | `60` | Minutes a mailed confirmation link works |
 
 <a name="related-documentation"></a>
 ## Related Documentation
