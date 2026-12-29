@@ -276,7 +276,9 @@ class ResolveSocialUser implements ResolvesSocialUsers
      *
      * The mail goes to the holder's own address, so it has to be exactly the one
      * the provider verified, and an account that already has an identity of this
-     * provider has no place for a second.
+     * provider has no place for a second. The holder has to have proved that
+     * address itself: confirming joins the identity to the account as it is,
+     * with every way its creator has into it.
      *
      * @phpstan-assert-if-true Model&Authenticatable $holder
      */
@@ -286,10 +288,24 @@ class ResolveSocialUser implements ResolvesSocialUsers
             && $identity->emailVerified
             && $holder instanceof Authenticatable
             && Str::lower((string) $holder->getAttribute('email')) === $identity->email
+            && $this->provedItsAddress($holder)
             && MagicStarter::socialAccountModel()::query()
                 ->where('user_id', (string) $holder->getKey())
                 ->where('provider', $identity->provider)
                 ->doesntExist();
+    }
+
+    /**
+     * Whether the account is no guest and its address was proven.
+     *
+     * Read off the columns: the package's `MustVerifyEmail` trait answers
+     * verified for a guest, and a user model need not implement the contract.
+     */
+    private function provedItsAddress(Model $holder): bool
+    {
+        $attributes = $holder->getAttributes();
+
+        return ($attributes['email_verified_at'] ?? null) !== null && ! ($attributes['is_guest'] ?? false);
     }
 
     /**

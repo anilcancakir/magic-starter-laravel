@@ -44,7 +44,7 @@
 
 ### A held address confirmed by mail (`social-link-confirmation`)
 
-- Off by default, needs `social-login`. Only where the sign-in would answer `social_email_taken` for a provider-verified address that exactly one account holds and cannot be claimed: the answer is 409 `social_link_confirmation_required` with `data: {handle, email, expires_at, retry_after}` and the address is mailed a link. An account that already has an identity of that provider keeps `social_email_taken`.
+- Off by default, needs `social-login`. Only where the sign-in would answer `social_email_taken` for a provider-verified address that exactly one account holds and cannot be claimed, and that account proved the address (`email_verified_at` set, no guest; a profile email change clears it with the feature on): the answer is 409 `social_link_confirmation_required` with `data: {handle, email, expires_at, retry_after}` and the address is mailed a link. An account that already has an identity of that provider keeps `social_email_taken`.
 - With the feature on, an unlinked identity with an unverified email is refused with `social_email_unverified`, account or not.
 - Browser flow: the redirect is `?error=social_link_confirmation_required&code=...`; the client exchanges the code to get the same 409.
 - `POST auth/social-link/session` `{handle}`: 409 `social_link_unconfirmed`, 422 `social_link_handle_invalid`, 403 `account_suspended`, or the session or two-factor challenge, once. `POST auth/social-link/resend` `{handle}`: 202, 429 `social_link_resend_too_soon` with `data.retry_after`, 422.

@@ -619,7 +619,7 @@ class SocialFlowTest extends TestCase
     {
         Notification::fake();
         (require __DIR__ . '/../../../database/migrations/create_social_link_confirmations_table.php')->up();
-        $this->makeUser('octocat@example.test');
+        $this->makeUser('octocat@example.test', ['email_verified_at' => now()]);
         [$verifier, $challenge] = $this->pkce();
 
         $query = $this->locationQuery($this->landOnCallback($this->providerRedirect('github', $challenge)));
@@ -647,7 +647,7 @@ class SocialFlowTest extends TestCase
     {
         Notification::fake();
         (require __DIR__ . '/../../../database/migrations/create_social_link_confirmations_table.php')->up();
-        $this->makeUser('octocat@example.test');
+        $this->makeUser('octocat@example.test', ['email_verified_at' => now()]);
         [, $challenge] = $this->pkce();
         $query = $this->locationQuery($this->landOnCallback($this->providerRedirect('github', $challenge)));
 
@@ -661,7 +661,7 @@ class SocialFlowTest extends TestCase
     {
         Notification::fake();
         (require __DIR__ . '/../../../database/migrations/create_social_link_confirmations_table.php')->up();
-        $this->makeUser('octocat@example.test');
+        $this->makeUser('octocat@example.test', ['email_verified_at' => now()]);
         [, $challenge] = $this->pkce();
         $location = (string) $this->startFlow('apple', $challenge)->headers->get('Location');
 

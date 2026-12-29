@@ -119,6 +119,7 @@ final class SocialLinkConfirmationTest extends TestCase
         foreach ([
             'create_users_table',
             'create_personal_access_tokens_table',
+            'add_guest_and_phone_fields_to_users_table',
             'add_two_factor_columns_to_users_table',
             'add_deletion_columns_to_users_table',
             'add_suspension_columns_to_users_table',
@@ -201,6 +202,43 @@ final class SocialLinkConfirmationTest extends TestCase
 
         $this->signIn()->assertStatus(409)->assertJsonPath('code', 'social_email_taken');
 
+        Notification::assertNothingSent();
+    }
+
+    public function test_an_account_that_never_proved_its_address_is_refused_as_before(): void
+    {
+        $this->makeUser([
+            'email_verified_at' => null,
+            'two_factor_secret' => encrypt('secret'),
+            'two_factor_confirmed_at' => now(),
+        ]);
+
+        $this->signIn()->assertStatus(409)->assertJsonPath('code', 'social_email_taken');
+
+        Notification::assertNothingSent();
+    }
+
+    public function test_a_guest_holding_the_address_is_refused_as_before(): void
+    {
+        $this->makeUser(['is_guest' => true, 'password' => null]);
+
+        $this->signIn()->assertStatus(409)->assertJsonPath('code', 'social_email_taken');
+
+        Notification::assertNothingSent();
+    }
+
+    public function test_an_address_changed_without_a_proof_is_no_longer_proven(): void
+    {
+        // A second factor keeps the account from being claimed, so only the mail could reach it.
+        $user = $this->makeUser([
+            'two_factor_secret' => encrypt('secret'),
+            'two_factor_confirmed_at' => now(),
+        ], 'own@example.com');
+
+        $this->app->make(UpdatesUserProfiles::class)->update($user, ['email' => self::EMAIL]);
+
+        $this->assertNull($user->refresh()->email_verified_at);
+        $this->signIn()->assertStatus(409)->assertJsonPath('code', 'social_email_taken');
         Notification::assertNothingSent();
     }
 
