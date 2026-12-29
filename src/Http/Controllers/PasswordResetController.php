@@ -111,9 +111,10 @@ class PasswordResetController
                         $isUnproven = $user instanceof MustVerifyEmail
                             && $locked->getAttribute('email_verified_at') === null;
 
-                        // A pending change started since the broker loaded the user has to be seen to be dropped.
+                        // What was saved since the broker loaded the user has to be seen to be cleared.
+                        $user->setRawAttributes($locked->getAttributes(), sync: true);
+
                         if (Features::hasPendingEmailFeatures()) {
-                            $user->setRawAttributes($locked->getAttributes(), sync: true);
                             PendingEmail::clear($user);
                         }
 

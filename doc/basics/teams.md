@@ -786,7 +786,7 @@ Team photo endpoints are only available when both `teams` and `profile-photos` f
 POST /teams/{team}/profile-photo
 ```
 
-Uploads or replaces the team's profile photo. Requires `update` policy authorization (owner only). The previous photo is deleted from disk before storing the new one.
+Uploads or replaces the team's profile photo. Requires `update` policy authorization (owner only). The previous photo is deleted from disk once the new one is stored. The photo is re-encoded as a [profile photo](profile.md#profile-photo) is.
 
 **Request Body:** `multipart/form-data`
 

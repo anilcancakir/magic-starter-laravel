@@ -369,7 +369,9 @@ Available when the `profile-photos` feature is enabled in `config/magic-starter.
 |-------|------|-------|
 | `photo` | file | Required, image, max:1024 KB (1 MB) |
 
-The photo is stored on the disk configured by `magic-starter.profile_photo_disk` (falls back to `filesystems.default`, typically `public`) with no visibility or ACL call, so it is as public as that disk's own `visibility` setting: set `'visibility' => 'public'` on an S3 disk that serves its objects by ACL, or serve the bucket by policy. The storage path is controlled by `magic-starter.profile_photo_path` (default: `profile-photos`). If a previous photo exists, it is deleted from the disk before storing the new one.
+The photo is stored on the disk configured by `magic-starter.profile_photo_disk` (falls back to `filesystems.default`, typically `public`) with no visibility or ACL call, so it is as public as that disk's own `visibility` setting: set `'visibility' => 'public'` on an S3 disk that serves its objects by ACL, or serve the bucket by policy. The storage path is controlled by `magic-starter.profile_photo_path` (default: `profile-photos`). A previous photo is deleted from the disk once the new one is stored.
+
+The file is not kept as sent. It is turned upright, scaled down to 2048 pixels on its longest edge and re-encoded, which drops its metadata (the place it was taken included). JPEG, PNG and WebP keep their type, and any other image becomes a PNG of its first frame. A file that does not decode, or one of more than 40 million pixels, answers `422` on `photo`.
 
 #### Request Example
 
