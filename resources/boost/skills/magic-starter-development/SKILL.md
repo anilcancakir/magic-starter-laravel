@@ -90,6 +90,7 @@ MagicStarter::useTeamModel(\App\Models\Team::class);
 | Email verification | `Features::hasEmailVerificationFeatures()` | `email-verification` |
 | Pending email change | `Features::hasPendingEmailFeatures()` | `pending-email` |
 | Pending sign-up | `Features::hasPendingSignUpFeatures()` | `pending-sign-up` |
+| Social link confirmation | `Features::hasSocialLinkConfirmationFeatures()` | `social-link-confirmation` |
 | Guest auth | `Features::hasGuestAuthFeatures()` | `guest-auth` |
 | Phone OTP | `Features::hasPhoneOtpFeatures()` | `phone-otp` |
 | Email OTP | `Features::hasEmailOtpFeatures()` | `email-otp` |

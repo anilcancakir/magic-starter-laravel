@@ -36,6 +36,7 @@ use AnilcanCakir\MagicStarter\Http\Controllers\SessionController;
 use AnilcanCakir\MagicStarter\Http\Controllers\SettingsController;
 use AnilcanCakir\MagicStarter\Http\Controllers\SocialAccountController;
 use AnilcanCakir\MagicStarter\Http\Controllers\SocialExchangeController;
+use AnilcanCakir\MagicStarter\Http\Controllers\SocialLinkController;
 use AnilcanCakir\MagicStarter\Http\Controllers\SocialRedirectController;
 use AnilcanCakir\MagicStarter\Http\Controllers\SocialTokenController;
 use AnilcanCakir\MagicStarter\Http\Controllers\TeamController;
@@ -49,6 +50,7 @@ use AnilcanCakir\MagicStarter\Http\Controllers\TwoFactorRecoveryCodeController;
 use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
 use AnilcanCakir\MagicStarter\Http\Middleware\RequireTokenAbility;
 use AnilcanCakir\MagicStarter\Support\PendingSignUps;
+use AnilcanCakir\MagicStarter\Support\SocialLinkConfirmations;
 use Illuminate\Foundation\Http\Middleware\InvokeDeferredCallbacks;
 use Illuminate\Support\Facades\Route;
 
@@ -122,6 +124,28 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                     Route::get('verify/{id}/{hash}', [PendingSignUpController::class, 'verify'])
                         ->middleware('signed:relative')
                         ->name(PendingSignUps::LINK_ROUTE);
+                });
+            });
+        }
+
+        // A social sign-in that waits for its mailbox owner: the handle is the device's credential, the signed
+        // link with its token the owner's. Only the POST of the link joins anything.
+        if (Features::hasSocialLinkConfirmationFeatures()) {
+            Route::prefix('auth/social-link')->group(function (): void {
+                Route::post('resend', [SocialLinkController::class, 'resend'])
+                    ->middleware('throttle:magic-starter-social-link')
+                    ->name('magic-starter.social-link.resend');
+                Route::post('session', [SocialLinkController::class, 'session'])
+                    ->middleware('throttle:magic-starter-social-link-session')
+                    ->name('magic-starter.social-link.session');
+                // A limit of their own: an app polling the session from the same network must not shut the link out.
+                Route::middleware(['throttle:magic-starter-social-link-open'])->group(function (): void {
+                    Route::get('confirm/{id}/{hash}', [SocialLinkController::class, 'show'])
+                        ->middleware('signed:relative')
+                        ->name(SocialLinkConfirmations::LINK_ROUTE);
+                    Route::post('confirm/{id}/{hash}', [SocialLinkController::class, 'confirm'])
+                        ->middleware('signed:relative')
+                        ->name('magic-starter.social-link.confirm');
                 });
             });
         }

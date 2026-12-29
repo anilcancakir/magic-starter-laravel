@@ -8,6 +8,7 @@ use AnilcanCakir\MagicStarter\Console\PruneAuditsCommand;
 use AnilcanCakir\MagicStarter\Console\PruneBillingRecordsCommand;
 use AnilcanCakir\MagicStarter\Console\PruneMailSendsCommand;
 use AnilcanCakir\MagicStarter\Console\PrunePendingSignUpsCommand;
+use AnilcanCakir\MagicStarter\Console\PruneSocialLinkConfirmationsCommand;
 use AnilcanCakir\MagicStarter\Console\PruneSupportArticleImagesCommand;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Models\PersonalAccessToken;
@@ -23,7 +24,7 @@ use Laravel\Sanctum\Sanctum;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * The eight package-scheduled maintenance tasks take their time of day from `magic-starter.schedule.<key>`, one cron
+ * The nine package-scheduled maintenance tasks take their time of day from `magic-starter.schedule.<key>`, one cron
  * expression each, and fall back to the shipped default when the key is missing: `mergeConfigFrom` is a shallow
  * merge, so a host that published the config before the block existed has no `schedule` key at all.
  */
@@ -46,6 +47,8 @@ final class ScheduledTaskTimesTest extends TestCase
                 Features::billing(),
                 Features::support(),
                 Features::pendingSignUp(),
+                Features::socialLogin(),
+                Features::socialLinkConfirmation(),
             ],
             'magic-starter.billing' => BillingManifestCommandTest::billing(),
             'magic-starter.support.articles.enabled' => true,
@@ -80,6 +83,13 @@ final class ScheduledTaskTimesTest extends TestCase
             'pending sign-up prune' => [
                 PrunePendingSignUpsCommand::NAME,
                 'pending_sign_up_prune',
+                '0 * * * *',
+                '25 * * * *',
+                false,
+            ],
+            'social link prune' => [
+                PruneSocialLinkConfirmationsCommand::NAME,
+                'social_link_prune',
                 '0 * * * *',
                 '25 * * * *',
                 false,

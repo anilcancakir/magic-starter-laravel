@@ -140,6 +140,15 @@ class Features
     }
 
     /**
+     * A verified provider identity meeting an account that verified the address and cannot be claimed is mailed a
+     * link that joins the two, instead of being refused. Needs `social-login`.
+     */
+    public static function socialLinkConfirmation(): string
+    {
+        return 'social-link-confirmation';
+    }
+
+    /**
      * Enable the guest authentication feature.
      */
     public static function guestAuth(): string
@@ -433,6 +442,14 @@ class Features
     public static function hasPendingSignUpFeatures(): bool
     {
         return static::enabled(static::pendingSignUp());
+    }
+
+    /**
+     * Determine if a held address can be linked by a mailed confirmation; only with social login.
+     */
+    public static function hasSocialLinkConfirmationFeatures(): bool
+    {
+        return static::enabled(static::socialLinkConfirmation()) && static::hasSocialLoginFeatures();
     }
 
     /**

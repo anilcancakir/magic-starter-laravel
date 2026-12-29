@@ -57,4 +57,35 @@ return [
 
     'provider_unavailable' => 'The sign-in provider could not be reached. Please try again later.',
 
+    // The mailed confirmation that links a provider to an account holding its address.
+    'social_link_confirmation_required' => 'An account with this email already exists. Open the link we email you to connect it.',
+
+    'social_link_sent' => 'We sent you a new link. Check your email.',
+
+    'social_link_resend_too_soon' => 'Please wait before asking for another email.',
+
+    'social_link_unconfirmed' => 'Open the link in the email to continue.',
+
+    'social_link_confirmed' => 'Your accounts are connected. Go back to the app to continue.',
+
+    'social_link_invalid' => 'This link is no longer valid. Sign in again to get a new one.',
+
+    'social_link_handle_invalid' => 'This sign-in is no longer valid. Sign in again.',
+
+    // The page behind the mailed link, for an application without a client page of its own.
+    'link_page' => [
+        'title' => 'Connect your account',
+        'confirm_heading' => 'Connect your account?',
+        'confirm_body' => 'Confirm only if you just tried to sign in. If you did not, close this page and nothing happens.',
+        'confirm_button' => 'Connect',
+        'done_heading' => 'Accounts connected',
+        'done_body' => 'Go back to the app to continue.',
+        'invalid_heading' => 'Link no longer valid',
+        'invalid_body' => 'Sign in again to get a new link.',
+        'taken_heading' => 'Already connected',
+        'taken_body' => 'This provider account or your place for it is already taken.',
+        'suspended_heading' => 'Account suspended',
+        'suspended_body' => 'This account is suspended, so nothing was connected.',
+    ],
+
 ];

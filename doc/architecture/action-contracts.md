@@ -84,6 +84,7 @@ $this->app->bind(Contracts\UpdatesUserProfiles::class,    Actions\UpdateUserProf
 $this->app->bind(Contracts\UpdatesUserPasswords::class,   Actions\UpdateUserPassword::class);
 $this->app->bind(Contracts\ConfirmsPendingEmails::class,  Actions\ConfirmPendingEmail::class);
 $this->app->bind(Contracts\CompletesPendingSignUps::class, Actions\CompletePendingSignUp::class);
+$this->app->bind(Contracts\ConfirmsSocialLinks::class,    Actions\ConfirmSocialLink::class);
 $this->app->bind(Contracts\DeletesUsers::class,           Actions\DeleteUser::class);
 $this->app->bind(Contracts\SchedulesUserDeletion::class,  Actions\ScheduleUserDeletion::class);
 $this->app->bind(Contracts\ReleasesUserBilling::class,    Actions\ReleaseUserBilling::class);
@@ -226,6 +227,13 @@ Namespace: `AnilcanCakir\MagicStarter\Contracts\CompletesPendingSignUps`
 Default action: `Actions\CompletePendingSignUp`
 
 Turns a [pending sign-up](../basics/authentication.md#pending-sign-up) into an account: `byLink(string $id, string $token): Authenticatable|bool` for the mailed link, `byReset(string $email, string $token, string $password): bool` for a password reset and `byCode(string $email): void` for a one-time code. The default creates the account through `CreatesUsers`.
+
+#### `ConfirmsSocialLinks`
+
+Namespace: `AnilcanCakir\MagicStarter\Contracts\ConfirmsSocialLinks`
+Default action: `Actions\ConfirmSocialLink`
+
+Connects the identity of a [mailed social link confirmation](../basics/social-login.md#link-confirmation): `confirm(string $id, string $token): Suspension|bool`. It answers `true` once connected, `false` when the link opens nothing, the suspension that refused it, and throws `SocialSignInRefused` (`social_account_taken`) when the identity was taken meanwhile.
 
 #### `ConfirmsPendingEmails`
 

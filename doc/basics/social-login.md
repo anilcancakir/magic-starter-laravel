@@ -13,6 +13,7 @@ Sign in with Google, Apple, GitHub and Microsoft through a backend-hosted browse
   - [Provisional links](#provisional-links)
   - [Claiming an unverified account](#claiming-an-unverified-account)
   - [Data the first registrant saved](#claimed-account-data)
+- [Link Confirmation by Mail](#link-confirmation)
 - [Sign-Up Fields](#sign-up-fields)
 - [Connect a Provider](#connect-a-provider)
 - [Disconnect a Provider](#disconnect-a-provider)
@@ -38,6 +39,8 @@ Enable `Features::socialLogin()`; while it is off, no route below exists but `PO
 | `DELETE {prefix}/user/social-accounts/{provider}` | `auth:sanctum` | Disconnects a provider. |
 | `POST {prefix}/user/password/set` | `auth:sanctum` | Sets a first password on a password-less account. |
 | `POST /magic-starter/social/apple/notifications` | Apple's signed payload | Receives Apple's server-to-server notifications. |
+
+With [`social-link-confirmation`](#link-confirmation) on, a held address can be connected by a mailed link.
 
 A refusal carries a machine `code` such as `social_email_taken`; see [Error Codes](#error-codes).
 
@@ -205,6 +208,8 @@ myapp://auth/social?code=Zk3...
 myapp://auth/social?error=social_email_taken
 ```
 
+With [link confirmation](#link-confirmation), `error=social_link_confirmation_required` comes together with a `code` to exchange.
+
 No token is ever placed in a URL. `error` is one of `flow_expired`, `invalid_identity` (the user declined, or the provider vouched for nobody) or a sign-in refusal: `social_email_taken`, `social_account_taken`, `provider_email_missing`. When there is no target to send the browser to, the same refusal answers as JSON with `code`.
 
 ### 3. Exchange
@@ -274,6 +279,7 @@ Signing in while an account deletion is scheduled cancels it, and `data.deletion
 | 401 | `message` | A connect or confirm without a valid bearer, or one for another user. |
 | 403 | `code: invalid_identity` | A confirm for an identity that is not linked to the caller, or whose link the provider revoked. |
 | 409 | `code` | A connect refused: `social_account_taken`. |
+| 409 | `code: social_link_confirmation_required` | A sign-in waiting for a [mailed confirmation](#link-confirmation). |
 
 Every coded refusal has the shape `{"message": "...", "code": "..."}`, and `message` is translated.
 
@@ -316,6 +322,7 @@ A `signin` answers like the [exchange](#3-exchange) sign-in, 2FA challenge inclu
 | 404 | `provider_not_supported` | The provider is not on the allowlist. |
 | 403 | `invalid_identity` | A confirm for an identity not linked to the caller. |
 | 409 | `social_email_taken`, `social_email_unverified`, `provider_email_missing`, `social_account_taken` | The identity may not sign in or connect, see below. |
+| 409 | `social_link_confirmation_required` | The address was mailed a [confirmation link](#link-confirmation). |
 | 422 | `step_up_required` | A `connect` without a live [step-up proof](#step-up-confirmation). |
 
 Only an unreachable provider is reported as an outage. A configuration error, such as a missing audience, is not: it fails loudly on the server instead of telling the app to retry.
@@ -328,7 +335,7 @@ Only an unreachable provider is reported as an outage. A configuration error, su
 An identity is the provider's stable subject, never the email: Google `sub`, Apple `sub`, GitHub numeric id, Microsoft `oid` within its `tid`. The resolver works in this order:
 
 1. A linked identity signs in as its user, whatever address the provider reports now.
-2. An unlinked identity whose email already belongs to an account is refused with `social_email_taken` and never linked. A provider's email claim does not prove the person owns that account; the owner signs in and connects the provider from their profile. The one exception is an [unverified account](#claiming-an-unverified-account), which a provider-verified identity claims.
+2. An unlinked identity whose email already belongs to an account is refused with `social_email_taken` and never linked without the owner's say (see [Link Confirmation by Mail](#link-confirmation)). A provider's email claim does not prove the person owns that account; the owner signs in and connects the provider from their profile. The one exception is an [unverified account](#claiming-an-unverified-account), which a provider-verified identity claims.
 3. An identity with no email is refused with `provider_email_missing`.
 4. Otherwise a new account is created, with no password.
 
@@ -404,6 +411,115 @@ A listener that throws rolls the claim back, so the account keeps its password, 
 | Emailed code | The code. The person asks for a new one. |
 
 A **password reset** by the mailbox owner is not a claim and does not dispatch the event. It replaces the password, rotates the remember token, revokes every token, and deletes the approved device codes and the [provisional links](#provisional-links). To treat the data the same way there, listen for Laravel's `Illuminate\Auth\Events\PasswordReset` and act only while `$event->user->hasVerifiedEmail()` is false. The reset does not verify the address, so the check holds again on the next reset, and a later provider or emailed-code sign-in still claims the account and removes the password just set. That event runs after the new password is saved and outside a transaction, so a listener that throws does not undo the reset.
+
+---
+
+<a name="link-confirmation"></a>
+## Link Confirmation by Mail
+
+Someone who signed up with a password and later presses "Continue with Google" is refused with `social_email_taken` and has to connect the provider from the profile. With `social-link-confirmation` on, the address is mailed a link instead; confirming it connects the provider and lets the device that signed in finish.
+
+```php
+// config/magic-starter.php
+'features' => [
+    \AnilcanCakir\MagicStarter\Features::socialLogin(),
+    \AnilcanCakir\MagicStarter\Features::socialLinkConfirmation(),
+],
+```
+
+Install it with `magic-starter:install --features=social-login,social-link-confirmation` (or publish `create_social_link_confirmations_table.php`), migrate, and run a queue worker and the scheduler.
+
+| Endpoint | Auth | Does |
+|:---------|:-----|:-----|
+| `POST {prefix}/auth/social-link/session` | the `handle` | Swaps the handle for a session once the link was confirmed. |
+| `POST {prefix}/auth/social-link/resend` | the `handle` | Mails a new link. |
+| `GET {prefix}/auth/social-link/confirm/{id}/{hash}` | the signed link | Shows a page with a confirm button. Changes nothing. |
+| `POST {prefix}/auth/social-link/confirm/{id}/{hash}` | the signed link | Connects the provider, once. |
+
+The route names are `magic-starter.social-link.session`, `magic-starter.social-link.resend`, `magic-starter.social-link.show` and `magic-starter.social-link.confirm`.
+
+### When the mail goes out
+
+Only where the sign-in would be refused with `social_email_taken`: the provider verified the address, an account holds exactly that address, it cannot be [claimed](#claiming-an-unverified-account), and it has proved the address itself (`email_verified_at` is set and it is no guest). Confirming joins the provider to the account as it is, so an account nobody proved keeps `social_email_taken` and gets no mail; an application that never verifies addresses therefore sends none for them. With the feature on, a changed address on `PUT user/profile` loses its `email_verified_at`, as it does with `email-otp`. An `email_verified_at` left on an address changed before the feature was on, without `email-verification` or `email-otp`, still counts: clear it on such accounts before turning the feature on. Everything before that stays: a linked identity signs in, an unverified account is claimed, a new identity gets its account and token at once. An account that already has another identity of the same provider has no place for a second one, so it keeps `social_email_taken` and gets no mail.
+
+> [!IMPORTANT]
+> With the feature on, an identity that is not linked yet and whose address the provider did **not** verify is refused with `social_email_unverified`, whether or not an account holds the address. No mail is sent, and no account is created for it. Microsoft never verifies an address.
+
+### The answer
+
+The native token endpoint and the browser exchange answer **409**:
+
+```json
+{
+  "message": "An account with this email already exists. Open the link we email you to connect it.",
+  "code": "social_link_confirmation_required",
+  "data": {
+    "handle": "9Qm...",
+    "email": "user@example.com",
+    "expires_at": "2026-01-01T12:00:00.000000Z",
+    "retry_after": 60
+  }
+}
+```
+
+`retry_after` is the seconds until a resend can mail again. Keep the `handle` in the app: it is what turns into a session, and only on this device.
+
+In the browser flow the callback redirects with both `error=social_link_confirmation_required` and a one-time `code`, and nothing else. Exchange that `code` with your `code_verifier` as usual to receive the answer above. A client that only reads `error` still shows a truthful sentence.
+
+```
+myapp://auth/social?error=social_link_confirmation_required&code=Zk3...
+```
+
+There is one open confirmation per account and provider identity. A second sign-in gets a new `handle`, the earlier one stops working, and the mail is not sent again until the wait has passed.
+
+### Waiting for the session
+
+**Endpoint:** `POST {prefix}/auth/social-link/session`, body `{"handle": "9Qm..."}`
+
+Ask when the app returns to the foreground, or on an interval of a few seconds: one network address may ask 30 times a minute.
+
+| Status | Body | Meaning |
+|:-------|:-----|:--------|
+| 200 | the [exchange](#3-exchange) sign-in shape, or the two-factor challenge | Connected. The handle is spent. |
+| 409 | `code: social_link_unconfirmed` | The link was not confirmed yet. |
+| 422 | `code: social_link_handle_invalid` | Unknown, spent or expired handle, or the account or link changed. Start over. |
+| 403 | `code: account_suspended` | The account is [suspended](../guides/account-suspension.md). |
+
+### Resending
+
+**Endpoint:** `POST {prefix}/auth/social-link/resend`, body `{"handle": "9Qm..."}`
+
+A link mailed before stops working; the expiry stays.
+
+| Status | Body |
+|:-------|:-----|
+| 202 | `{"message": "...", "data": {"handle", "email", "expires_at", "retry_after"}}` |
+| 429 | `{"message": "...", "code": "social_link_resend_too_soon", "data": {"retry_after": 42}}` with a `Retry-After` header |
+| 422 | `code: social_link_handle_invalid`, once nothing waits |
+
+### The mailed link
+
+The mail names the provider and says that nothing happens unless the person confirms. It is translated (`en`, `tr`) and overridable through `lang/vendor/magic-starter/<locale>/mail.php`, key `social_link`.
+
+A GET changes nothing, because mail scanners open links. With `magic-starter.frontend_url` set, the link opens your client:
+
+```
+https://app.example.com/auth/confirm-social-link?id=...&hash=...&expires=...&signature=...
+```
+
+That page shows a button, and on a press posts to `POST {prefix}/auth/social-link/confirm/{id}/{hash}?expires=...&signature=...` with `Accept: application/json`. Without a frontend URL the link is the API's own, which renders a page with the button.
+
+| Status | Body | Meaning |
+|:-------|:-----|:--------|
+| 200 | `{"data": null, "message": "..."}` | Connected. No token: the session goes to the device that signed in. |
+| 403 | none | The signature is wrong or expired. |
+| 403 | `code: account_suspended` | Nothing was connected. |
+| 409 | `code: social_account_taken` | The identity, or the account's place for that provider, was taken meanwhile. |
+| 422 | `code: social_link_invalid` | Used, replaced, or the account changed since the mail. |
+
+A password change, a password reset and an email change end the open confirmations of the account. The account's [second factor](two-factor-authentication.md) is asked before the session gets a token, and a sign-in during a scheduled deletion cancels it as every sign-in does.
+
+The lifetime and limits are the `social_link_confirmation` [config keys](../getting-started/configuration.md), and `magic-starter:social-links:prune` deletes expired rows hourly.
 
 ---
 
@@ -595,7 +711,12 @@ Every code is a key of `lang/en/social.php`, and its sentence is translated. A c
 | Code | Meaning |
 |------|---------|
 | `social_email_taken` | An account with this email exists and cannot be [claimed](#claiming-an-unverified-account). Sign in and connect the provider from the profile. |
-| `social_email_unverified` | With [`pending-sign-up`](authentication.md#pending-sign-up) on, the provider has not verified the email of an identity that is not linked yet. The answer is the same whether or not an account holds it. Sign up with the email address instead. |
+| `social_email_unverified` | With [`pending-sign-up`](authentication.md#pending-sign-up) or [`social-link-confirmation`](#link-confirmation) on, the provider has not verified the email of an identity that is not linked yet. The answer is the same whether or not an account holds it. Sign up with the email address instead. |
+| `social_link_confirmation_required` | The address has an account and was mailed a [confirmation link](#link-confirmation). |
+| `social_link_resend_too_soon` | A new confirmation mail was asked for before `retry_after` passed (429). |
+| `social_link_unconfirmed` | The mailed link was not confirmed yet. |
+| `social_link_invalid` | The mailed link opens nothing: used, replaced, or the account changed. |
+| `social_link_handle_invalid` | The handle opens nothing. Sign in again. |
 | `social_account_taken` | The provider account is linked to another user, or the caller already holds another account of that provider. |
 | `last_login_method` | The last sign-in method of a password-less account cannot be removed. |
 | `provider_not_supported` | Unknown provider, or not on the allowlist. |
@@ -624,6 +745,7 @@ Every code is a key of `lang/en/social.php`, and its sentence is translated. A c
 | Upgrading with two accounts whose emails differ only in case | `lowercase_user_emails.php` refuses and names the colliding addresses. Merge them first. |
 | Calling `PUT user/password` on a social-only account | It answers `422 password_not_set`. Use `POST user/password/set`. |
 | Switching on the error `message` | Switch on the machine `code`. |
+| Joining the provider or signing in when the mailed link is opened | The link only connects, on a button press. The device that signed in asks `auth/social-link/session`. |
 | Calling `validate()` in a `UserRegisteredFromProvider` listener | The `ValidationException` is neither reported nor sent to the client. Use `Validator::fails()`. |
 
 <a name="related-documentation"></a>

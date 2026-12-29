@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
 use AnilcanCakir\MagicStarter\Contracts\ConnectsSocialAccounts;
 use AnilcanCakir\MagicStarter\Events\UserRegisteredFromProvider;
+use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AnswersSocialLinks;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
 use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
 use AnilcanCakir\MagicStarter\Http\Middleware\RequireTokenAbility;
@@ -13,6 +14,7 @@ use AnilcanCakir\MagicStarter\Social\SocialFlowStore;
 use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
 use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use AnilcanCakir\MagicStarter\Support\SocialLinkConfirmations;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\JsonResponse;
@@ -30,6 +32,7 @@ use Illuminate\Http\JsonResponse;
  */
 class SocialExchangeController
 {
+    use AnswersSocialLinks;
     use AuthenticatesUsers;
 
     /**
@@ -44,6 +47,14 @@ class SocialExchangeController
 
         if ($outcome === null) {
             return $this->socialRefusal('flow_expired', 422);
+        }
+
+        if ($outcome['intent'] === SocialFlowStore::INTENT_LINK_CONFIRMATION) {
+            $waiting = app(SocialLinkConfirmations::class)->handOver((string) $outcome['confirmation_id']);
+
+            return $waiting === null
+                ? $this->socialRefusal('flow_expired', 422)
+                : $this->socialLinkRequired(...$waiting);
         }
 
         if ($outcome['intent'] === SocialFlowStore::INTENT_SIGNIN) {

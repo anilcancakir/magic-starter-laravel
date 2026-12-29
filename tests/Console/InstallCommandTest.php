@@ -566,6 +566,23 @@ final class InstallCommandTest extends TestCase
         );
     }
 
+    public function test_social_link_confirmation_publishes_its_migration_after_the_users_table(): void
+    {
+        $this->artisan('magic-starter:install', [
+            '--features' => ['social-login', 'social-link-confirmation'],
+        ])->assertExitCode(0);
+
+        $confirmations = glob(database_path('migrations/*_create_social_link_confirmations_table.php')) ?: [];
+        $users = glob(database_path('migrations/*_create_users_table.php')) ?: [];
+
+        $this->assertCount(1, $confirmations);
+        $this->assertTrue(basename($confirmations[0]) > basename($users[0]));
+        $this->assertStringContainsString(
+            'Features::socialLinkConfirmation(),',
+            (string) file_get_contents(config_path('magic-starter.php')),
+        );
+    }
+
     public function test_releases_feature_publishes_the_app_releases_migration(): void
     {
         $this->artisan('magic-starter:install', [

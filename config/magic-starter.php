@@ -57,6 +57,7 @@ return [
         // \AnilcanCakir\MagicStarter\Features::emailVerification(),
         // \AnilcanCakir\MagicStarter\Features::pendingEmail(),
         // \AnilcanCakir\MagicStarter\Features::pendingSignUp(),
+        // \AnilcanCakir\MagicStarter\Features::socialLinkConfirmation(),
         // \AnilcanCakir\MagicStarter\Features::timezones(),
         // \AnilcanCakir\MagicStarter\Features::billing(),
         // \AnilcanCakir\MagicStarter\Features::planTime(),
@@ -2013,6 +2014,29 @@ return [
         'billing_expire_grants' => env('MAGIC_STARTER_SCHEDULE_BILLING_EXPIRE_GRANTS', '0 * * * *'),
         'idle_tokens_prune' => env('MAGIC_STARTER_SCHEDULE_IDLE_TOKENS_PRUNE', '0 0 * * *'),
         'pending_sign_up_prune' => env('MAGIC_STARTER_SCHEDULE_PENDING_SIGN_UP_PRUNE', '0 * * * *'),
+        'social_link_prune' => env('MAGIC_STARTER_SCHEDULE_SOCIAL_LINK_PRUNE', '0 * * * *'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Social Link Confirmation
+    |--------------------------------------------------------------------------
+    |
+    | Applies with the `social-link-confirmation` feature, where a verified
+    | provider identity meeting an account that verified the address and cannot
+    | be claimed mails that address a link. A guest is never mailed.
+    | `expires_minutes` is how long the link works and
+    | `resend_wait_seconds` how long before the same identity is mailed again;
+    | the two limits bound the resends one network address can ask for in an
+    | hour and the mails one receiving address can be sent in a day.
+    |
+    */
+
+    'social_link_confirmation' => [
+        'expires_minutes' => (int) env('MAGIC_STARTER_SOCIAL_LINK_EXPIRES_MINUTES', 60),
+        'resend_wait_seconds' => 60,
+        'requests_per_hour_per_ip' => 30,
+        'mails_per_address_per_day' => 10,
     ],
 
     /*

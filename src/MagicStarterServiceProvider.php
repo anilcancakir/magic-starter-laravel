@@ -14,6 +14,7 @@ use AnilcanCakir\MagicStarter\Console\PruneAuditsCommand;
 use AnilcanCakir\MagicStarter\Console\PruneBillingRecordsCommand;
 use AnilcanCakir\MagicStarter\Console\PruneMailSendsCommand;
 use AnilcanCakir\MagicStarter\Console\PrunePendingSignUpsCommand;
+use AnilcanCakir\MagicStarter\Console\PruneSocialLinkConfirmationsCommand;
 use AnilcanCakir\MagicStarter\Console\PruneSupportArticleImagesCommand;
 use AnilcanCakir\MagicStarter\Console\PurgeDeletedUsersCommand;
 use AnilcanCakir\MagicStarter\Console\PurgeTrashedTeamsCommand;
@@ -146,6 +147,7 @@ class MagicStarterServiceProvider extends ServiceProvider
         $this->app->bind(Contracts\CreatesUsersFromProvider::class, Actions\CreateUserFromProvider::class);
         $this->app->bind(Contracts\ConnectsSocialAccounts::class, Actions\ConnectSocialAccount::class);
         $this->app->bind(Contracts\DisconnectsSocialAccounts::class, Actions\DisconnectSocialAccount::class);
+        $this->app->bind(Contracts\ConfirmsSocialLinks::class, Actions\ConfirmSocialLink::class);
         $this->app->bind(Contracts\SetsUserPasswords::class, Actions\SetUserPassword::class);
         $this->app->bind(Contracts\EnablesTwoFactorAuthentication::class, Actions\EnableTwoFactorAuthentication::class);
         $this->app->bind(Contracts\ConfirmsTwoFactorAuthentication::class, Actions\ConfirmTwoFactorAuthentication::class);
@@ -642,6 +644,11 @@ class MagicStarterServiceProvider extends ServiceProvider
             }
         }
 
+        // 4c2. A password or address change ends the confirmations asked for before it.
+        if (Features::hasSocialLinkConfirmationFeatures()) {
+            $this->dropSocialLinkConfirmationsOnCredentialChange();
+        }
+
         // 4d. Socialite has no core Microsoft driver; socialiteproviders adds it
         // only for a SocialiteWasCalled listener, so the package wires the one
         // driver it signs users in with rather than leaving every adopter to.
@@ -674,6 +681,13 @@ class MagicStarterServiceProvider extends ServiceProvider
                     PrunePendingSignUpsCommand::class,
                 ]);
                 $this->schedulePrunePendingSignUps();
+            }
+
+            if (Features::hasSocialLinkConfirmationFeatures()) {
+                $this->commands([
+                    PruneSocialLinkConfirmationsCommand::class,
+                ]);
+                $this->schedulePruneSocialLinkConfirmations();
             }
 
             // Registered with the feature, like the reconciler (3.4d): the table
@@ -1141,6 +1155,37 @@ class MagicStarterServiceProvider extends ServiceProvider
             $schedule->command(PrunePendingSignUpsCommand::NAME)
                 ->name(PrunePendingSignUpsCommand::NAME)
                 ->cron($this->scheduledTime('pending_sign_up_prune', '0 * * * *'))
+                ->withoutOverlapping();
+        });
+    }
+
+    /**
+     * Drop an account's social link confirmations when its password or address changes, whichever path wrote it.
+     *
+     * A wildcard, because the application may name its user model after the package boots.
+     */
+    private function dropSocialLinkConfirmationsOnCredentialChange(): void
+    {
+        Event::listen('eloquent.updated: *', function (string $event, array $payload): void {
+            $model = $payload[0] ?? null;
+            $userModel = MagicStarter::userModel();
+
+            if ($model instanceof $userModel && $model->wasChanged(['email', 'password'])) {
+                $this->app->make(Support\SocialLinkConfirmations::class)->drop($model);
+            }
+        });
+    }
+
+    /**
+     * Put the prune of expired social link confirmations on the schedule, hourly, or as
+     * `magic-starter.schedule.social_link_prune` says.
+     */
+    private function schedulePruneSocialLinkConfirmations(): void
+    {
+        $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
+            $schedule->command(PruneSocialLinkConfirmationsCommand::NAME)
+                ->name(PruneSocialLinkConfirmationsCommand::NAME)
+                ->cron($this->scheduledTime('social_link_prune', '0 * * * *'))
                 ->withoutOverlapping();
         });
     }
@@ -1636,6 +1681,22 @@ class MagicStarterServiceProvider extends ServiceProvider
 
         // A client polls its handle while the person looks for the mail.
         RateLimiter::for('magic-starter-pending-sign-up-session', function ($request) {
+            return Limit::perMinute(30)->by($this->addressKey($request));
+        });
+
+        // A resend mails the confirmation's own address; the daily limit per address is counted where mails are sent.
+        RateLimiter::for('magic-starter-social-link', function ($request) {
+            $perHour = (int) config('magic-starter.social_link_confirmation.requests_per_hour_per_ip', 30);
+
+            return Limit::perHour($perHour)->by($this->addressKey($request));
+        });
+
+        // A client polls its handle while the person looks for the mail.
+        RateLimiter::for('magic-starter-social-link-session', function ($request) {
+            return Limit::perMinute(30)->by($this->addressKey($request));
+        });
+
+        RateLimiter::for('magic-starter-social-link-open', function ($request) {
             return Limit::perMinute(30)->by($this->addressKey($request));
         });
 

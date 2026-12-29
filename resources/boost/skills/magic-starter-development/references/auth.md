@@ -42,6 +42,16 @@
 - With the feature on, `forgot-password` mails after the response, and an unlinked provider identity with an unverified email is refused with `social_email_unverified`.
 - Setup: `magic-starter:install --features=pending-sign-up`, `migrate`, a queue worker and the scheduler (`magic-starter:pending-sign-ups:prune`).
 
+### A held address confirmed by mail (`social-link-confirmation`)
+
+- Off by default, needs `social-login`. Only where the sign-in would answer `social_email_taken` for a provider-verified address that exactly one account holds and cannot be claimed, and that account proved the address (`email_verified_at` set, no guest; a profile email change clears it with the feature on): the answer is 409 `social_link_confirmation_required` with `data: {handle, email, expires_at, retry_after}` and the address is mailed a link. An account that already has an identity of that provider keeps `social_email_taken`.
+- With the feature on, an unlinked identity with an unverified email is refused with `social_email_unverified`, account or not.
+- Browser flow: the redirect is `?error=social_link_confirmation_required&code=...`; the client exchanges the code to get the same 409.
+- `POST auth/social-link/session` `{handle}`: 409 `social_link_unconfirmed`, 422 `social_link_handle_invalid`, 403 `account_suspended`, or the session or two-factor challenge, once. `POST auth/social-link/resend` `{handle}`: 202, 429 `social_link_resend_too_soon` with `data.retry_after`, 422.
+- The link is `GET|POST auth/social-link/confirm/{id}/{hash}` (signed). GET only shows a button; POST connects once through `ConnectsSocialAccounts` (422 `social_link_invalid`, 409 `social_account_taken`, 403 `account_suspended`). With a frontend URL the mail opens the client's `/auth/confirm-social-link?id&hash&expires&signature`, which must POST those to the API.
+- A password change or reset and an email change end the open confirmations (`src/Support/SocialLinkConfirmations.php`, `src/Actions/ConfirmSocialLink.php`, bound to `ConfirmsSocialLinks`).
+- Setup: `magic-starter:install --features=social-login,social-link-confirmation`, `migrate`, a queue worker and the scheduler (`magic-starter:social-links:prune`).
+
 ### A password reset signs every device out
 
 - `POST auth/reset-password` replaces the password, rotates the remember token, deletes approved device codes and revokes every API token (`RevokesApiTokens`) in one transaction, then fires `PasswordReset` and deletes the provisional provider links. The client signs in again with the new password.

@@ -240,9 +240,11 @@ class UpdateUserProfile implements UpdatesUserProfiles
         // 2. A new address is not proven yet. With `email-otp` this holds without
         //    `email-verification` too: an emailed code signs in to a verified
         //    account as it is, so one left verified would let its registrant wait
-        //    in it for the owner of the address.
+        //    in it for the owner of the address. So does a mailed social link,
+        //    which is offered for a verified account alone.
         if ($emailChanged
             && (Features::hasEmailOtpFeatures()
+                || Features::hasSocialLinkConfirmationFeatures()
                 || (Features::hasEmailVerificationFeatures() && $locked instanceof MustVerifyEmail))
         ) {
             // forceFill: the stub user does not mass-assign this column, and a

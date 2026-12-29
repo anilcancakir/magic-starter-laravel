@@ -49,4 +49,35 @@ return [
 
     'provider_unavailable' => 'Giriş sağlayıcısına ulaşılamadı. Lütfen daha sonra tekrar deneyin.',
 
+    // The mailed confirmation that links a provider to an account holding its address.
+    'social_link_confirmation_required' => 'Bu e-posta adresiyle bir hesap zaten var. Bağlamak için size e-postayla gönderdiğimiz bağlantıyı açın.',
+
+    'social_link_sent' => 'Size yeni bir bağlantı gönderdik. E-postanızı kontrol edin.',
+
+    'social_link_resend_too_soon' => 'Yeni bir e-posta istemeden önce lütfen bekleyin.',
+
+    'social_link_unconfirmed' => 'Devam etmek için e-postadaki bağlantıyı açın.',
+
+    'social_link_confirmed' => 'Hesaplarınız bağlandı. Devam etmek için uygulamaya dönün.',
+
+    'social_link_invalid' => 'Bu bağlantı artık geçerli değil. Yenisini almak için tekrar giriş yapın.',
+
+    'social_link_handle_invalid' => 'Bu giriş artık geçerli değil. Tekrar giriş yapın.',
+
+    // The page behind the mailed link, for an application without a client page of its own.
+    'link_page' => [
+        'title' => 'Hesabınızı bağlayın',
+        'confirm_heading' => 'Hesabınız bağlansın mı?',
+        'confirm_body' => 'Yalnızca az önce giriş yapmayı siz denediyseniz onaylayın. Siz değilseniz bu sayfayı kapatın; hiçbir şey olmaz.',
+        'confirm_button' => 'Bağla',
+        'done_heading' => 'Hesaplar bağlandı',
+        'done_body' => 'Devam etmek için uygulamaya dönün.',
+        'invalid_heading' => 'Bağlantı artık geçerli değil',
+        'invalid_body' => 'Yeni bir bağlantı almak için tekrar giriş yapın.',
+        'taken_heading' => 'Zaten bağlı',
+        'taken_body' => 'Bu sağlayıcı hesabı veya hesabınızdaki yeri zaten dolu.',
+        'suspended_heading' => 'Hesap askıya alındı',
+        'suspended_body' => 'Bu hesap askıda olduğu için hiçbir şey bağlanmadı.',
+    ],
+
 ];

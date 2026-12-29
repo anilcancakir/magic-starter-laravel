@@ -266,6 +266,18 @@ class FeaturesTest extends TestCase
         $this->assertFalse(Features::hasEmailVerificationFeatures());
     }
 
+    public function test_social_link_confirmation_needs_social_login(): void
+    {
+        config(['magic-starter.features' => [Features::socialLinkConfirmation()]]);
+
+        $this->assertSame('social-link-confirmation', Features::socialLinkConfirmation());
+        $this->assertFalse(Features::hasSocialLinkConfirmationFeatures());
+
+        config(['magic-starter.features' => [Features::socialLogin(), Features::socialLinkConfirmation()]]);
+
+        $this->assertTrue(Features::hasSocialLinkConfirmationFeatures());
+    }
+
     public function test_email_identity_returns_true_by_default(): void
     {
         $this->assertTrue(Features::emailIdentity());

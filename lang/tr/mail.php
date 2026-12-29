@@ -55,6 +55,19 @@ return [
     ],
 
     /*
+     * The mail that asks the owner of an address to connect a provider that signed in with it.
+     */
+    'social_link' => [
+        'subject' => ':provider hesabınızı bağlayın',
+        'intro' => 'Hesabı bulunan bu e-posta adresiyle :provider üzerinden giriş yapılmak istendi. '
+            . ':provider hesabını bağlamak için aşağıdaki bağlantıyı açın.',
+        'action' => ':provider ile bağla',
+        'expires' => 'Bağlantı :minutes dakika içinde geçersiz olur.',
+        'discard' => 'Bunu siz istemediyseniz bu e-postayı yok sayabilirsiniz. Onaylamadığınız sürece hiçbir şey olmaz. '
+            . 'Bağlantıyı kimseyle paylaşmayın.',
+    ],
+
+    /*
      * Sent instead of `pending_email` when another account holds the address. Its
      * reader owns that account and did not necessarily ask for anything.
      */

@@ -8,10 +8,12 @@ use AnilcanCakir\MagicStarter\Contracts\CreatesUsersFromProvider;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesSocialUsers;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Social\SocialLinkConfirmationRequired;
 use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
 use AnilcanCakir\MagicStarter\Social\UnconfirmedLinks;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
 use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use AnilcanCakir\MagicStarter\Support\SocialLinkConfirmations;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -35,6 +37,10 @@ use Illuminate\Support\Str;
  * whatever its pre-registrant could still use (the password, two-factor
  * authentication, every token, the unconfirmed links) is dropped before the
  * identity signs in. Only an identity that is new on both counts creates a user.
+ *
+ * With `social-link-confirmation` on, a refusal of a verified address becomes a
+ * question to the mailbox: the holder is mailed a link, and nothing is linked
+ * until it is confirmed (see {@see SocialLinkConfirmations}).
  *
  * Two first sign-ins of one identity can race past the empty reads. Both
  * creations run in a transaction guarded by the unique indexes on
@@ -88,9 +94,12 @@ class ResolveSocialUser implements ResolvesSocialUsers
             return $linked;
         }
 
-        // With a sign-up that waits, an address the provider did not vouch for is
+        // With a sign-up that waits or a mailed confirmation, an address the provider did not vouch for is
         // refused before anything is looked up, the same whether an account holds it.
-        if (Features::hasPendingSignUpFeatures() && $identity->email !== null && ! $identity->emailVerified) {
+        if ((Features::hasPendingSignUpFeatures() || Features::hasSocialLinkConfirmationFeatures())
+            && $identity->email !== null
+            && ! $identity->emailVerified
+        ) {
             throw new SocialSignInRefused('social_email_unverified');
         }
 
@@ -193,16 +202,14 @@ class ResolveSocialUser implements ResolvesSocialUsers
      */
     private function claim(Model $holder, VerifiedIdentity $identity): Authenticatable
     {
-        // A sign-in of this very identity may have claimed the account since
-        // the resolver's own link read; that link answers instead of a refusal.
         if (! $this->claimable($holder, $identity)) {
-            return $this->linkedUser($identity) ?? throw new SocialSignInRefused('social_email_taken');
+            return $this->refuseHeld($holder, $identity);
         }
 
         /** @var Collection<int, Model> $severed */
         $severed = new Collection;
 
-        $claimed = DB::transaction(function () use ($holder, $identity, &$severed): Authenticatable {
+        $claimed = DB::transaction(function () use ($holder, $identity, &$severed): ?Authenticatable {
             // 1. Re-read under the lock, by the address too: an email change
             //    committed since the first read leaves nothing to claim.
             $user = $holder->newQuery()
@@ -213,7 +220,7 @@ class ResolveSocialUser implements ResolvesSocialUsers
 
             // 2. The same race, settled while this claim waited on the lock.
             if ($user === null || ! $this->claimable($user, $identity)) {
-                return $this->linkedUser($identity) ?? throw new SocialSignInRefused('social_email_taken');
+                return null;
             }
 
             // 3. Nothing the pre-registrant set may outlive the claim.
@@ -232,7 +239,73 @@ class ResolveSocialUser implements ResolvesSocialUsers
 
         $this->unconfirmedLinks->revokeGrants($severed);
 
-        return $claimed;
+        // Refused outside the transaction: a confirmation asked for here must outlive the refusal.
+        return $claimed ?? $this->refuseHeld($holder->fresh() ?? $holder, $identity);
+    }
+
+    /**
+     * Answer for an address whose holder cannot be claimed.
+     *
+     * A sign-in of this very identity may have claimed or linked the account
+     * since the resolver's own link read; that link answers instead of a refusal.
+     *
+     * @throws SocialSignInRefused `social_email_taken`, or {@see SocialLinkConfirmationRequired} once the holder
+     *                             was mailed.
+     * @throws AuthenticationException When the account was claimed or reset while this ran.
+     */
+    private function refuseHeld(Model $holder, VerifiedIdentity $identity): Authenticatable
+    {
+        $linked = $this->linkedUser($identity);
+
+        if ($linked !== null) {
+            return $linked;
+        }
+
+        if (! $this->confirmableByMail($holder, $identity)) {
+            throw new SocialSignInRefused('social_email_taken');
+        }
+
+        // Resolved here rather than in the constructor, which a subclass may call.
+        [$confirmation, $handle] = app(SocialLinkConfirmations::class)->start($holder, $identity);
+
+        throw new SocialLinkConfirmationRequired($confirmation, $handle);
+    }
+
+    /**
+     * Whether a mail to the holder could end in a link.
+     *
+     * The mail goes to the holder's own address, so it has to be exactly the one
+     * the provider verified, and an account that already has an identity of this
+     * provider has no place for a second. The holder has to have proved that
+     * address itself: confirming joins the identity to the account as it is,
+     * with every way its creator has into it.
+     *
+     * @phpstan-assert-if-true Model&Authenticatable $holder
+     */
+    private function confirmableByMail(Model $holder, VerifiedIdentity $identity): bool
+    {
+        return Features::hasSocialLinkConfirmationFeatures()
+            && $identity->emailVerified
+            && $holder instanceof Authenticatable
+            && Str::lower((string) $holder->getAttribute('email')) === $identity->email
+            && $this->provedItsAddress($holder)
+            && MagicStarter::socialAccountModel()::query()
+                ->where('user_id', (string) $holder->getKey())
+                ->where('provider', $identity->provider)
+                ->doesntExist();
+    }
+
+    /**
+     * Whether the account is no guest and its address was proven.
+     *
+     * Read off the columns: the package's `MustVerifyEmail` trait answers
+     * verified for a guest, and a user model need not implement the contract.
+     */
+    private function provedItsAddress(Model $holder): bool
+    {
+        $attributes = $holder->getAttributes();
+
+        return ($attributes['email_verified_at'] ?? null) !== null && ! ($attributes['is_guest'] ?? false);
     }
 
     /**
