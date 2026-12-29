@@ -19,6 +19,7 @@
 3. Keep a route of the app open (a data export) by adding its name to `suspensions.open_routes`, after `...EnforceSuspension::DEFAULT_OPEN_ROUTES`: reading the user, signing out, deleting the account, confirming an identity, switching the current team, and reading billing, the portal and cancelling. Checkout and swap stay refused.
 4. Name the app's own reasons in `suspensions.reasons`: a backed enum that implements `DescribesSuspension` (`label()` for staff, `message()` for the person). Anything else stops the boot.
 5. Send mail from `UserSuspended` and `UserSuspensionLifted`; the package sends none.
+6. To let staff choose only among set lengths in the panel, set `suspensions.lengths` to days, `null` for no end: `[7, 30, null]`. Null, the default, keeps the date picker. It narrows the panel form only, not your calls to `SuspendsUsers`.
 
 A suspended account gets 403 `{code: "account_suspended", reason, message, until, appeal_url}`, and `GET auth/user` carries the same keys without `code` under `suspension`.
 

@@ -32,6 +32,7 @@ Route::post('photos', StorePhotoController::class)->middleware(['auth:sanctum', 
 | Client | `suspension` in `GET auth/user`, only while there is one. |
 | Reasons | `magic-starter.suspensions.reasons`, a backed enum that implements `DescribesSuspension`. |
 | Appeal | `magic-starter.suspensions.appeal_url` (env `MAGIC_STARTER_SUSPENSION_APPEAL_URL`), default `null`. |
+| Lengths | `magic-starter.suspensions.lengths`, default `null`: a date picker. A list of days fixes [the choices](#fixed-lengths). |
 | Open routes | `magic-starter.suspensions.open_routes`, a list of route names. |
 | Write | The `SuspendsUsers` and `LiftsSuspensions` contracts. |
 | Events | `UserSuspended` and `UserSuspensionLifted`. |
@@ -235,12 +236,27 @@ A suspension runs while `suspended_at` is set and `suspended_until` is empty or 
 
 The user's page and each row of the user list have two actions:
 
-- **Suspend** takes a reason, an optional end and an optional internal note of up to 2000 characters. On an account that is suspended it opens on what is stored, and saving replaces it.
+- **Suspend** takes a reason, an end and an optional internal note of up to 2000 characters. On an account that is suspended it opens on what is stored, and saving replaces it.
 - **Lift suspension** shows while a suspension runs.
 
 The list also has a badge with the reason and a filter. Nobody can suspend themselves, and a suspended member of staff cannot enter the panel, an `authorizeUsing()` callback included, or they could lift their own suspension. Everything else follows [who can enter the panel](../basics/admin-panel.md#who-can-enter).
 
 With the [audit trail](../basics/audit.md) on, each change is recorded as `admin.user.suspended`, with the reason, the end and the note, or `admin.user.suspension_lifted`, with who made it.
+
+<a name="fixed-lengths"></a>
+### Fixed Lengths
+
+By default the end is a date and time staff pick, and leaving it empty means no end. To let them choose only among set lengths, list them in days, with `null` for no end:
+
+```php
+'suspensions' => [
+    'lengths' => [7, 30, null],
+],
+```
+
+The form then shows a choice instead of the picker, and the server refuses a value it does not offer. A running suspension whose end no listed length describes opens on **Keep the current end**, so saving a new note or reason does not move it. An entry that is not a positive whole number or `null` is left out.
+
+The list narrows the panel's form only. `SuspendsUsers` still takes any future end from your own code.
 
 ---
 

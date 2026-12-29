@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Suspensions can be held to fixed lengths.** With `suspensions.lengths` set to a list of days, `null` for no end (`[7, 30, null]`), the panel's suspend form shows that choice instead of a date picker and the server refuses any other value. A running suspension with another end can be saved without losing it. `null`, the default, keeps the picker, and `SuspendsUsers` is unchanged. (`src/Filament/Actions/SuspendUserAction.php`, `config/magic-starter.php`, `doc/guides/account-suspension.md`)
+
 ## [1.15.0] - 2026-12-27
 
 ### Added

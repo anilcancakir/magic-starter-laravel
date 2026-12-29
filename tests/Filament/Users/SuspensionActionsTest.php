@@ -104,6 +104,97 @@ class SuspensionActionsTest extends FilamentTestCase
         $this->assertSame('2030-01-10T13:00:00Z', Suspension::of($member->refresh())?->toArray()['until']);
     }
 
+    public function test_without_a_list_of_lengths_the_form_keeps_the_date_picker(): void
+    {
+        $member = $this->member();
+
+        Livewire::actingAs($this->staff())->test(EditUser::class, ['record' => $member->getKey()])
+            ->mountAction('suspend')
+            ->assertFormFieldExists('until', 'mountedActionSchema0')
+            ->assertFormFieldDoesNotExist('length', 'mountedActionSchema0');
+    }
+
+    public function test_a_list_of_lengths_shows_a_choice_and_sets_the_end(): void
+    {
+        config()->set('magic-starter.suspensions.lengths', [7, 30, null]);
+        Event::fake([AdminActionPerformed::class]);
+        $member = $this->member();
+
+        Livewire::actingAs($this->staff())->test(EditUser::class, ['record' => $member->getKey()])
+            ->mountAction('suspend')
+            ->assertFormFieldExists('length', 'mountedActionSchema0')
+            ->assertFormFieldDoesNotExist('until', 'mountedActionSchema0')
+            ->setActionData(['reason' => 'spam', 'length' => '30'])
+            ->callMountedAction()
+            ->assertHasNoActionErrors();
+
+        $this->assertSame('2030-02-09T12:00:00Z', Suspension::of($member->refresh())?->toArray()['until']);
+        Event::assertDispatched(
+            AdminActionPerformed::class,
+            static fn (AdminActionPerformed $event): bool => $event->context['until'] === '2030-02-09T12:00:00Z',
+        );
+    }
+
+    public function test_the_choice_without_an_end_suspends_for_good(): void
+    {
+        config()->set('magic-starter.suspensions.lengths', [7, null]);
+        $member = $this->member();
+
+        Livewire::actingAs($this->staff())->test(EditUser::class, ['record' => $member->getKey()])
+            ->callAction('suspend', ['reason' => 'spam', 'length' => 'forever'])
+            ->assertHasNoActionErrors();
+
+        $suspension = Suspension::of($member->refresh());
+        $this->assertNotNull($suspension);
+        $this->assertNull($suspension->until);
+    }
+
+    public function test_a_length_outside_the_list_is_refused(): void
+    {
+        config()->set('magic-starter.suspensions.lengths', [7, 30]);
+        $member = $this->member();
+        $page = Livewire::actingAs($this->staff())->test(EditUser::class, ['record' => $member->getKey()]);
+
+        foreach (['8', 'forever', 'keep'] as $length) {
+            $page->callAction('suspend', ['reason' => 'spam', 'length' => $length])
+                ->assertHasActionErrors(['length']);
+            $page->unmountAction();
+        }
+
+        $this->assertNull(Suspension::of($member->refresh()));
+    }
+
+    public function test_a_running_suspension_with_another_end_is_saved_without_losing_it(): void
+    {
+        config()->set('magic-starter.suspensions.lengths', [7, 30]);
+        $member = $this->suspended();
+        $member->forceFill(['suspended_until' => '2030-03-15 08:30:00'])->save();
+
+        Livewire::actingAs($this->staff())->test(EditUser::class, ['record' => $member->getKey()])
+            ->mountAction('suspend')
+            ->assertActionDataSet(['length' => 'keep', 'reason' => 'spam'])
+            ->setActionData(['note' => 'Read again.'])
+            ->callMountedAction()
+            ->assertHasNoActionErrors();
+
+        $this->assertSame('2030-03-15T08:30:00Z', Suspension::of($member->refresh())?->toArray()['until']);
+        $this->assertSame('Read again.', $member->getAttribute('suspension_note'));
+    }
+
+    public function test_a_running_suspension_without_an_end_stays_without_one(): void
+    {
+        config()->set('magic-starter.suspensions.lengths', [7, 30]);
+        $member = $this->suspended();
+
+        Livewire::actingAs($this->staff())->test(EditUser::class, ['record' => $member->getKey()])
+            ->mountAction('suspend')
+            ->assertActionDataSet(['length' => 'keep'])
+            ->callMountedAction()
+            ->assertHasNoActionErrors();
+
+        $this->assertNull(Suspension::of($member->refresh())?->until);
+    }
+
     public function test_staff_lift_from_the_users_page(): void
     {
         Event::fake([AdminActionPerformed::class]);
