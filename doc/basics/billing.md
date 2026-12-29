@@ -22,6 +22,8 @@ One entitlement sold on two rails, Stripe through Cashier and the App Store and 
   - [Store transactions](#store-transactions)
   - [Sandbox allowlist](#sandbox-allowlist)
   - [Stripe test mode](#stripe-test-mode)
+- [Sales Record](#sales-record)
+  - [Deleted accounts](#deleted-accounts)
 - [Agent Commands](#agent-commands)
 - [Audit Log](#audit-log)
 - [Admin Panel](#admin-panel)
@@ -40,6 +42,7 @@ One entitlement sold on two rails, Stripe through Cashier and the App Store and 
 | Describe | Fill `billing.tier_order`, `billing.tiers` and `billing.products`. | [The Catalogue](#the-catalogue) |
 | Apply | `php artisan billing:manifest` prints what Stripe, the stores and RevenueCat must hold. | [Agent Commands](#agent-commands) |
 | Check | `php artisan billing:doctor` verifies the setup. | [Agent Commands](#agent-commands) |
+| Record | Optional: add `Features::salesRecord()` and the package keeps every sale and refund with its amount. | [Sales Record](#sales-record) |
 | Serve | The client reads `billing`, `billing/plans` and posts `billing/checkout`, `billing/swap` and `billing/cancel`. | [Endpoints](#endpoints) |
 
 The boot validates the catalogue and throws a `LogicException` naming the key, product or tier when it could sell the wrong thing.
@@ -718,7 +721,9 @@ The `billing:reconcile` schedule heals a dropped delivery. Its cadence is `daily
 <a name="store-transactions"></a>
 ### Store transactions
 
-The entitlement says what a billable may use now. It keeps no transaction id and no price, and a one-off purchase grants no tier at all. An application that needs the purchases themselves (a history, a credit balance, a revenue figure) binds `Contracts\RecordsStoreTransaction`. The package calls it with one `Support\StoreTransaction` per verified App Store or Google Play purchase and per refund. The default discards them, and the package ships no table.
+The entitlement says what a billable may use now. It keeps no transaction id and no price, and a one-off purchase grants no tier at all. An application that acts on the purchases themselves (a credit balance, say) binds `Contracts\RecordsStoreTransaction`. The package calls it with one `Support\StoreTransaction` per verified App Store or Google Play purchase and per refund. The default discards them and this contract has no table of its own. For a history of the money, Stripe's included, the package can keep the [sales record](#sales-record) itself; your recorder is called the same way with it on or off.
+
+`StoreTransaction` also carries `taxShare` and `commissionShare` (the fractions RevenueCat estimates from `tax_percentage` and `commission_percentage`, null when it sends none) and `trialConversion`, true for the renewal that ends a free trial (`is_trial_conversion`).
 
 ```php
 use AnilcanCakir\MagicStarter\Contracts\RecordsStoreTransaction;
@@ -844,6 +849,70 @@ MAGIC_STARTER_BILLING_STRIPE_TEST_EMAILS=reviewer@example.com,qa@example.com
 - Cancel and the billing portal are never gated: a customer who already holds a subscription can always leave it.
 - With an empty list on a guarded server, every checkout and swap is refused.
 - `billing:doctor` reports `stripe.test_mode`: silent without a Stripe secret, `ok` on a live key, `ok` on a test key in `local` or `testing`, a `warning` on a guarded server with an empty list (naming the environment and the variable above), and `ok` with the number of entries otherwise. The addresses are never printed.
+
+---
+
+<a name="sales-record"></a>
+## Sales Record
+
+With `sales-record` on, the package keeps one row per sale and refund in `billing_sales`, from the App Store, Google Play and Stripe, so a money figure needs no purchase table of your own. It is off by default and needs `billing`.
+
+```php
+// config/magic-starter.php
+'features' => [
+    Features::billing(),
+    Features::salesRecord(),
+],
+```
+
+1. Publish the migration with `php artisan magic-starter:install --features=sales-record`, or copy `create_billing_sales_table.php` from `vendor/anilcancakir/magic-starter-laravel/database/migrations/` into `database/migrations/`, and run `php artisan migrate` **before** the feature is on in production. Without the table a store job fails and a Stripe delivery answers 500, its entitlement write rolled back with it; `billing:doctor` reports it as `schema.billing_sales`.
+2. On Stripe, subscribe the webhook endpoint to `invoice.payment_succeeded`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `refund.created`, `refund.updated` and `refund.failed`, and add them to `cashier.webhook.events`. `billing:doctor --remote` names the missing ones. A store-only application needs none of them.
+3. The store rows need nothing beyond the [RevenueCat webhook](#revenuecat-webhook) and the `billing:reconcile` schedule.
+
+Read it through `MagicStarter::billingSaleModel()`, which `MagicStarter::useBillingSaleModel()` or `magic-starter.models.billing_sale` points at your own subclass.
+
+| Column | Meaning |
+|:-------|:--------|
+| `billable_type`, `billable_id` | Who the money is about. |
+| `provider` | `stripe`, `app_store` or `play_store`. |
+| `product_id`, `product_key` | The store product id or Stripe price id, and the catalogue key when the catalogue lists it. A Stripe one-off Checkout payment names no price, so both are null. |
+| `kind` | `first_purchase`, `renewal`, `one_off_purchase`, `refund`, `trial_started`, `trial_converted` or `auto_renew_off`. |
+| `gross_minor`, `currency` | What was paid, or on a refund what was given back, never negative, in the minor unit `Support\Currency::exponent()` names. Both null when unknown, and on a row that moved no money. |
+| `tax_minor` | The tax a Stripe invoice or session carries, in the same unit. |
+| `tax_share`, `commission_share` | Fractions of the gross between 0 and 1: what RevenueCat estimates for a store, and for Stripe the tax share of the invoice. Null when the provider sends none. |
+| `sandbox` | A test nobody paid for. Keep it out of every total. |
+| `occurred_at` | When it happened. |
+| `transaction_id`, `event_id` | The provider's transaction id, and its event id when there was one. |
+| `record_key` | What the row is, unique: `<provider>:<purchase or refund or trial_started or auto_renew_off>:<id>`. |
+
+What writes a row:
+
+| Source | Row |
+|:-------|:----|
+| RevenueCat `INITIAL_PURCHASE`, `RENEWAL`, `NON_RENEWING_PURCHASE` with a price | `first_purchase`, `renewal` or `one_off_purchase`; `trial_converted` when `is_trial_conversion` is true. |
+| RevenueCat `INITIAL_PURCHASE` with `period_type` `TRIAL` | `trial_started`, no amount. |
+| RevenueCat `CANCELLATION` that is a refund | `refund`. |
+| RevenueCat `CANCELLATION` with `cancel_reason` `UNSUBSCRIBE` or `COMMITMENT_UNSUBSCRIBE` | `auto_renew_off`, no amount. Other reasons (a failed charge, a price increase, your own cancel) write nothing. |
+| A `billing:reconcile` sweep | `one_off_purchase` for a purchase no delivery brought. |
+| Stripe `invoice.payment_succeeded` above zero | `first_purchase` for `subscription_create`, `renewal` for a cycle or a change, else `one_off_purchase`. |
+| Stripe Checkout in `payment` mode, once paid | `one_off_purchase`. A session that makes an invoice is left to the invoice. |
+| Stripe `refund.created` or `refund.updated` that `succeeded` | `refund`, one row per Stripe refund, so a partial refund is its own row. `refund.failed` takes it back. |
+
+The store rows follow the rules of [store transactions](#store-transactions): the same sandbox, family sharing and other-rail rules, at least once and in no order, so a delivery that comes twice, a retried job and every sweep write one row. A later delivery fills in what a row did not know (a price, a tax share) and never replaces what it did, and a transaction keeps the billable it was first recorded for. RevenueCat reports a refund only for the latest period of a subscription, so the refund of an earlier one never arrives. The field names are the ones in RevenueCat's [event types and fields](https://www.revenuecat.com/docs/integrations/webhooks/event-types-and-fields).
+
+A refund made with the panel's **Refund** action arrives from Stripe like any other and is one row, which names the invoice. A refund made elsewhere names the payment intent, which is what a one-off sale's row names.
+
+Limits:
+
+- Stripe's invoice does not say that it ends a trial, so the first paid cycle after a Stripe trial is a `renewal`, and Stripe writes no `trial_started` or `auto_renew_off` row.
+- A PaymentIntent your own code confirms directly, outside Checkout and invoices, is not recorded.
+- Nothing is recorded before the feature was on: the record is not backfilled.
+
+### Deleted accounts
+
+As in `billing_events`, `billable_type` and `billable_id` carry no foreign key, so deleting a user or team keeps its rows. They hold no name, address or email: once the account is gone, a row names it by key alone. A delivery about an account that no longer exists changes no entitlement and writes no row, except a Stripe refund of a transaction already on record.
+
+No route of the API answers the record, and no amount from it is logged. The panel lists it under **Sales**, read-only, to the admins the [billing authorization](#billing-authorization) rule allows.
 
 ---
 
@@ -1074,6 +1143,7 @@ A hidden action cannot be mounted or called, so the check also holds against a c
 
 The plugin registers two read-only resources while billing is on, under the keys `billing_events` and `webhook_deliveries`, which `MagicStarterPlugin::resource()` can replace like any other. Every panel admin sees them; the [billing authorization](#billing-authorization) list governs the billing actions only.
 
+- **Sales** lists the [sales record](#sales-record) while `sales-record` is on, under the key `billing_sales`, to the admins the billing authorization rule allows and nobody else.
 - **Billing events** lists `billing_events` with its filters (type, source, provider, date range) and a view page with the properties. A row is a reading and is never edited or deleted from the panel; retention is the [prune command](#logs-and-retention)'s job.
 - **Webhook deliveries** lists the `processed_webhook_events` claims. The table has no provider column, so RevenueCat is derived from the claim prefix and everything else is Stripe. The view page lists the billing events recorded under the **delivery id**. That join has limits: a delivery that changed nothing has no rows, and rows keyed on a Checkout session or a Stripe subscription id (`checkout_started`, `trial_recorded`) never join.
 
@@ -1127,6 +1197,8 @@ Code that builds on the package internals changes in these places:
 | Adding campaigns without `checkout.session.completed` on the Stripe webhook | Cashier's default events do not include it, so campaigns still discount but the redemption count stays at zero with nothing failing. Add the event to the endpoint. |
 | Setting `REVENUECAT_SECRET_API_KEY` without `REVENUECAT_WEBHOOK_SECRET` | The webhook route is withheld and the install command refuses. Set the secret, or unset the key to run the card rail alone. |
 | Accepting sandbox purchases in production | Leave `billing.revenuecat.accept_sandbox` `false` there. |
+| Turning on `sales-record` before `billing_sales` is migrated | Migrate first. Until then store jobs fail and Stripe deliveries answer 500. |
+| Summing `gross_minor` across every row | Subtract `refund` rows, leave `sandbox` rows out and never add two currencies. |
 
 <a name="related-documentation"></a>
 ## Related Documentation

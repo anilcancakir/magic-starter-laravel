@@ -156,7 +156,7 @@ Each package resource names its own group and place, from `AdminNavigationGroup`
 |-------|-------------------|
 | Customers | Users, Teams |
 | Support | Support inbox, Feedback |
-| Billing | Subscriptions, Manual plans, Campaigns, Billing events, Webhook deliveries |
+| Billing | Subscriptions, Manual plans, Campaigns, Sales, Billing events, Webhook deliveries |
 | AI | AI runs, AI prompts, AI models |
 | Communication | Releases, Newsletter subscribers, Announcements |
 | Operations | Audit trail, Remote switches, then the Horizon, Pulse, Telescope and Sentry links |
@@ -188,6 +188,7 @@ Every resource sits behind the feature that owns its data.
 | Teams | Rename; delete; add, re-role and remove members; make a member the owner; invite, resend and cancel invitations | `teams` |
 | Subscriptions | Read every customer a billing rail has touched, whether it was a card, an App Store or Google Play purchase or a manual plan, with its plan, status, rail, store product and period end; filter by plan, status and rail; open a row's Billing tab to grant, revoke, cancel, resume, refund or sync; run "Reconcile now"; "Grant a plan" to a customer picked by name or email | `billing` |
 | Manual plans | Read every [manual grant](billing.md#manual-grants), open or ended; "Grant a plan" to a customer picked by name or email (revoke stays on the customer's Billing tab) | `billing` |
+| Sales | Read the [sales record](billing.md#sales-record): each sale, refund, started trial and switched-off auto-renew with its amount, provider and billable. Read-only, and only for the admins the [billing authorization](billing.md#billing-authorization) rule allows | `sales-record` and `billing` |
 | Newsletter subscribers | Read the list and each row's consent record; deactivate an active subscriber; export CSV | `newsletter-subscription` |
 | Audits | List and view | `audit` |
 | Announcements | Create and edit a time-boxed [notice](announcements.md): text per locale, severity, audience, platforms and window. Deleting withdraws it and keeps the row, which stays readable through the trashed filter | `announcements` |

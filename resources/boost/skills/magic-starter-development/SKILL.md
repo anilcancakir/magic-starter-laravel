@@ -95,6 +95,7 @@ MagicStarter::useTeamModel(\App\Models\Team::class);
 | Email OTP | `Features::hasEmailOtpFeatures()` | `email-otp` |
 | Timezones | `Features::hasTimezoneFeatures()` | `timezones` |
 | Billing | `Features::hasBillingFeatures()` | `billing` |
+| Sales record | `Features::hasSalesRecordFeatures()` | `sales-record` |
 | Local trial and earned months | `Features::hasPlanTimeFeatures()` | `plan-time` |
 | Audit trail | `Features::hasAuditFeatures()` | `audit` |
 | Releases | `Features::hasReleaseFeatures()` | `releases` |
