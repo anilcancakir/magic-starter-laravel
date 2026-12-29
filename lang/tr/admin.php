@@ -36,6 +36,7 @@ return [
         'set_up_heading' => 'İki adımlı doğrulamayı kur',
         'set_up_description' => 'Devam etmek için siz olduğunuzu doğrulayın.',
         'replace_description' => 'Devam ettiğiniz anda mevcut doğrulayıcınız ve kurtarma kodlarınız geçersiz olur.',
+        'replace_required_description' => 'Devam ettiğiniz anda mevcut doğrulayıcınız ve kurtarma kodlarınız geçersiz olur; yenisini sonraki sayfada kurarsınız.',
         'password' => 'Mevcut şifre',
         'current_code' => 'Doğrulama uygulamanızdaki kod',
         'continue' => 'Devam',

@@ -194,9 +194,11 @@ class TwoFactorAuthentication implements MultiFactorAuthenticationProvider
             ->icon(Heroicon::OutlinedLockClosed)
             ->modalWidth(Width::Large)
             ->modalHeading($this->text('set_up_heading'))
-            ->modalDescription(fn (): string => $this->text(
-                $this->isEnabled($this->user()) ? 'replace_description' : 'set_up_description',
-            ))
+            ->modalDescription(fn (): string => $this->text(match (true) {
+                ! $this->isEnabled($this->user()) => 'set_up_description',
+                $this->isRequired() => 'replace_required_description',
+                default => 'replace_description',
+            }))
             ->schema(fn (): array => $this->getProofComponents($this->user()))
             ->mountUsing(function (Action $action, Schema $schema): void {
                 if (! $this->canProve($this->user())) {
@@ -212,6 +214,15 @@ class TwoFactorAuthentication implements MultiFactorAuthenticationProvider
 
                 // Checked again here: a crafted call can reach the submit without the mount.
                 if (! $this->canProve($user)) {
+                    return;
+                }
+
+                // A required panel's middleware guards this page's requests too, so the confirm step could
+                // not arrive once the old factor is off: start over on the page that middleware leaves open.
+                if ($this->isEnabled($user) && $this->isRequired()) {
+                    app(DisablesTwoFactorAuthentication::class)->disable($user);
+                    redirect(Filament::getSetUpRequiredMultiFactorAuthenticationUrl());
+
                     return;
                 }
 
@@ -404,13 +415,21 @@ class TwoFactorAuthentication implements MultiFactorAuthenticationProvider
     }
 
     /**
+     * Whether the account can give the proof for every step the set-up will ask of it.
+     *
      * @param  mixed  $user  a user model carrying TwoFactorAuthenticatable
      */
     protected function canProve(mixed $user): bool
     {
+        // A required panel turns the old factor off before the new set-up, so its code proves only once.
         return UserPassword::isSet($user)
             || (bool) ($user->is_guest ?? false)
-            || $this->isEnabled($user);
+            || ($this->isEnabled($user) && ! $this->isRequired());
+    }
+
+    protected function isRequired(): bool
+    {
+        return Filament::getCurrentOrDefaultPanel()->isMultiFactorAuthenticationRequired();
     }
 
     /**

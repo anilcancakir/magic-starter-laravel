@@ -14,6 +14,7 @@ use Filament\Auth\Pages\EditProfile;
 use Filament\Auth\Pages\Login;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Route;
 use Livewire\Livewire;
 
 /**
@@ -323,6 +324,47 @@ class TwoFactorSetUpTest extends FilamentTestCase
 
         // What the page's Continue button waits for.
         $this->assertTrue($page->instance()->isEnabled());
+        $this->assertTrue($user->fresh()->hasEnabledTwoFactorAuthentication());
+    }
+
+    public function test_replacing_on_a_required_panel_continues_on_the_set_up_page(): void
+    {
+        // Filament's middleware stops every later request of a guarded page once the factor is off,
+        // so the confirm step could not arrive from the profile page.
+        Filament::getPanel('admin')->multiFactorAuthentication([TwoFactorAuthentication::make()], isRequired: true);
+        Route::get('set-up', static fn (): string => '')->name(
+            Filament::getPanel('admin')->getSetUpRequiredMultiFactorAuthenticationRouteName(),
+        );
+        Route::getRoutes()->refreshNameLookups();
+
+        $user = $this->adminUser(twoFactor: true);
+        $this->actingAs($user);
+
+        Livewire::test(EditProfile::class)
+            ->callAction($this->action('setUpTwoFactor'))
+            ->assertHasActionErrors(['password'])
+            ->assertNoRedirect();
+
+        Livewire::test(EditProfile::class)
+            ->callAction($this->action('setUpTwoFactor'), ['password' => self::PASSWORD])
+            ->assertRedirect(url('set-up'));
+
+        $this->assertFalse($user->fresh()->hasEnabledTwoFactorAuthentication());
+    }
+
+    public function test_an_account_without_a_password_cannot_replace_on_a_required_panel(): void
+    {
+        Filament::getPanel('admin')->multiFactorAuthentication([TwoFactorAuthentication::make()], isRequired: true);
+
+        $user = $this->adminUser(twoFactor: true, attributes: ['password' => null]);
+        $this->actingAs($user);
+
+        // Once the old factor is off it has nothing left to prove with on the set-up page.
+        Livewire::test(EditProfile::class)
+            ->mountAction($this->action('setUpTwoFactor'))
+            ->assertActionNotMounted()
+            ->assertNotified(__('magic-starter::admin.two_factor.no_proof'));
+
         $this->assertTrue($user->fresh()->hasEnabledTwoFactorAuthentication());
     }
 

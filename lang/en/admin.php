@@ -36,6 +36,7 @@ return [
         'set_up_heading' => 'Set up two-factor authentication',
         'set_up_description' => 'Confirm it is you to continue.',
         'replace_description' => 'Your current authenticator and recovery codes stop working as soon as you continue.',
+        'replace_required_description' => 'Your current authenticator and recovery codes stop working as soon as you continue, and you set the new one up on the next page.',
         'password' => 'Current password',
         'current_code' => 'Code from your authenticator app',
         'continue' => 'Continue',
