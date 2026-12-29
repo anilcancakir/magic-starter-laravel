@@ -383,6 +383,8 @@ class StripeWebhookController extends CashierWebhookController
         // 2. The tax the invoice carries, and the price of its first line that charged.
         $taxes = $object['total_taxes'] ?? $object['total_tax_amounts'] ?? [];
         $tax = is_array($taxes) && $taxes !== [] ? (int) array_sum(array_column($taxes, 'amount')) : null;
+        // A mid-cycle change can credit more tax than it charges: that is no tax in what was paid.
+        $tax = $tax !== null && $tax >= 0 ? $tax : null;
         $total = $object['total'] ?? null;
         $priceId = null;
 
@@ -569,7 +571,8 @@ class StripeWebhookController extends CashierWebhookController
     {
         $invoice = $object['metadata']['invoice'] ?? null;
 
-        if (is_string($invoice)) {
+        // The metadata is free text of the application too, so only a Stripe invoice id counts.
+        if (is_string($invoice) && str_starts_with($invoice, 'in_')) {
             return $invoice;
         }
 

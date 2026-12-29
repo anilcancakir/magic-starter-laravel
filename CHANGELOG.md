@@ -10,6 +10,10 @@ All notable changes to this project will be documented in this file.
 - **Staff can set their second factor up in the admin panel.** With `two-factor-authentication` on, the panel's profile page, and the set-up page of a panel that requires a second factor, set up an authenticator (QR code, key and a confirming code), show and renew the recovery codes and turn it off, through the package's two-factor contracts and with the proof the API asks for. **A factor set up there is also asked at the API sign-in**, so if your client has no two-factor challenge screen, add one before staff use it. A panel that configures its own multi-factor providers without `TwoFactorAuthentication` is unchanged. (`src/Filament/Auth/TwoFactorAuthentication.php`, `lang/*/admin.php`, `doc/basics/two-factor-authentication.md`)
 - **Suspensions can be held to fixed lengths.** With `suspensions.lengths` set to a list of days, `null` for no end (`[7, 30, null]`), the panel's suspend form shows that choice instead of a date picker and the server refuses any other value. A running suspension with another end can be saved without losing it. `null`, the default, keeps the picker, and `SuspendsUsers` is unchanged. (`src/Filament/Actions/SuspendUserAction.php`, `config/magic-starter.php`, `doc/guides/account-suspension.md`)
 
+### Changed
+
+- **`StripeWebhookController` has four new handlers, which a subclass of yours may already define.** They are `handleCheckoutSessionAsyncPaymentSucceeded`, `handleRefundCreated`, `handleRefundUpdated` and `handleRefundFailed`, each `protected function (array $payload): Response`. If your subclass has one of them, give it the `: Response` return type before you update, whether or not `sales-record` is on, or PHP refuses the class and every Stripe delivery fails. Call the parent method in it if you turn the feature on. (`src/Http/Controllers/StripeWebhookController.php`, `doc/basics/billing.md`)
+
 ## [1.15.0] - 2026-12-27
 
 ### Added

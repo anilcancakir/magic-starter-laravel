@@ -869,6 +869,8 @@ With `sales-record` on, the package keeps one row per sale and refund in `billin
 2. On Stripe, subscribe the webhook endpoint to `invoice.payment_succeeded`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `refund.created`, `refund.updated` and `refund.failed`, and add them to `cashier.webhook.events`. `billing:doctor --remote` names the missing ones. A store-only application needs none of them.
 3. The store rows need nothing beyond the [RevenueCat webhook](#revenuecat-webhook) and the `billing:reconcile` schedule.
 
+A subclass of `StripeWebhookController` that already has a `handleCheckoutSessionAsyncPaymentSucceeded`, `handleRefundCreated`, `handleRefundUpdated` or `handleRefundFailed` of its own declares it `protected` or `public` with `(array $payload): Response`, whether or not the feature is on, or PHP refuses the class and every delivery fails. Call the parent method in it, or the record misses that event.
+
 Read it through `MagicStarter::billingSaleModel()`, which `MagicStarter::useBillingSaleModel()` or `magic-starter.models.billing_sale` points at your own subclass.
 
 | Column | Meaning |
@@ -878,7 +880,7 @@ Read it through `MagicStarter::billingSaleModel()`, which `MagicStarter::useBill
 | `product_id`, `product_key` | The store product id or Stripe price id, and the catalogue key when the catalogue lists it. A Stripe one-off Checkout payment names no price, so both are null. |
 | `kind` | `first_purchase`, `renewal`, `one_off_purchase`, `refund`, `trial_started`, `trial_converted` or `auto_renew_off`. |
 | `gross_minor`, `currency` | What was paid, or on a refund what was given back, never negative, in the minor unit `Support\Currency::exponent()` names. Both null when unknown, and on a row that moved no money. |
-| `tax_minor` | The tax in what was paid, from a Stripe invoice or session, in the same unit. Where a customer's credit balance covered part of an invoice, the tax covers the paid part. |
+| `tax_minor` | The tax in what was paid, from a Stripe invoice or session, in the same unit. Where a customer's credit balance covered part of an invoice, the tax covers the paid part. Null when a change of plan credited more tax than it charged. |
 | `tax_share`, `commission_share` | Fractions of the gross between 0 and 1: what RevenueCat estimates for a store, and for Stripe the tax share of the invoice. Null when the provider sends none. |
 | `sandbox` | A test nobody paid for. Keep it out of every total. |
 | `occurred_at` | When it happened. |
@@ -906,6 +908,9 @@ Limits:
 
 - Stripe's invoice does not say that it ends a trial, so the first paid cycle after a Stripe trial is a `renewal`, and Stripe writes no `trial_started` or `auto_renew_off` row.
 - A PaymentIntent your own code confirms directly (Cashier's `charge()`, say), outside Checkout and invoices, is not recorded, and neither is its refund.
+- A one-off Checkout session of your own with `invoice_creation` is one row only if Stripe has put the invoice on the session by `checkout.session.completed`. Complete one in test mode before you rely on it: a session that arrives without its invoice is written under its payment intent, and the invoice's own event then adds a second row.
+- A lost dispute (chargeback) writes no row, so a total overstates what you kept by it.
+- A restricted Stripe key needs read access to invoice payments, Checkout sessions and payment intents. Without it a refund made outside the panel fails until Stripe stops retrying.
 - A refund is recorded when it happens, so one that returns money from before the feature was on stands in the record without its sale.
 - A store refund that Apple later reverses (`REFUND_REVERSED`) keeps its `refund` row, as [store transactions](#store-transactions) keep the refund time.
 - Nothing is recorded before the feature was on: the record is not backfilled.

@@ -221,6 +221,18 @@ class StripeSaleRecordTest extends TestCase
         $this->assertSame(0.166667, $sale->tax_share);
     }
 
+    public function test_an_invoice_whose_tax_is_a_net_credit_keeps_no_tax(): void
+    {
+        // A mid-cycle change credits a taxed plan and charges an untaxed one.
+        $this->deliver('invoice.payment_succeeded', $this->invoice(['total_taxes' => [['amount' => -200]]]))
+            ->assertOk();
+
+        $sale = BillingSale::query()->sole();
+        $this->assertSame(1200, $sale->gross_minor);
+        $this->assertNull($sale->tax_minor);
+        $this->assertNull($sale->tax_share);
+    }
+
     public function test_partial_refunds_are_rows_of_their_own(): void
     {
         $this->deliver('checkout.session.completed', $this->checkoutSession());
@@ -277,6 +289,17 @@ class StripeSaleRecordTest extends TestCase
             ['type' => 'payment_intent', 'payment_intent' => 'pi_1'],
             $this->stripe->requestsTo('get', '/v1/invoice_payments')[0]['params']['payment'],
         );
+    }
+
+    public function test_an_invoice_number_of_the_application_is_not_taken_for_the_sale(): void
+    {
+        $this->deliver('checkout.session.completed', $this->checkoutSession());
+
+        $this->deliver('refund.created', $this->refund('re_1', 500, ['metadata' => ['invoice' => 'INV-1042']]))
+            ->assertOk();
+
+        $refund = BillingSale::query()->where('kind', BillingSaleKind::REFUND)->sole();
+        $this->assertSame('pi_1', $refund->transaction_id);
     }
 
     public function test_a_refund_that_arrives_before_its_checkout_sale_is_recorded(): void
