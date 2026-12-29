@@ -532,7 +532,7 @@ One answer for a wrong, expired, used or replaced token and for an address witho
 
 Resets the user's password using the token from the email.
 
-A reset signs the account out everywhere: every API token is revoked, an approved [device code](device-code-sign-in.md) that was not exchanged yet is deleted, and every sign-in still under way ends. The person signs in again on each device with the new password. A password change by a signed-in user leaves the other sessions alone, unless [`pending-email`](profile.md#pending-email-change) is on: then it ends them. With the feature on, a reset also drops a pending email change. With `phone-otp` on, a reset of an account whose address was never proven removes its phone number, and the person adds it again from the profile.
+A reset signs the account out everywhere: every API token is revoked, an approved [device code](device-code-sign-in.md) that was not exchanged yet is deleted, and every sign-in still under way ends. The person signs in again on each device with the new password. A password change by a signed-in user leaves the other sessions alone, unless [`pending-email`](profile.md#pending-email-change) is on: then it ends them. With the feature on, a reset also drops a pending email change. A reset of an account whose address was never proven (`email_verified_at` empty on a model that implements `MustVerifyEmail`) also removes every linked provider and, with `phone-otp` on, the phone number; the person adds them again from the profile. A guest that saved an email address becomes a registered account: `is_guest` is cleared, its `device_id` is released and `GuestConverted` is dispatched.
 
 **Endpoint:** `POST {prefix}/auth/reset-password`
 

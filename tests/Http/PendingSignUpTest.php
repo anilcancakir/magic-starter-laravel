@@ -7,6 +7,7 @@ use AnilcanCakir\MagicStarter\Actions\CreateUser;
 use AnilcanCakir\MagicStarter\Console\PrunePendingSignUpsCommand;
 use AnilcanCakir\MagicStarter\Contracts\CompletesPendingSignUps;
 use AnilcanCakir\MagicStarter\Contracts\CreatesUsers;
+use AnilcanCakir\MagicStarter\Events\GuestConverted;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
@@ -763,6 +764,37 @@ final class PendingSignUpTest extends TestCase
 
         $this->assertTrue(Hash::check('Brand-New-123', $user->refresh()->password));
         $this->assertSame($expected, $user->phone);
+    }
+
+    public function test_a_reset_turns_a_guest_into_an_account_of_the_mailbox_owner(): void
+    {
+        Event::fake([GuestConverted::class]);
+        config(['magic-starter.features' => [
+            ...config('magic-starter.features'),
+            Features::phoneOtp(),
+            Features::guestAuth(),
+        ]]);
+        $user = $this->makeUser('ada@example.com', [
+            'phone' => '+905551112233',
+            'email_verified_at' => null,
+            'password' => null,
+            'is_guest' => true,
+            'device_id' => 'device-1',
+        ]);
+
+        $this->postJson('/auth/reset-password', [
+            'token' => Password::broker()->createToken($user),
+            'email' => 'ada@example.com',
+            'password' => 'Brand-New-123',
+            'password_confirmation' => 'Brand-New-123',
+        ])->assertOk();
+
+        $user->refresh();
+        $this->assertTrue(Hash::check('Brand-New-123', $user->password));
+        $this->assertFalse((bool) $user->is_guest);
+        $this->assertNull($user->device_id);
+        $this->assertNull($user->phone);
+        Event::assertDispatchedTimes(GuestConverted::class, 1);
     }
 
     public function test_an_unknown_address_and_a_bad_token_get_one_422(): void

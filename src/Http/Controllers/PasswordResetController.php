@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Http\Controllers;
 
+use AnilcanCakir\MagicStarter\Actions\Concerns\PromotesGuests;
 use AnilcanCakir\MagicStarter\Contracts\CompletesPendingSignUps;
 use AnilcanCakir\MagicStarter\Contracts\RevokesApiTokens;
 use AnilcanCakir\MagicStarter\Enums\DeviceCodeStatus;
@@ -19,6 +20,7 @@ use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Response;
@@ -33,6 +35,8 @@ use function Illuminate\Support\defer;
  */
 class PasswordResetController
 {
+    use PromotesGuests;
+
     /**
      * Send a password reset link to the given user.
      *
@@ -80,8 +84,10 @@ class PasswordResetController
      * Reset the user's password.
      *
      * A completed reset proves control of the mailbox, so it signs every device
-     * out and severs the provider links that mailbox's owner never confirmed.
-     * With `pending-email` on it also drops a pending email change.
+     * out and severs the provider links that mailbox's owner never confirmed:
+     * on an account whose address was never proven, every link. A guest that
+     * gained the address becomes a registered account. With `pending-email` on
+     * it also drops a pending email change.
      *
      * Every refusal is the one the check gives, whatever the broker calls it.
      */
@@ -98,7 +104,13 @@ class PasswordResetController
                 function (mixed $user, string $password) use ($unconfirmedLinks): void {
                     $hash = Hash::make($password);
 
-                    SignInStamp::guard($user, function (Model $locked) use ($user, $hash): void {
+                    $severed = SignInStamp::guard($user, function (
+                        Model $locked,
+                    ) use ($user, $hash, $unconfirmedLinks): Collection {
+                        // Read off the column: the package's `hasVerifiedEmail()` answers yes for every guest.
+                        $isUnproven = $user instanceof MustVerifyEmail
+                            && $locked->getAttribute('email_verified_at') === null;
+
                         // A pending change started since the broker loaded the user has to be seen to be dropped.
                         if (Features::hasPendingEmailFeatures()) {
                             $user->setRawAttributes($locked->getAttributes(), sync: true);
@@ -110,15 +122,15 @@ class PasswordResetController
                         ])->setRememberToken(Str::random(60));
 
                         // On an account nobody proved, the mailbox owner adds the number that signs in.
-                        if (Features::hasPhoneOtpFeatures()
-                            && $user instanceof MustVerifyEmail
-                            && ! $locked->getAttribute('is_guest')
-                            && $locked->getAttribute('email_verified_at') === null
-                        ) {
+                        if (Features::hasPhoneOtpFeatures() && $isUnproven) {
                             $user->forceFill(['phone' => null]);
                         }
 
                         $user->save();
+
+                        if ($user instanceof Authenticatable) {
+                            $this->promoteQualifyingGuest($user);
+                        }
 
                         // An approval nobody polled yet would still sign its device in.
                         if (Features::hasDeviceCodeFeatures()) {
@@ -128,16 +140,22 @@ class PasswordResetController
                                 ->delete();
                         }
 
-                        if ($user instanceof Authenticatable && method_exists($user, 'tokens')) {
+                        if (! $user instanceof Authenticatable) {
+                            return new Collection;
+                        }
+
+                        $links = $unconfirmedLinks->detach($user, withConfirmed: $isUnproven);
+
+                        if (method_exists($user, 'tokens')) {
                             app(RevokesApiTokens::class)->revoke($user);
                         }
+
+                        return $links;
                     });
 
-                    event(new PasswordReset($user));
+                    $unconfirmedLinks->revokeGrants($severed);
 
-                    if ($user instanceof Authenticatable) {
-                        $unconfirmedLinks->sever($user);
-                    }
+                    event(new PasswordReset($user));
                 },
             );
         } catch (AuthenticationException) {
