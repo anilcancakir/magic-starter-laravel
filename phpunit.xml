@@ -10,8 +10,8 @@
     </testsuites>
     <php>
         <!-- Each test's application boot leaves memory behind, so the peak grows with the suite:
-             about 500M at 3,500 tests on Laravel 13 and past 512M on Laravel 12. -->
-        <ini name="memory_limit" value="1G"/>
+             about 500M at 3,500 tests on Laravel 13, and past 1G at 6,200 once the coverage report is built. -->
+        <ini name="memory_limit" value="2G"/>
     </php>
     <source>
         <include>

@@ -31,6 +31,10 @@
 
 When the user has confirmed two-factor, a password login, a one-time code, a social sign-in or a sign-in handoff returns `{two_factor: true, two_factor_token}` instead of a token. The `two_factor_token` encrypts `user_id`, `expires_at` (now plus `two_factor.challenge_token_ttl` minutes, default `5`), `remember` (the sign-in's `remember_me`), `handoff` (a sign-in handoff issued it, so its guesses count apart) and `stamp` (`Support\SignInStamp`: a password reset or a claim of the account makes the challenge answer as expired). `POST auth/two-factor-challenge` decrypts it, checks the expiry and the stamp, resolves the user and accepts either a TOTP `code` (through `verifyOnce()`, so an observed code cannot sign in twice) or a `recovery_code`. On success it calls `createAuthToken()` with `remember` and returns the usual authenticated response.
 
+### The admin panel manages the same factor
+
+`Filament\Auth\TwoFactorAuthentication` sets the factor up, shows and renews the recovery codes and turns it off, on the panel's profile page and its required set-up page, through the four two-factor contracts. Every one of those steps asks for the password (or, for a password-less account, the current code); an account with neither sets it up in the app. A factor set up there is challenged at the API sign-in too: an app whose client has no challenge screen has to add one first. On a required panel, "set up again" from the profile turns the old factor off and continues on the set-up page.
+
 ### Config and storage
 
 - `two_factor_confirmed_at` is the gate: a secret with a null timestamp is an unfinished enrollment.

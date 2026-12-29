@@ -5,6 +5,7 @@ namespace AnilcanCakir\MagicStarter\Http\Controllers;
 use AnilcanCakir\MagicStarter\Contracts\WritesEntitlement;
 use AnilcanCakir\MagicStarter\Enums\BillingEventType;
 use AnilcanCakir\MagicStarter\Enums\BillingProvider;
+use AnilcanCakir\MagicStarter\Enums\BillingSaleKind;
 use AnilcanCakir\MagicStarter\Enums\BillingSource;
 use AnilcanCakir\MagicStarter\Enums\PlanStatus;
 use AnilcanCakir\MagicStarter\Features;
@@ -21,6 +22,7 @@ use AnilcanCakir\MagicStarter\Support\BillingRecipient;
 use AnilcanCakir\MagicStarter\Support\EntitlementWrite;
 use AnilcanCakir\MagicStarter\Support\MailLocale;
 use AnilcanCakir\MagicStarter\Support\ReadsBillableAttributes;
+use AnilcanCakir\MagicStarter\Support\SalesRecorder;
 use AnilcanCakir\MagicStarter\Support\StripePriceReader;
 use AnilcanCakir\MagicStarter\Support\StripeSubscriptionState;
 use AnilcanCakir\MagicStarter\Support\TeamKey;
@@ -135,10 +137,18 @@ use Symfony\Component\HttpFoundation\Response;
  * Cashier's default endpoint events do not include it, so an adopter adds it to
  * `cashier.webhook.events` (or the dashboard endpoint), and `billing:doctor
  * --remote` flags the endpoint that lacks it. A session whose
- * `client_reference_id` names a campaign leaves a `campaign_redeemed` row. This
- * is the one handler that may call Stripe, and only when the payload does not
- * carry the redeemed promotion code itself: a failed read-back throws, which
- * rolls the dedup claim back and lets Stripe's retry record it.
+ * `client_reference_id` names a campaign leaves a `campaign_redeemed` row. That
+ * calls Stripe only when the payload does not carry the redeemed promotion code
+ * itself: a failed read-back throws, which rolls the dedup claim back and lets
+ * Stripe's retry record it.
+ *
+ * ## The sales record reads Stripe for a refund the payload cannot place
+ *
+ * With `sales-record` on, a refund that names no invoice on a payment intent no
+ * row carries asks Stripe what the intent belongs to, and one that names no
+ * customer (API versions before 2026-07-29) with no row to take the billable
+ * from retrieves the intent. Both run inside {@see self::processOnce()}, so a
+ * failed read rolls the claim back and Stripe sends the refund again.
  */
 class StripeWebhookController extends CashierWebhookController
 {
@@ -154,6 +164,12 @@ class StripeWebhookController extends CashierWebhookController
      * pruned while its invoice is still open costs at most one more mail.
      */
     protected const PAYMENT_FAILED_MAIL_CLAIM = 'mail.payment_failed.';
+
+    /**
+     * The `processed_webhook_events` key that remembers a refund which failed, so a late or retried
+     * delivery of its success does not put it back on the sales record.
+     */
+    protected const FAILED_REFUND_CLAIM = 'sale.refund_failed.';
 
     /**
      * The provenance columns are decoded through the shared readers rather than
@@ -263,6 +279,7 @@ class StripeWebhookController extends CashierWebhookController
                 $this->eventAt($payload),
                 $payload['id'],
             );
+            $this->recordInvoiceSale($payload);
 
             return $response;
         });
@@ -271,9 +288,9 @@ class StripeWebhookController extends CashierWebhookController
     /**
      * Handle a completed Checkout Session.
      *
-     * Cashier has no handler for it, so this one only records a campaign
-     * redemption and writes no entitlement: the subscription events the same
-     * checkout produces do that.
+     * Cashier has no handler for it, so this one records a campaign redemption
+     * and, with the sales record on, a one-off payment. It writes no
+     * entitlement: the subscription events the same checkout produces do that.
      *
      * @param  array<string, mixed>  $payload
      */
@@ -281,9 +298,325 @@ class StripeWebhookController extends CashierWebhookController
     {
         return $this->processOnce($payload, function (array $payload): Response {
             $this->recordCampaignRedemption($payload);
+            $this->recordCheckoutSale($payload);
 
             return $this->successMethod();
         });
+    }
+
+    /**
+     * Handle the payment of a Checkout Session whose method settles later, a bank debit for example, which
+     * `checkout.session.completed` reports as unpaid. Only the sales record reads it.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    protected function handleCheckoutSessionAsyncPaymentSucceeded(array $payload): Response
+    {
+        if (! Features::hasSalesRecordFeatures()) {
+            return $this->successMethod();
+        }
+
+        return $this->processOnce($payload, function (array $payload): Response {
+            $this->recordCheckoutSale($payload);
+
+            return $this->successMethod();
+        });
+    }
+
+    /**
+     * Handle a refund Stripe created, from the panel, the dashboard or your own code alike. Only the sales
+     * record reads the three refund events: a refund moves no entitlement.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    protected function handleRefundCreated(array $payload): Response
+    {
+        return $this->keepRefund($payload);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    protected function handleRefundUpdated(array $payload): Response
+    {
+        return $this->keepRefund($payload);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    protected function handleRefundFailed(array $payload): Response
+    {
+        return $this->keepRefund($payload);
+    }
+
+    /**
+     * Write a paid invoice into the sales record. A zero invoice is no sale.
+     *
+     * Stripe's invoice does not say that it ends a trial, so the first paid cycle after one is a renewal.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    protected function recordInvoiceSale(array $payload): void
+    {
+        $object = $payload['data']['object'] ?? [];
+
+        if (! Features::hasSalesRecordFeatures() || ! is_array($object)) {
+            return;
+        }
+
+        // 1. Only money that arrived, for somebody this application bills.
+        $invoiceId = $object['id'] ?? null;
+        $amount = $object['amount_paid'] ?? null;
+        $currency = $object['currency'] ?? null;
+
+        if (! is_string($invoiceId) || ! is_int($amount) || $amount <= 0 || ! is_string($currency)) {
+            return;
+        }
+
+        $billable = $this->resolveBillable($object['customer'] ?? null);
+
+        if ($billable === null) {
+            return;
+        }
+
+        // 2. The tax the invoice carries, and the price of its first line that charged.
+        $taxes = $object['total_taxes'] ?? $object['total_tax_amounts'] ?? [];
+        $tax = is_array($taxes) && $taxes !== [] ? (int) array_sum(array_column($taxes, 'amount')) : null;
+        // A mid-cycle change can credit more tax than it charges: that is no tax in what was paid.
+        $tax = $tax !== null && $tax >= 0 ? $tax : null;
+        $total = $object['total'] ?? null;
+        $priceId = null;
+
+        foreach ((array) ($object['lines']['data'] ?? []) as $line) {
+            if (($line['amount'] ?? 0) > 0) {
+                $priceId = $line['pricing']['price_details']['price'] ?? $line['price']['id'] ?? null;
+
+                break;
+            }
+        }
+
+        $paidAt = $object['status_transitions']['paid_at'] ?? null;
+
+        // What a customer's credit balance covered was not paid, and neither was its tax.
+        $taxMinor = $tax !== null && is_int($total) && $total > $amount
+            ? (int) round($tax * $amount / $total)
+            : $tax;
+
+        app(SalesRecorder::class)->record(
+            kind: match ($object['billing_reason'] ?? null) {
+                'subscription_create' => BillingSaleKind::FIRST_PURCHASE,
+                'subscription_cycle', 'subscription_update', 'subscription_threshold' => BillingSaleKind::RENEWAL,
+                default => BillingSaleKind::ONE_OFF_PURCHASE,
+            },
+            billable: $billable,
+            provider: BillingProvider::STRIPE,
+            transactionId: $invoiceId,
+            occurredAt: is_int($paidAt) ? CarbonImmutable::createFromTimestamp($paidAt) : $this->eventAt($payload),
+            sandbox: ($payload['livemode'] ?? null) === false,
+            productId: is_string($priceId) ? $priceId : null,
+            grossMinor: $this->saleAmount($amount, $currency),
+            currency: strtoupper($currency),
+            taxMinor: $taxMinor === null ? null : $this->saleAmount($taxMinor, $currency),
+            taxShare: $tax !== null && is_int($total) && $total > 0 ? $tax / $total : null,
+            eventId: $payload['id'],
+        );
+    }
+
+    /**
+     * Write a one-off Checkout payment into the sales record.
+     *
+     * A subscription's session is left to its invoices. A payment session that makes an invoice is written
+     * under that invoice's id: Stripe sends such an invoice's `invoice.paid`, and may not send
+     * `invoice.payment_succeeded`, so both write the one row when both arrive.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    protected function recordCheckoutSale(array $payload): void
+    {
+        $object = $payload['data']['object'] ?? [];
+
+        if (! Features::hasSalesRecordFeatures() || ! is_array($object)) {
+            return;
+        }
+
+        $transactionId = $object['invoice'] ?? $object['payment_intent'] ?? null;
+        $amount = $object['amount_total'] ?? null;
+        $currency = $object['currency'] ?? null;
+
+        if (($object['mode'] ?? null) !== 'payment'
+            || ($object['payment_status'] ?? null) !== 'paid'
+            || ! is_string($transactionId)
+            || ! is_int($amount)
+            || $amount <= 0
+            || ! is_string($currency)
+        ) {
+            return;
+        }
+
+        $billable = $this->resolveBillable($object['customer'] ?? null);
+
+        if ($billable === null) {
+            return;
+        }
+
+        $tax = $object['total_details']['amount_tax'] ?? null;
+        $tax = is_int($tax) && $tax > 0 ? $tax : null;
+
+        app(SalesRecorder::class)->record(
+            kind: BillingSaleKind::ONE_OFF_PURCHASE,
+            billable: $billable,
+            provider: BillingProvider::STRIPE,
+            transactionId: $transactionId,
+            occurredAt: $this->eventAt($payload),
+            sandbox: ($payload['livemode'] ?? null) === false,
+            grossMinor: $this->saleAmount($amount, $currency),
+            currency: strtoupper($currency),
+            taxMinor: $tax === null ? null : $this->saleAmount($tax, $currency),
+            taxShare: $tax === null ? null : $tax / $amount,
+            eventId: $payload['id'],
+        );
+    }
+
+    /**
+     * Write a refund that succeeded into the sales record, one row per Stripe refund, and take the row back
+     * when Stripe says it failed.
+     *
+     * The row names what its sale's row names ({@see self::refundedTransaction()}), so a refund of money the
+     * record holds no sale for is not written.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    protected function keepRefund(array $payload): Response
+    {
+        if (! Features::hasSalesRecordFeatures()) {
+            return $this->successMethod();
+        }
+
+        return $this->processOnce($payload, function (array $payload): Response {
+            $object = $payload['data']['object'] ?? [];
+            $refundId = $object['id'] ?? null;
+
+            if (! is_string($refundId)) {
+                return $this->successMethod();
+            }
+
+            $status = $object['status'] ?? null;
+
+            if ($status === 'failed' || $status === 'canceled') {
+                ProcessedWebhookEvent::recordIfNew(self::FAILED_REFUND_CLAIM . $refundId, $payload['type']);
+                app(SalesRecorder::class)->forgetRefund(BillingProvider::STRIPE, $refundId);
+
+                return $this->successMethod();
+            }
+
+            $amount = $object['amount'] ?? null;
+            $currency = $object['currency'] ?? null;
+
+            if ($status !== 'succeeded'
+                || ! is_int($amount)
+                || ! is_string($currency)
+                || ProcessedWebhookEvent::query()->where('event_id', self::FAILED_REFUND_CLAIM . $refundId)->exists()
+            ) {
+                return $this->successMethod();
+            }
+
+            $transactionId = $this->refundedTransaction($object);
+
+            if ($transactionId === null) {
+                return $this->successMethod();
+            }
+
+            $created = $object['created'] ?? null;
+            $customer = $object['customer'] ?? null;
+            $intent = $object['payment_intent'] ?? null;
+
+            // A refund names its customer only from API 2026-07-29. A row on record supplies the billable
+            // without one; else the payment intent does.
+            if ($customer === null
+                && is_string($intent)
+                && ! app(SalesRecorder::class)->holds(BillingProvider::STRIPE, $transactionId)
+            ) {
+                $customer = Cashier::stripe()->paymentIntents->retrieve($intent)->customer;
+            }
+
+            app(SalesRecorder::class)->record(
+                kind: BillingSaleKind::REFUND,
+                billable: $this->resolveBillable($customer),
+                provider: BillingProvider::STRIPE,
+                transactionId: $transactionId,
+                occurredAt: is_int($created) ? CarbonImmutable::createFromTimestamp($created) : $this->eventAt($payload),
+                sandbox: ($payload['livemode'] ?? null) === false,
+                grossMinor: $this->saleAmount($amount, $currency),
+                currency: strtoupper($currency),
+                eventId: $payload['id'],
+                refundId: $refundId,
+            );
+
+            return $this->successMethod();
+        });
+    }
+
+    /**
+     * The transaction id of the sale a refund returns money from: the invoice the panel names in the refund's
+     * metadata, else what the payment intent belongs to. Null for a payment whose sale is never recorded, such
+     * as a charge the application made itself.
+     *
+     * A refund names no invoice, so one made outside the panel is looked up in Stripe, and only when no row
+     * names the payment intent already.
+     *
+     * @param  array<string, mixed>  $object
+     */
+    protected function refundedTransaction(array $object): ?string
+    {
+        $invoice = $object['metadata']['invoice'] ?? null;
+
+        // The metadata is free text of the application too, so only a Stripe invoice id counts.
+        if (is_string($invoice) && str_starts_with($invoice, 'in_')) {
+            return $invoice;
+        }
+
+        $intent = $object['payment_intent'] ?? null;
+
+        if (! is_string($intent)) {
+            return null;
+        }
+
+        // 1. A one-off Checkout sale already on record.
+        if (app(SalesRecorder::class)->holds(BillingProvider::STRIPE, $intent)) {
+            return $intent;
+        }
+
+        // 2. An invoice this payment paid.
+        $payment = Cashier::stripe()->invoicePayments->all([
+            'payment' => ['type' => 'payment_intent', 'payment_intent' => $intent],
+            'limit' => 1,
+        ])->data[0] ?? null;
+
+        if ($payment !== null) {
+            return is_string($payment->invoice) ? $payment->invoice : $payment->invoice->id;
+        }
+
+        // 3. A one-off Checkout payment whose sale has not arrived yet.
+        $session = Cashier::stripe()->checkout->sessions->all([
+            'payment_intent' => $intent,
+            'limit' => 1,
+        ])->data[0] ?? null;
+
+        return $session !== null && $session->mode === 'payment' ? $intent : null;
+    }
+
+    /**
+     * A Stripe amount in the minor unit the package counts in. Stripe writes ISK and UGX with two decimals
+     * although neither has any, and MGA with none.
+     */
+    protected function saleAmount(int $amount, string $currency): int
+    {
+        return match (strtoupper($currency)) {
+            'ISK', 'UGX' => intdiv($amount, 100),
+            'MGA' => $amount * 100,
+            default => $amount,
+        };
     }
 
     /**

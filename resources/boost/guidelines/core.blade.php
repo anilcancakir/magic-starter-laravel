@@ -58,6 +58,7 @@ Each flag is a static method on `Features` returning its string; list it in `con
 | `Features::timezones()` | `'timezones'` | `Features::hasTimezoneFeatures()` |
 | `Features::billing()` | `'billing'` | `Features::hasBillingFeatures()` |
 | `Features::planTime()` | `'plan-time'` | `Features::hasPlanTimeFeatures()` |
+| `Features::salesRecord()` | `'sales-record'` | `Features::hasSalesRecordFeatures()` |
 | `Features::audit()` | `'audit'` | `Features::hasAuditFeatures()` |
 | `Features::releases()` | `'releases'` | `Features::hasReleaseFeatures()` |
 | `Features::announcements()` | `'announcements'` | `Features::hasAnnouncementFeatures()` |

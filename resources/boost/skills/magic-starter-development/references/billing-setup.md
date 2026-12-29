@@ -183,6 +183,16 @@ Bind `Contracts\RecordsStoreTransaction` to keep a row per App Store or Google P
 - Trials, zero prices, family-shared purchases, `PRODUCT_CHANGE` and `REFUND_REVERSED` are not recorded. RevenueCat never reports the refund of an earlier subscription period.
 - `billing:reconcile` hands over missed one-off purchases, with a price where RevenueCat names one and only for billables whose `plan_provider` is a store. It cannot tell a family-shared one from a paid one, and missed renewals cannot be rebuilt.
 
+## Sales record
+
+`Features::salesRecord()` (`sales-record`, off by default, needs `billing`) makes the package keep one row per sale and refund in `billing_sales`, from both stores and Stripe. Use it for money figures instead of a purchase table of your own; a bound `RecordsStoreTransaction` is still called, so keep it only for granting what was bought.
+
+1. Publish `create_billing_sales_table.php` (`magic-starter:install --features=sales-record`, or copy it under a later timestamp) and migrate **before** the feature is on in production.
+2. On Stripe, subscribe the webhook to `invoice.payment_succeeded`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `refund.created`, `refund.updated` and `refund.failed`, and add them to `cashier.webhook.events`. `billing:doctor --remote` names the missing ones.
+3. Read it through `MagicStarter::billingSaleModel()`. Amounts are minor units and null when unknown; leave `sandbox` rows out of totals; a `refund` row carries what was given back as a positive amount, so subtract it. Never send an amount from it to a client or a log.
+
+Not recorded: a PaymentIntent confirmed outside Checkout and invoices (nor its refund), a sale from before the feature was on, and Stripe trial or auto-renew rows. The panel lists it under **Sales** for billing admins only. See `doc/basics/billing.md`.
+
 ## RevenueCat sandbox allowlist
 
 `REVENUECAT_SANDBOX_APP_USER_IDS` (`billing.revenuecat.sandbox_app_user_ids`) is a comma-separated list of billable keys, for the App Review account, while `REVENUECAT_ACCEPT_SANDBOX` stays `false`. The webhook accepts a `SANDBOX` event naming a listed key in `app_user_id`, `original_app_user_id`, `aliases` or a transfer side, and the job counts sandbox subscriptions only for a billable whose own key is listed, the reconciler included. The owner sets it. `billing:doctor` reports `revenuecat.sandbox_allowlist` by count and warns when `accept_sandbox` is on as well.

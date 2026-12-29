@@ -1,6 +1,7 @@
 <?php
 
 use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
+use AnilcanCakir\MagicStarter\Models\BillingSale;
 use AnilcanCakir\MagicStarter\Models\Team;
 use AnilcanCakir\MagicStarter\Models\TeamInvitation;
 use AnilcanCakir\MagicStarter\Models\TeamUser;
@@ -69,6 +70,7 @@ return [
         // \AnilcanCakir\MagicStarter\Features::suspensions(),
         // \AnilcanCakir\MagicStarter\Features::campaigns(),
         // \AnilcanCakir\MagicStarter\Features::announcements(),
+        // \AnilcanCakir\MagicStarter\Features::salesRecord(),
     ],
 
     /*
@@ -384,6 +386,8 @@ return [
         'team' => env('MAGIC_STARTER_TEAM_MODEL', Team::class),
         'membership' => env('MAGIC_STARTER_MEMBERSHIP_MODEL', TeamUser::class),
         'team_invitation' => env('MAGIC_STARTER_TEAM_INVITATION_MODEL', TeamInvitation::class),
+        // The sales record's model (the `sales-record` feature). Yours must extend the package's.
+        'billing_sale' => BillingSale::class,
     ],
 
     /*
@@ -1695,6 +1699,12 @@ return [
     | a value stored on an account must stay in the enum for its sentence to be
     | shown.
     |
+    | `lengths` fixes how long a suspension staff make in the panel can be. Null,
+    | the default, lets them pick any end. A list such as [7, 30, null] (days,
+    | null for no end) shows a choice instead, and the server refuses any other
+    | length. It narrows the panel's form only, not your own calls to
+    | SuspendsUsers.
+    |
     | `appeal_url` is the address the refusal names for an appeal, a page or a
     | `mailto:` link. Null sends none.
     |
@@ -1709,6 +1719,7 @@ return [
 
     'suspensions' => [
         'reasons' => \AnilcanCakir\MagicStarter\Enums\SuspensionReason::class,
+        'lengths' => null,
         'appeal_url' => env('MAGIC_STARTER_SUSPENSION_APPEAL_URL'),
         'open_routes' => [
             ...EnforceSuspension::DEFAULT_OPEN_ROUTES,

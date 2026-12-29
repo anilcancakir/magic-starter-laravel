@@ -526,6 +526,22 @@ class Features
     }
 
     /**
+     * Keep the package's own record of sales and refunds. Needs billing.
+     */
+    public static function salesRecord(): string
+    {
+        return 'sales-record';
+    }
+
+    /**
+     * Determine whether the sales record is kept.
+     */
+    public static function hasSalesRecordFeatures(): bool
+    {
+        return static::enabled(static::salesRecord()) && static::hasBillingFeatures();
+    }
+
+    /**
      * Determine whether the audit trail feature is enabled.
      */
     public static function hasAuditFeatures(): bool

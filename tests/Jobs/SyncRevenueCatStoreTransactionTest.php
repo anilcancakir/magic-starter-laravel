@@ -5,19 +5,24 @@ namespace AnilcanCakir\MagicStarter\Tests\Jobs;
 use AnilcanCakir\MagicStarter\Actions\DiscardStoreTransaction;
 use AnilcanCakir\MagicStarter\Contracts\RecordsStoreTransaction;
 use AnilcanCakir\MagicStarter\Enums\BillingProvider;
+use AnilcanCakir\MagicStarter\Enums\BillingSaleKind;
 use AnilcanCakir\MagicStarter\Enums\BillingSource;
 use AnilcanCakir\MagicStarter\Enums\ProductType;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Jobs\SyncRevenueCatEntitlement;
+use AnilcanCakir\MagicStarter\Models\BillingSale;
 use AnilcanCakir\MagicStarter\Support\RevenueCatClient;
 use AnilcanCakir\MagicStarter\Support\StoreTransaction;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
 use AnilcanCakir\MagicStarter\Tests\Support\StoreTransactionLedger;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
@@ -82,6 +87,7 @@ class SyncRevenueCatStoreTransactionTest extends TestCase
             'add_plan_charging_provider_to_billable_table.php',
             'create_processed_webhook_events_table.php',
             'create_billing_events_table.php',
+            'create_billing_sales_table.php',
         ] as $migration) {
             (require __DIR__ . '/../../database/migrations/' . $migration)->up();
         }
@@ -391,6 +397,19 @@ class SyncRevenueCatStoreTransactionTest extends TestCase
         $this->sync($this->event('RENEWAL', $this->makeBillable()));
     }
 
+    public function test_a_failing_recorder_still_leaves_the_row_on_the_sales_record(): void
+    {
+        $this->recordSales();
+        $this->ledger->failures = 1;
+
+        try {
+            $this->sync($this->event('RENEWAL', $this->makeBillable()));
+            $this->fail('The recorder was expected to fail the job.');
+        } catch (RuntimeException) {
+            $this->assertSame(BillingSaleKind::RENEWAL, $this->onlySale()->kind);
+        }
+    }
+
     /**
      * An event the entitlement refuses as stale is a real purchase all the same.
      */
@@ -484,6 +503,279 @@ class SyncRevenueCatStoreTransactionTest extends TestCase
         $this->assertSame('pro', $billable->refresh()->getAttribute('plan'));
     }
 
+    // -------------------------------------------------------------------------
+    // The package's own sales record
+    // -------------------------------------------------------------------------
+
+    public function test_a_delivery_that_comes_twice_leaves_one_row_with_everything_it_says(): void
+    {
+        $this->recordSales();
+        $billable = $this->makeBillable();
+        $event = $this->event('INITIAL_PURCHASE', $billable, [
+            'id' => 'event-1',
+            'tax_percentage' => 0.19,
+            'commission_percentage' => 0.15,
+        ]);
+
+        $this->sync($event);
+        $this->sync($event);
+
+        $sale = $this->onlySale();
+        $this->assertSame('app_store:purchase:100000000000002', $sale->record_key);
+        $this->assertTrue($billable->is($sale->billable));
+        $this->assertSame(BillingProvider::APP_STORE, $sale->provider);
+        $this->assertSame(BillingSaleKind::FIRST_PURCHASE, $sale->kind);
+        $this->assertSame(self::SUBSCRIPTION, $sale->product_id);
+        $this->assertSame('pro_monthly', $sale->product_key);
+        $this->assertSame(999, $sale->gross_minor);
+        $this->assertSame('EUR', $sale->currency);
+        $this->assertNull($sale->tax_minor);
+        $this->assertSame(0.19, $sale->tax_share);
+        $this->assertSame(0.15, $sale->commission_share);
+        $this->assertFalse($sale->sandbox);
+        $this->assertTrue($this->purchasedAt()->equalTo($sale->occurred_at));
+        $this->assertSame('100000000000002', $sale->transaction_id);
+        $this->assertSame('event-1', $sale->event_id);
+    }
+
+    public function test_a_refund_that_comes_before_its_purchase_is_a_row_of_its_own(): void
+    {
+        $this->recordSales();
+        $billable = $this->makeBillable();
+
+        $this->sync($this->event('CANCELLATION', $billable, ['cancel_reason' => 'CUSTOMER_SUPPORT']));
+        $this->sync($this->event('INITIAL_PURCHASE', $billable));
+
+        $kinds = BillingSale::query()->orderBy('record_key')->pluck('kind')->all();
+        $this->assertSame([BillingSaleKind::FIRST_PURCHASE, BillingSaleKind::REFUND], $kinds);
+        $refund = BillingSale::query()->where('record_key', 'app_store:refund:100000000000002')->sole();
+        $this->assertSame(999, $refund->gross_minor);
+        $this->assertTrue($this->now()->equalTo($refund->occurred_at));
+    }
+
+    public function test_a_null_price_never_overwrites_a_known_one(): void
+    {
+        $this->recordSales();
+        $billable = $this->makeBillable();
+        $unpriced = ['price' => null, 'price_in_purchased_currency' => null, 'currency' => null];
+
+        $this->sync($this->event('RENEWAL', $billable, $unpriced));
+        $this->assertNull($this->onlySale()->gross_minor);
+        $this->assertNull($this->onlySale()->currency);
+
+        $this->sync($this->event('RENEWAL', $billable));
+        $this->sync($this->event('RENEWAL', $billable, $unpriced));
+
+        $sale = $this->onlySale();
+        $this->assertSame(999, $sale->gross_minor);
+        $this->assertSame('EUR', $sale->currency);
+        $this->assertSame(BillingSaleKind::RENEWAL, $sale->kind);
+    }
+
+    public function test_the_billable_a_transaction_was_first_recorded_for_stays(): void
+    {
+        $this->recordSales();
+        $first = $this->makeBillable();
+        $second = $this->makeBillable();
+
+        $this->sync($this->event('INITIAL_PURCHASE', $first));
+        $this->sync($this->event('CANCELLATION', $second, ['cancel_reason' => 'CUSTOMER_SUPPORT']));
+
+        $this->assertSame(
+            [(string) $first->getKey()],
+            BillingSale::query()->pluck('billable_id')->unique()->values()->all(),
+        );
+    }
+
+    public function test_a_sandbox_purchase_is_in_the_record_only_where_sandbox_counts_and_says_so(): void
+    {
+        $this->recordSales();
+        $billable = $this->makeBillable();
+        $event = $this->event('INITIAL_PURCHASE', $billable, ['environment' => 'SANDBOX']);
+
+        $this->sync($event);
+        $this->assertSame(0, BillingSale::query()->count());
+
+        config()->set('magic-starter.billing.revenuecat.accept_sandbox', true);
+        $this->sync($event);
+
+        $this->assertTrue($this->onlySale()->sandbox);
+    }
+
+    public function test_a_sweep_over_a_recorded_purchase_writes_no_second_row(): void
+    {
+        $this->recordSales();
+        $billable = $this->makeBillable();
+        $this->sync($this->event('NON_RENEWING_PURCHASE', $billable, [
+            'product_id' => 'starter_unlock',
+            'tax_percentage' => 0.2,
+        ]));
+
+        $this->fakeOneOffSubscriber('starter_unlock');
+        dispatch_sync(new SyncRevenueCatEntitlement($this->sweepEvent($billable), BillingSource::RECONCILE));
+        dispatch_sync(new SyncRevenueCatEntitlement($this->sweepEvent($billable), BillingSource::RECONCILE));
+
+        $sale = $this->onlySale();
+        $this->assertSame(BillingSaleKind::ONE_OFF_PURCHASE, $sale->kind);
+        $this->assertSame(0.2, $sale->tax_share);
+    }
+
+    public function test_a_sweep_records_a_one_off_purchase_no_delivery_brought(): void
+    {
+        $this->recordSales();
+        $this->app->bind(RecordsStoreTransaction::class, DiscardStoreTransaction::class);
+        $billable = $this->makeBillable();
+
+        $this->fakeOneOffSubscriber('starter_unlock');
+        dispatch_sync(new SyncRevenueCatEntitlement($this->sweepEvent($billable), BillingSource::RECONCILE));
+
+        $sale = $this->onlySale();
+        $this->assertSame(BillingSaleKind::ONE_OFF_PURCHASE, $sale->kind);
+        $this->assertSame(499, $sale->gross_minor);
+        $this->assertNull($sale->event_id);
+    }
+
+    public function test_a_sweep_whose_row_cannot_be_written_still_hands_the_purchase_over(): void
+    {
+        $this->recordSales();
+        $billable = $this->makeBillable();
+        Schema::drop('billing_sales');
+        Exceptions::fake();
+
+        $this->fakeOneOffSubscriber('starter_unlock');
+        dispatch_sync(new SyncRevenueCatEntitlement($this->sweepEvent($billable), BillingSource::RECONCILE));
+
+        $this->assertCount(1, $this->ledger->transactions);
+        Exceptions::assertReported(RuntimeException::class);
+    }
+
+    public function test_a_trial_is_recorded_without_an_amount_and_its_conversion_as_one(): void
+    {
+        $this->recordSales();
+        $billable = $this->makeBillable();
+
+        $this->sync($this->event('INITIAL_PURCHASE', $billable, [
+            'period_type' => 'TRIAL',
+            'price' => 0,
+            'price_in_purchased_currency' => 0,
+            'transaction_id' => 'trial-1',
+        ]));
+        $this->sync($this->event('RENEWAL', $billable, ['is_trial_conversion' => true]));
+
+        $trial = BillingSale::query()->where('record_key', 'app_store:trial_started:trial-1')->sole();
+        $this->assertSame(BillingSaleKind::TRIAL_STARTED, $trial->kind);
+        $this->assertNull($trial->gross_minor);
+        $this->assertNull($trial->currency);
+        $converted = BillingSale::query()->where('record_key', 'app_store:purchase:100000000000002')->sole();
+        $this->assertSame(BillingSaleKind::TRIAL_CONVERTED, $converted->kind);
+        $this->assertSame(999, $converted->gross_minor);
+        $this->assertTrue($this->ledger->transactions[0]->trialConversion);
+    }
+
+    public function test_auto_renew_switched_off_is_one_row_without_an_amount(): void
+    {
+        $this->recordSales();
+        $billable = $this->makeBillable();
+        $event = $this->event('CANCELLATION', $billable, [
+            'cancel_reason' => 'UNSUBSCRIBE',
+            'price' => 0,
+            'price_in_purchased_currency' => 0,
+        ]);
+
+        $this->sync($event);
+        $this->sync($event);
+
+        $sale = $this->onlySale();
+        $this->assertSame(BillingSaleKind::AUTO_RENEW_OFF, $sale->kind);
+        $this->assertNull($sale->gross_minor);
+        $this->assertTrue($this->now()->equalTo($sale->occurred_at));
+        $this->assertSame([], $this->ledger->transactions);
+    }
+
+    public function test_a_cancellation_the_subscriber_did_not_choose_is_no_switch_off(): void
+    {
+        $this->recordSales();
+        $billable = $this->makeBillable();
+
+        foreach (['BILLING_ERROR', 'DEVELOPER_INITIATED', 'PRICE_INCREASE', 'UNKNOWN'] as $reason) {
+            $this->sync($this->event('CANCELLATION', $billable, ['cancel_reason' => $reason, 'price' => 0]));
+        }
+
+        $this->assertSame(0, BillingSale::query()->count());
+    }
+
+    public function test_the_record_leaves_out_a_family_share_and_another_rails_sale(): void
+    {
+        $this->recordSales();
+        $billable = $this->makeBillable();
+
+        $this->sync($this->event('INITIAL_PURCHASE', $billable, ['is_family_share' => true]));
+        $this->sync($this->event('INITIAL_PURCHASE', $billable, ['store' => 'STRIPE']));
+
+        $this->assertSame(0, BillingSale::query()->count());
+    }
+
+    public function test_an_operators_re_read_writes_no_row(): void
+    {
+        $this->recordSales();
+        $billable = $this->makeBillable();
+        $this->fakeSubscriber($billable);
+
+        dispatch_sync(new SyncRevenueCatEntitlement($this->event('RENEWAL', $billable), BillingSource::ADMIN));
+
+        $this->assertSame(0, BillingSale::query()->count());
+    }
+
+    public function test_the_apps_recorder_is_called_the_same_way_with_the_feature_off_and_on(): void
+    {
+        $billable = $this->makeBillable();
+        $event = $this->event('INITIAL_PURCHASE', $billable, ['id' => 'event-1']);
+
+        $this->sync($event);
+        $this->assertSame(0, BillingSale::query()->count());
+
+        $this->recordSales();
+        $this->sync($event);
+
+        $this->assertCount(2, $this->ledger->transactions);
+        $handed = array_map(
+            static fn (StoreTransaction $transaction): array => [
+                ...get_object_vars($transaction),
+                'billable' => $transaction->billable->getKey(),
+            ],
+            $this->ledger->transactions,
+        );
+        $this->assertEquals($handed[0], $handed[1]);
+        $this->assertSame(1, BillingSale::query()->count());
+    }
+
+    public function test_the_default_recorder_does_not_keep_the_record_from_being_written(): void
+    {
+        $this->recordSales();
+        $this->app->bind(RecordsStoreTransaction::class, DiscardStoreTransaction::class);
+        $billable = $this->makeBillable();
+
+        $this->sync($this->event('INITIAL_PURCHASE', $billable));
+
+        $this->assertSame(1, BillingSale::query()->count());
+    }
+
+    public function test_a_deleted_account_leaves_its_rows_readable_as_a_key_only(): void
+    {
+        $this->recordSales();
+        $billable = $this->makeBillable();
+        $key = (string) $billable->getKey();
+        $this->sync($this->event('INITIAL_PURCHASE', $billable));
+
+        $billable->delete();
+        $this->sync($this->event('CANCELLATION', $billable, ['cancel_reason' => 'CUSTOMER_SUPPORT']));
+
+        $sale = $this->onlySale();
+        $this->assertSame($key, $sale->billable_id);
+        $this->assertNull($sale->billable);
+        $this->assertStringNotContainsString($billable->email, (string) $sale->toJson());
+    }
+
     /**
      * Run one event the way the queue does, against a live subscription unless
      * the scenario names another read.
@@ -557,6 +849,53 @@ class SyncRevenueCatStoreTransactionTest extends TestCase
             'price' => 10.85,
             'price_in_purchased_currency' => 9.99,
             ...$overrides,
+        ];
+    }
+
+    protected function recordSales(): void
+    {
+        config()->set('magic-starter.features', [Features::billing(), Features::salesRecord()]);
+    }
+
+    protected function onlySale(): BillingSale
+    {
+        return BillingSale::query()->sole();
+    }
+
+    protected function fakeOneOffSubscriber(string $productId): void
+    {
+        // A fresh factory, or the subscription the earlier fake answered would win.
+        Http::swap(new Factory);
+        Http::fake([
+            '*' => Http::response([
+                'subscriber' => [
+                    'subscriptions' => [],
+                    'non_subscriptions' => [
+                        $productId => [
+                            [
+                                'store' => 'app_store',
+                                'store_transaction_id' => '100000000000002',
+                                'purchase_date' => $this->purchasedAt()->toIso8601ZuluString(),
+                                'is_sandbox' => false,
+                                'price' => ['amount' => 4.99, 'currency' => 'EUR'],
+                            ],
+                        ],
+                    ],
+                ],
+            ]),
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function sweepEvent(ConcreteUser $billable): array
+    {
+        return [
+            'id' => 'reconcile',
+            'type' => 'RECONCILE',
+            'app_user_id' => (string) $billable->getKey(),
+            'event_timestamp_ms' => $this->now()->getTimestampMs(),
         ];
     }
 

@@ -41,6 +41,10 @@ readonly class StoreTransaction
      * @param  int|null  $quantity  How many were bought in this one transaction, at least 1. Null when
      *                              RevenueCat did not say, which is not a claim that it was one: it sends the
      *                              quantity of some one-off purchases only, and never to a sweep.
+     * @param  float|null  $taxShare  The fraction of the price RevenueCat estimates goes to taxes, 0 to 1. Null
+     *                                when it did not say, which is every swept purchase.
+     * @param  float|null  $commissionShare  The fraction it estimates the store keeps, 0 to 1. Null likewise.
+     * @param  bool  $trialConversion  True for the renewal that ends a free trial.
      */
     public function __construct(
         public Model $billable,
@@ -56,6 +60,9 @@ readonly class StoreTransaction
         public ?CarbonInterface $refundedAt = null,
         public ?string $eventId = null,
         public ?int $quantity = null,
+        public ?float $taxShare = null,
+        public ?float $commissionShare = null,
+        public bool $trialConversion = false,
     ) {}
 
     public function isRefund(): bool

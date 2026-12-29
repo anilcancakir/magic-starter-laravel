@@ -118,6 +118,7 @@ class BillingDoctorCommand extends Command
             $this->checkTrialsTable();
             $this->checkBillingEventsTable();
             $this->checkBillingGrantsTable();
+            $this->checkBillingSalesTable();
             $this->checkPlanTime();
             $this->checkBillingCurrencyColumn();
             $this->checkSandboxAllowlist();
@@ -446,6 +447,40 @@ class BillingDoctorCommand extends Command
     }
 
     /**
+     * Whether the sales record's table exists, asked only with the record on. Without it a store job retries
+     * until it fails and a Stripe delivery answers 500, its entitlement write rolled back with it.
+     */
+    private function checkBillingSalesTable(): void
+    {
+        if (! Features::hasSalesRecordFeatures()) {
+            return;
+        }
+
+        $class = MagicStarter::billingSaleModel();
+        $model = new $class;
+
+        try {
+            $exists = $model->getConnection()->getSchemaBuilder()->hasTable($model->getTable());
+        } catch (Throwable $failure) {
+            $this->check('schema.billing_sales', self::WARNING, sprintf(
+                'The %s table could not be looked for (%s), so the sales record was not checked.',
+                $model->getTable(),
+                class_basename($failure),
+            ));
+
+            return;
+        }
+
+        $exists
+            ? $this->check('schema.billing_sales', self::OK, "The {$model->getTable()} table exists.")
+            : $this->check('schema.billing_sales', self::ERROR, sprintf(
+                'The %s table is missing while the sales-record feature is on; publish the package migration '
+                . 'create_billing_sales_table.php and migrate.',
+                $model->getTable(),
+            ));
+    }
+
+    /**
      * Whether the `billing_events` table exists.
      *
      * Every billing outcome records a row there, and a recorder that finds the
@@ -735,6 +770,19 @@ class BillingDoctorCommand extends Command
             $required[] = 'checkout.session.completed';
         }
 
+        // The sales record's Stripe rows. A store-only application sets no Stripe secret and needs none of them.
+        if (Features::hasSalesRecordFeatures() && $this->isSet('cashier.secret')) {
+            $required = array_values(array_unique([
+                ...$required,
+                'invoice.payment_succeeded',
+                'checkout.session.completed',
+                'checkout.session.async_payment_succeeded',
+                'refund.created',
+                'refund.updated',
+                'refund.failed',
+            ]));
+        }
+
         if ($required === []) {
             return;
         }
@@ -788,7 +836,8 @@ class BillingDoctorCommand extends Command
         if ($missing !== []) {
             $this->check('stripe.webhook_events', self::WARNING, sprintf(
                 'The Stripe webhook endpoint at %s is not subscribed to %s; what rides it (a lifecycle mail, '
-                    . 'a campaign redemption) never happens. Add it to the endpoint in the Stripe dashboard, '
+                    . 'a campaign redemption, a sales record row) never happens. Add it to the endpoint in the '
+                    . 'Stripe dashboard, '
                     . 'and to cashier.webhook.events so an endpoint created with php artisan cashier:webhook '
                     . 'carries it.',
                 $url,

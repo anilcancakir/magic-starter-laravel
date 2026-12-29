@@ -119,6 +119,14 @@ class MagicStarterTest extends TestCase
         }
     }
 
+    public function test_use_billing_sale_model_takes_precedence_over_the_config(): void
+    {
+        config(['magic-starter.models.billing_sale' => 'App\\Models\\ConfiguredSale']);
+        MagicStarter::useBillingSaleModel('App\\Models\\RegisteredSale');
+
+        $this->assertSame('App\\Models\\RegisteredSale', MagicStarter::billingSaleModel());
+    }
+
     public function test_team_model_uses_custom_class_when_configured(): void
     {
         // Custom concrete class should be returned as-is, no resolution needed.

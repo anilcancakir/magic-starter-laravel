@@ -102,11 +102,11 @@ The callback decides alone and admits only on `true`. It is not asked about a su
 
 ### Two-factor authentication at sign in
 
-A user who turned on two-factor authentication through the API is asked for a code after the password, or for one of their recovery codes. The panel reads the same secret and recovery codes as the API and applies the same rule: the `twoFactorAuthentication` feature is on and the user confirmed a code. A user without two-factor signs in with the password alone.
+A user who turned on two-factor authentication, through the API or in the panel, is asked for a code after the password, or for one of their recovery codes. The panel reads the same secret and recovery codes as the API and applies the same rule: the `twoFactorAuthentication` feature is on and the user confirmed a code. A user without two-factor signs in with the password alone.
 
 A code is accepted once: after it signs in, through the API or the panel, that code and every earlier one are refused. A recovery code is spent under a row lock, so two concurrent sign-ins cannot both use it.
 
-The panel never writes a secret. Two-factor is turned on in the app. It is turned off there, or by an admin with "Reset two-factor" on the Users resource, which also removes that user's panel challenge.
+A user turns it on, renews the recovery codes and turns it off on the panel's profile page or in the app: see [From the admin panel](./two-factor-authentication.md#admin-panel). A factor set up here is asked at the API sign-in too, so an app whose client has no challenge screen has to add one first. An admin's "Reset two-factor" on the Users resource turns it off for someone else, which also removes that user's panel challenge.
 
 The plugin mounts this challenge (`AnilcanCakir\MagicStarter\Filament\Auth\TwoFactorAuthentication`) only when the panel has no multi-factor setup of its own while it is being built. A Closure provider list counts as a setup only if it returns providers at that point, before any request is authenticated. To combine the challenge with Filament's providers, or to require a second factor, configure the panel yourself before `->plugin()`:
 
@@ -115,7 +115,7 @@ The plugin mounts this challenge (`AnilcanCakir\MagicStarter\Filament\Auth\TwoFa
 ->plugin(MagicStarterPlugin::make())
 ```
 
-With `isRequired: true`, a user who has not turned on two-factor in the app is stopped on Filament's set-up page after signing in and cannot continue until they do: the panel cannot set it up for them.
+With `isRequired: true`, a user who has not turned on two-factor is stopped on Filament's set-up page after signing in and sets it up there before continuing. An account without a password has nothing to prove with there and turns it on in the app.
 
 ---
 
@@ -156,7 +156,7 @@ Each package resource names its own group and place, from `AdminNavigationGroup`
 |-------|-------------------|
 | Customers | Users, Teams |
 | Support | Support inbox, Feedback |
-| Billing | Subscriptions, Manual plans, Campaigns, Billing events, Webhook deliveries |
+| Billing | Subscriptions, Manual plans, Campaigns, Sales, Billing events, Webhook deliveries |
 | AI | AI runs, AI prompts, AI models |
 | Communication | Releases, Newsletter subscribers, Announcements |
 | Operations | Audit trail, Remote switches, then the Horizon, Pulse, Telescope and Sentry links |
@@ -188,6 +188,7 @@ Every resource sits behind the feature that owns its data.
 | Teams | Rename; delete; add, re-role and remove members; make a member the owner; invite, resend and cancel invitations | `teams` |
 | Subscriptions | Read every customer a billing rail has touched, whether it was a card, an App Store or Google Play purchase or a manual plan, with its plan, status, rail, store product and period end; filter by plan, status and rail; open a row's Billing tab to grant, revoke, cancel, resume, refund or sync; run "Reconcile now"; "Grant a plan" to a customer picked by name or email | `billing` |
 | Manual plans | Read every [manual grant](billing.md#manual-grants), open or ended; "Grant a plan" to a customer picked by name or email (revoke stays on the customer's Billing tab) | `billing` |
+| Sales | Read the [sales record](billing.md#sales-record): each sale, refund, started trial and switched-off auto-renew with its amount, provider and billable. Read-only, and only for the admins the [billing authorization](billing.md#billing-authorization) rule allows | `sales-record` and `billing` |
 | Newsletter subscribers | Read the list and each row's consent record; deactivate an active subscriber; export CSV | `newsletter-subscription` |
 | Audits | List and view | `audit` |
 | Announcements | Create and edit a time-boxed [notice](announcements.md): text per locale, severity, audience, platforms and window. Deleting withdraws it and keeps the row, which stays readable through the trashed filter | `announcements` |

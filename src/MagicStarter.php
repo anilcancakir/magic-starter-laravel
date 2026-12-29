@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter;
 
+use AnilcanCakir\MagicStarter\Models\BillingSale;
 use AnilcanCakir\MagicStarter\Models\SocialAccount;
 use AnilcanCakir\MagicStarter\Models\Team;
 use AnilcanCakir\MagicStarter\Models\TeamInvitation;
@@ -186,6 +187,19 @@ class MagicStarter
         }
 
         return static::resolveConcreteModel($model);
+    }
+
+    /**
+     * Resolve the sales record's model class. The literal default answers for a
+     * config published before the key existed, as for the social account.
+     *
+     * @return class-string<BillingSale>
+     */
+    public static function billingSaleModel(): string
+    {
+        $model = static::$using['billing_sale'] ?? config('magic-starter.models.billing_sale', BillingSale::class);
+
+        return is_string($model) && $model !== '' ? $model : BillingSale::class;
     }
 
     /**
@@ -401,6 +415,16 @@ class MagicStarter
     public static function useTeamInvitationModel(string $class): static
     {
         static::$using['team_invitation'] = $class;
+
+        return new static;
+    }
+
+    /**
+     * Register a custom sales record model class, one that extends the package's.
+     */
+    public static function useBillingSaleModel(string $class): static
+    {
+        static::$using['billing_sale'] = $class;
 
         return new static;
     }

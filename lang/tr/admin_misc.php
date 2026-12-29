@@ -119,6 +119,29 @@ return [
      * Faturalama olayları: paketin bir abonenin planı hakkında verdiği kararların
      * ve hangi yoldan geldiklerinin salt okunur geçmişi.
      */
+    'billing_sales' => [
+        'navigation_label' => 'Satışlar',
+        'model_label' => 'satış',
+        'plural_model_label' => 'satışlar',
+        'columns' => [
+            'occurred_at' => 'Zaman',
+            'kind' => 'Tür',
+            'provider' => 'Sağlayıcı',
+            'billable' => 'Faturalanan',
+            'product' => 'Ürün',
+            'gross' => 'Brüt tutar',
+            'sandbox' => 'Test ortamı',
+            'transaction_id' => 'İşlem ID',
+        ],
+        'filters' => [
+            'kind' => 'Tür',
+            'provider' => 'Sağlayıcı',
+            'sandbox' => 'Test ortamı',
+            'occurred_from' => 'Başlangıç',
+            'occurred_until' => 'Bitiş',
+        ],
+    ],
+
     'billing_events' => [
         'navigation_label' => 'Faturalama olayları',
         'model_label' => 'faturalama olayı',

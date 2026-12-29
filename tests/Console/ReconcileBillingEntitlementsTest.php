@@ -15,6 +15,7 @@ use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Jobs\CheckTrialCard;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\BillingEvent;
+use AnilcanCakir\MagicStarter\Models\BillingSale;
 use AnilcanCakir\MagicStarter\Models\BillingTrial;
 use AnilcanCakir\MagicStarter\Models\Subscription;
 use AnilcanCakir\MagicStarter\Support\RevenueCatClient;
@@ -424,6 +425,24 @@ class ReconcileBillingEntitlementsTest extends TestCase
         $this->assertSame($this->grantedAt()->getTimestamp(), $transaction->purchasedAt->getTimestamp());
         $this->assertFalse($transaction->isRefund());
         $this->assertNull($transaction->eventId);
+    }
+
+    public function test_the_sales_record_alone_is_reason_to_ask_a_subject_with_no_record(): void
+    {
+        config()->set('magic-starter.features', [
+            ...config('magic-starter.features'),
+            Features::salesRecord(),
+        ]);
+        $this->runPackageMigration('create_billing_sales_table.php');
+        $this->sellAConsumable();
+        $buyer = $this->makeBillable([]);
+        $read = $this->subscriber([]);
+        $read['subscriber']['non_subscriptions'] = ['2100_tokens' => [$this->oneOffPurchase()]];
+        $this->fakeAuthoritativeReads([(string) $buyer->getKey() => $read]);
+
+        $this->artisan(ReconcileBillingEntitlements::NAME)->assertExitCode(0)->run();
+
+        $this->assertSame((string) $buyer->getKey(), BillingSale::query()->sole()->billable_id);
     }
 
     public function test_a_subject_with_no_record_is_asked_for_one_off_purchases(): void
