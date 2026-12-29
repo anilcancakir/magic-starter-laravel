@@ -43,6 +43,12 @@ jobs:
           extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite, gd, exif
           coverage: pcov
 
+      # Filament needs openspout 4, whose first release without a known
+      # advisory asks for PHP 8.3, so nothing safe installs beside it on 8.2.
+      - name: Leave Filament out on PHP 8.2
+        if: matrix.php == '8.2'
+        run: composer remove --dev filament/filament --no-interaction --no-update
+
       # Every Illuminate component in composer.json's require block is pinned
       # to the matrix version BY NAME. tests/DependencyPinTest.php compares the
       # two files and fails when a require lands without its pin here.
