@@ -17,6 +17,10 @@ All notable changes to this project will be documented in this file.
 - **A password reset of an account with an unproven address removes its phone number while `phone-otp` is on, and every linked provider.** The person adds the number and connects the providers again from the profile. An account with a proven address keeps both. (`src/Http/Controllers/PasswordResetController.php`, `src/Social/UnconfirmedLinks.php`, `doc/basics/authentication.md`)
 - **A password reset turns a guest that saved an email address into a registered account.** As with every other write that completes the pair, `is_guest` is cleared, the `device_id` is released and `GuestConverted` is dispatched. (`src/Http/Controllers/PasswordResetController.php`, `doc/basics/authentication.md`)
 
+### Fixed
+
+- **A support image with stray bytes in its JPEG header is accepted.** PHP warns about such a file and still reads it; the warning answered 500. (`src/Support/ImageReencoder.php`, `src/Support/SupportAttachmentRules.php`)
+
 ## [1.16.0] - 2026-12-29
 
 ### Added

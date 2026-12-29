@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Support;
 
+use Closure;
 use ErrorException;
 use GdImage;
 use RuntimeException;
@@ -14,7 +15,7 @@ use RuntimeException;
  * format; any other image GD reads becomes a PNG, an animation its first frame.
  *
  * Decoding allocates every pixel the header claims, so bound the size from
- * `getimagesize()` first.
+ * {@see self::header()} first.
  */
 class ImageReencoder
 {
@@ -22,6 +23,16 @@ class ImageReencoder
      * The quality a JPEG or WebP is written at.
      */
     private const LOSSY_QUALITY = 85;
+
+    /**
+     * What `getimagesize()` reads, without the warnings it raises about an image it can read all the same.
+     *
+     * @return array{0: int, 1: int, 2: int, ...}|false
+     */
+    public static function header(string $path): array|false
+    {
+        return self::quietly(static fn (): array|false => getimagesize($path));
+    }
 
     /**
      * Decode, cap, turn upright and encode the image at `$path`.
@@ -32,7 +43,7 @@ class ImageReencoder
      */
     public function reencode(string $path, int $maxEdge): ?array
     {
-        $size = getimagesize($path);
+        $size = self::header($path);
         $image = $size === false ? null : $this->decode($path);
 
         if ($size === false || $image === null) {
@@ -66,23 +77,31 @@ class ImageReencoder
         ];
     }
 
-    /**
-     * The result alone tells whether the file is bad: PHP's bundled GD also warns about flaws it reads past, such as a
-     * wrong colour profile in a PNG, and Laravel would raise that warning as an ErrorException.
-     */
     private function decode(string $path): ?GdImage
     {
         $bytes = (string) file_get_contents($path);
 
+        return self::quietly(static fn (): GdImage|false => imagecreatefromstring($bytes)) ?: null;
+    }
+
+    /**
+     * The result alone tells whether the file is bad: PHP also warns about flaws it reads past, such as a wrong colour
+     * profile in a PNG or stray bytes in a JPEG, and Laravel would raise that warning as an ErrorException.
+     *
+     * @template TResult
+     *
+     * @param  Closure(): TResult  $read
+     * @return TResult
+     */
+    private static function quietly(Closure $read): mixed
+    {
         set_error_handler(static fn (): bool => true);
 
         try {
-            $image = imagecreatefromstring($bytes);
+            return $read();
         } finally {
             restore_error_handler();
         }
-
-        return $image instanceof GdImage ? $image : null;
     }
 
     /**

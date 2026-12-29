@@ -74,6 +74,20 @@ final class PhotosTest extends TestCase
         $this->assertSame([2048, 512], array_slice((array) getimagesizefromstring($stored), 0, 2));
     }
 
+    public function test_a_jpeg_with_stray_bytes_before_a_marker_is_stored(): void
+    {
+        ob_start();
+        imagejpeg($this->canvas(40, 20));
+        $jpeg = (string) ob_get_clean();
+        $afterFirstSegment = 4 + unpack('n', $jpeg, 4)[1];
+        $photo = $this->upload('stray.jpg', substr_replace($jpeg, "\x00\x00\x00", $afterFirstSegment, 0));
+
+        $path = Photos::store($photo, 'profile-photos', 'photos');
+
+        $stored = (string) Storage::disk('photos')->get($path);
+        $this->assertSame([40, 20], array_slice((array) getimagesizefromstring($stored), 0, 2));
+    }
+
     #[TestWith([50000, 50000])]
     #[TestWith([10, 10])]
     public function test_a_photo_that_cannot_be_decoded_is_refused_and_writes_nothing(int $width, int $height): void

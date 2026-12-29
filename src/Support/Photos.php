@@ -41,7 +41,7 @@ final class Photos
     public static function store(UploadedFile $photo, string $directory, string $disk): string
     {
         $path = (string) $photo->getRealPath();
-        $size = getimagesize($path);
+        $size = ImageReencoder::header($path);
 
         if ($size !== false && $size[0] * $size[1] > self::MAX_PIXELS) {
             throw self::refused('validation.dimensions');
