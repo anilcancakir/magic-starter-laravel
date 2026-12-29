@@ -12,6 +12,7 @@ How staff suspend an account from the admin panel, for a reason and with or with
 - [Your Own Reasons](#your-own-reasons)
 - [The End](#the-end)
 - [The Panel](#the-panel)
+  - [Fixed Lengths](#fixed-lengths)
 - [In Code](#in-code)
 - [Events](#events)
 - [Gotchas](#gotchas)
