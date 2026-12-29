@@ -8,9 +8,11 @@ use AnilcanCakir\MagicStarter\Contracts\WritesEntitlement;
 use AnilcanCakir\MagicStarter\Enums\BillingChannel;
 use AnilcanCakir\MagicStarter\Enums\BillingEventType;
 use AnilcanCakir\MagicStarter\Enums\BillingProvider;
+use AnilcanCakir\MagicStarter\Enums\BillingSaleKind;
 use AnilcanCakir\MagicStarter\Enums\BillingSource;
 use AnilcanCakir\MagicStarter\Enums\PlanStatus;
 use AnilcanCakir\MagicStarter\Enums\ProductType;
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\BillingPlanTime;
 use AnilcanCakir\MagicStarter\Models\ProcessedWebhookEvent;
@@ -21,6 +23,7 @@ use AnilcanCakir\MagicStarter\Support\Currency;
 use AnilcanCakir\MagicStarter\Support\EntitlementWrite;
 use AnilcanCakir\MagicStarter\Support\ReadsBillableAttributes;
 use AnilcanCakir\MagicStarter\Support\RevenueCatClient;
+use AnilcanCakir\MagicStarter\Support\SalesRecorder;
 use AnilcanCakir\MagicStarter\Support\SoftDeletingTeams;
 use AnilcanCakir\MagicStarter\Support\StoreTransaction;
 use AnilcanCakir\MagicStarter\Support\TeamKey;
@@ -441,13 +444,20 @@ class SyncRevenueCatEntitlement implements ShouldQueue
     /**
      * Record the purchase or the refund this delivery is about, when it is
      * about one. {@see RecordsStoreTransaction} lists the event types.
+     *
+     * With the sales record on, the same delivery also writes its row there,
+     * a trial that started or an auto-renewal switched off included, which
+     * move no money and never reach the application's recorder.
      */
     protected function recordEventTransaction(Model $billable): void
     {
-        // 1. Only an event that moved this billable's own money.
+        // 1. Only an event that moved this billable's own money, or one the
+        //    record keeps without an amount.
         $isRefund = $this->isRefund();
+        $keepsSales = Features::hasSalesRecordFeatures();
+        $moneyless = $keepsSales ? $this->moneylessSaleKind() : null;
 
-        if (! $isRefund && ! $this->isPaidPurchase()) {
+        if (! $isRefund && ! $this->isPaidPurchase() && $moneyless === null) {
             return;
         }
 
@@ -473,9 +483,13 @@ class SyncRevenueCatEntitlement implements ShouldQueue
 
         // 4. Nobody is listening, so an unreadable purchase is not worth a log
         //    line either.
-        $recorder = app(RecordsStoreTransaction::class);
+        $recorder = $moneyless === null ? app(RecordsStoreTransaction::class) : null;
 
         if ($recorder instanceof DiscardStoreTransaction) {
+            $recorder = null;
+        }
+
+        if ($recorder === null && ! $keepsSales) {
             return;
         }
 
@@ -501,6 +515,21 @@ class SyncRevenueCatEntitlement implements ShouldQueue
             return;
         }
 
+        if ($moneyless !== null) {
+            app(SalesRecorder::class)->record(
+                kind: $moneyless,
+                billable: $billable,
+                provider: $provider,
+                transactionId: $transactionId,
+                occurredAt: $moneyless === BillingSaleKind::TRIAL_STARTED ? $purchasedAt : $this->eventAt(),
+                sandbox: $sandbox,
+                productId: $productId,
+                eventId: $this->deliveryId(),
+            );
+
+            return;
+        }
+
         // Never the dollar `price`: `currency` does not describe it.
         [$priceMinor, $currency] = $this->minorPrice(
             $this->event['price_in_purchased_currency'] ?? null,
@@ -508,7 +537,7 @@ class SyncRevenueCatEntitlement implements ShouldQueue
         );
         $quantity = $this->event['quantity'] ?? null;
 
-        $recorder->record(new StoreTransaction(
+        $transaction = new StoreTransaction(
             billable: $billable,
             provider: $provider,
             type: $this->productType($productId, $this->isOneOffEvent()),
@@ -522,7 +551,72 @@ class SyncRevenueCatEntitlement implements ShouldQueue
             refundedAt: $isRefund ? $this->eventAt() : null,
             eventId: $this->deliveryId(),
             quantity: is_int($quantity) && $quantity > 0 ? $quantity : null,
-        ));
+            taxShare: $this->number($this->event['tax_percentage'] ?? null),
+            commissionShare: $this->number($this->event['commission_percentage'] ?? null),
+            trialConversion: ($this->event['is_trial_conversion'] ?? false) === true,
+        );
+
+        // The application's recorder first, as it is called without the record.
+        $recorder?->record($transaction);
+
+        if ($keepsSales) {
+            $this->keepSale($this->saleKind($transaction), $transaction);
+        }
+    }
+
+    /**
+     * The kind of a delivery that changes what a subscriber will pay without
+     * moving money now, or null for any other.
+     *
+     * Only a switch-off the subscriber chose counts: RevenueCat sends the same
+     * `CANCELLATION` for a failed charge, a declined price increase and a
+     * developer's own cancel.
+     */
+    protected function moneylessSaleKind(): ?BillingSaleKind
+    {
+        if ($this->eventType() === 'INITIAL_PURCHASE' && $this->eventText('period_type') === 'TRIAL') {
+            return BillingSaleKind::TRIAL_STARTED;
+        }
+
+        $reason = $this->eventText('cancel_reason');
+
+        return $this->eventType() === 'CANCELLATION'
+            && ! $this->isRefund()
+            && ($reason === 'UNSUBSCRIBE' || $reason === 'COMMITMENT_UNSUBSCRIBE')
+            ? BillingSaleKind::AUTO_RENEW_OFF
+            : null;
+    }
+
+    /**
+     * The kind of the purchase or refund this delivery hands over.
+     */
+    protected function saleKind(StoreTransaction $transaction): BillingSaleKind
+    {
+        return match (true) {
+            $transaction->isRefund() => BillingSaleKind::REFUND,
+            $transaction->trialConversion => BillingSaleKind::TRIAL_CONVERTED,
+            $this->eventType() === 'INITIAL_PURCHASE' => BillingSaleKind::FIRST_PURCHASE,
+            $this->eventType() === 'RENEWAL' => BillingSaleKind::RENEWAL,
+            default => BillingSaleKind::ONE_OFF_PURCHASE,
+        };
+    }
+
+    protected function keepSale(BillingSaleKind $kind, StoreTransaction $transaction): void
+    {
+        app(SalesRecorder::class)->record(
+            kind: $kind,
+            billable: $transaction->billable,
+            provider: $transaction->provider,
+            transactionId: $transaction->transactionId,
+            occurredAt: $transaction->refundedAt ?? $transaction->purchasedAt,
+            sandbox: $transaction->sandbox,
+            productId: $transaction->productId,
+            grossMinor: $transaction->priceMinor,
+            currency: $transaction->currency,
+            taxShare: $transaction->taxShare,
+            commissionShare: $transaction->commissionShare,
+            eventId: $transaction->eventId,
+        );
     }
 
     /**
@@ -592,26 +686,42 @@ class SyncRevenueCatEntitlement implements ShouldQueue
         }
 
         // 2. Hand them over, unless nobody is listening.
+        $keepsSales = Features::hasSalesRecordFeatures();
+        $recorder = null;
+
         try {
             $recorder = app(RecordsStoreTransaction::class);
         } catch (Throwable $failure) {
             $this->reportUnrecorded($billable, $failure);
-
-            return;
         }
 
         if ($recorder instanceof DiscardStoreTransaction) {
+            $recorder = null;
+        }
+
+        if ($recorder === null && ! $keepsSales) {
             return;
         }
 
         foreach ($transactions as $transaction) {
-            try {
-                // A caller may hold a transaction, the admin panel's own among
-                // them: PostgreSQL then refuses everything after a failed
-                // statement, unless a savepoint takes it back.
-                DB::transaction(fn () => $recorder->record($transaction));
-            } catch (Throwable $failure) {
-                $this->reportUnrecorded($billable, $failure);
+            // A caller may hold a transaction, the admin panel's own among
+            // them: PostgreSQL then refuses everything after a failed
+            // statement, unless a savepoint takes it back. The two writes fail
+            // apart, so neither costs the other its row.
+            if ($recorder !== null) {
+                try {
+                    DB::transaction(fn () => $recorder->record($transaction));
+                } catch (Throwable $failure) {
+                    $this->reportUnrecorded($billable, $failure);
+                }
+            }
+
+            if ($keepsSales) {
+                try {
+                    DB::transaction(fn () => $this->keepSale(BillingSaleKind::ONE_OFF_PURCHASE, $transaction));
+                } catch (Throwable $failure) {
+                    $this->reportUnrecorded($billable, $failure);
+                }
             }
         }
 

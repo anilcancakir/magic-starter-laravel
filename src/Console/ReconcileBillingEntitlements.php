@@ -457,7 +457,8 @@ class ReconcileBillingEntitlements extends Command
 
     /**
      * Whether a subject with no record is worth a store read: the store rail is configured, something takes the
-     * purchases, and the catalogue sells a one-off product in a store.
+     * purchases (the application's recorder or the sales record), and the catalogue sells a one-off product in a
+     * store.
      *
      * A one-off purchase grants no tier and leaves nothing on the billable, so a buyer of only those cannot be
      * told from a free account without asking the store. An application that sells none, or keeps none, is
@@ -482,6 +483,10 @@ class ReconcileBillingEntitlements extends Command
 
         if (! $sellsOneOffs) {
             return false;
+        }
+
+        if (Features::hasSalesRecordFeatures()) {
+            return true;
         }
 
         // A recorder that cannot be built takes no purchase; the walk above reports it for its own subjects.

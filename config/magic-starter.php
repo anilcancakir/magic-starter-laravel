@@ -1,6 +1,7 @@
 <?php
 
 use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
+use AnilcanCakir\MagicStarter\Models\BillingSale;
 use AnilcanCakir\MagicStarter\Models\Team;
 use AnilcanCakir\MagicStarter\Models\TeamInvitation;
 use AnilcanCakir\MagicStarter\Models\TeamUser;
@@ -69,6 +70,7 @@ return [
         // \AnilcanCakir\MagicStarter\Features::suspensions(),
         // \AnilcanCakir\MagicStarter\Features::campaigns(),
         // \AnilcanCakir\MagicStarter\Features::announcements(),
+        // \AnilcanCakir\MagicStarter\Features::salesRecord(),
     ],
 
     /*
@@ -384,6 +386,8 @@ return [
         'team' => env('MAGIC_STARTER_TEAM_MODEL', Team::class),
         'membership' => env('MAGIC_STARTER_MEMBERSHIP_MODEL', TeamUser::class),
         'team_invitation' => env('MAGIC_STARTER_TEAM_INVITATION_MODEL', TeamInvitation::class),
+        // The sales record's model (the `sales-record` feature). Yours must extend the package's.
+        'billing_sale' => BillingSale::class,
     ],
 
     /*
