@@ -91,7 +91,7 @@ class BillingSaleResource extends MagicStarterResource
                         : 'gray'),
                 TextColumn::make('provider')
                     ->label(__('magic-starter::admin_misc.billing_sales.columns.provider'))
-                    ->formatStateUsing(static fn (BillingProvider $state): ?string => $state->label()),
+                    ->formatStateUsing(static fn (BillingProvider $state): string => $state->label()),
                 TextColumn::make('billable')
                     ->label(__('magic-starter::admin_misc.billing_sales.columns.billable'))
                     ->state(static fn (BillingSale $record): string => class_basename($record->billable_type)
