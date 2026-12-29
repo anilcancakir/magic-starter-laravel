@@ -22,9 +22,9 @@ final class Photos
     private const MAX_EDGE = 2048;
 
     /**
-     * Most pixels a header may claim. More would not fit a request's memory once decoded.
+     * Most pixels a header may claim. Decoded they take four bytes each, 80 MB of PHP's default 128 MB.
      */
-    private const MAX_PIXELS = 40000000;
+    private const MAX_PIXELS = 20000000;
 
     /**
      * Store the photo under a random name.

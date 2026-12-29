@@ -277,7 +277,8 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 Route::get('teams', [TeamController::class, 'index']);
                 Route::post('teams', [TeamController::class, 'store']);
                 Route::get('teams/{team}', [TeamController::class, 'show']);
-                Route::put('teams/{team}', [TeamController::class, 'update']);
+                Route::put('teams/{team}', [TeamController::class, 'update'])
+                    ->middleware('throttle:magic-starter-photo');
                 Route::delete('teams/{team}', [TeamController::class, 'destroy'])
                     ->name('magic-starter.teams.destroy');
 
@@ -291,7 +292,8 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                     Route::delete('invitations/{invitation}', [TeamInvitationController::class, 'destroy']);
 
                     if (Features::enabled(Features::profilePhotos())) {
-                        Route::post('profile-photo', [TeamPhotoController::class, 'update']);
+                        Route::post('profile-photo', [TeamPhotoController::class, 'update'])
+                            ->middleware('throttle:magic-starter-photo');
                         Route::delete('profile-photo', [TeamPhotoController::class, 'delete']);
                     }
 
@@ -329,7 +331,8 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                     ->name('magic-starter.user.destroy');
 
                 if (Features::enabled(Features::profilePhotos())) {
-                    Route::post('profile-photo', [ProfilePhotoController::class, 'update']);
+                    Route::post('profile-photo', [ProfilePhotoController::class, 'update'])
+                        ->middleware('throttle:magic-starter-photo');
                     Route::delete('profile-photo', [ProfilePhotoController::class, 'delete']);
                 }
 

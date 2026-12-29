@@ -2,12 +2,20 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Support;
 
+use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Support\Photos;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use GdImage;
+use Illuminate\Auth\GenericUser;
+use Illuminate\Cache\RateLimiting\Unlimited;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Routing\RouteCollection;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 
@@ -78,6 +86,46 @@ final class PhotosTest extends TestCase
         }
 
         $this->assertSame([], Storage::disk('photos')->allFiles());
+    }
+
+    public function test_an_account_sends_ten_photos_a_minute_and_a_request_without_one_is_not_counted(): void
+    {
+        $limiter = RateLimiter::limiter('magic-starter-photo');
+        $this->assertNotNull($limiter);
+
+        $this->assertInstanceOf(Unlimited::class, $limiter(Request::create('/teams/1', 'PUT')));
+
+        $request = Request::create('/teams/1', 'PUT', files: ['photo' => UploadedFile::fake()->image('team.png')]);
+        $request->setUserResolver(static fn (): GenericUser => new GenericUser(['id' => 'user-1']));
+        $limit = $limiter($request);
+
+        $this->assertSame([10, 60, 'user-1'], [$limit->maxAttempts, $limit->decaySeconds, $limit->key]);
+    }
+
+    public function test_every_route_that_takes_a_photo_is_held_to_the_limit(): void
+    {
+        config(['magic-starter.features' => [Features::teams(), Features::profilePhotos()]]);
+        Route::setRoutes(new RouteCollection);
+        require __DIR__ . '/../../src/routes/api.php';
+
+        $limited = collect(Route::getRoutes()->getRoutes())
+            ->filter(static fn ($route): bool => in_array('throttle:magic-starter-photo', $route->gatherMiddleware(), true))
+            ->map(static fn ($route): string => $route->methods()[0] . ' ' . $route->uri())
+            ->sort()
+            ->values()
+            ->all();
+
+        $this->assertSame(['POST teams/{team}/profile-photo', 'POST user/profile-photo', 'PUT teams/{team}'], $limited);
+    }
+
+    #[RunInSeparateProcess]
+    public function test_a_warning_of_the_decoder_does_not_refuse_an_image_it_read(): void
+    {
+        require __DIR__ . '/../Fixtures/warning_image_decoder.php';
+
+        $path = Photos::store(UploadedFile::fake()->image('me.png', 40, 20), 'profile-photos', 'photos');
+
+        Storage::disk('photos')->assertExists($path);
     }
 
     public function test_a_disk_that_refuses_the_write_does_not_answer_with_a_path(): void

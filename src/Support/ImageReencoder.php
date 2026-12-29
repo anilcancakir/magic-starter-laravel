@@ -67,14 +67,19 @@ class ImageReencoder
     }
 
     /**
-     * GD reports a corrupt stream as a warning, which Laravel raises as an ErrorException: the file is bad either way.
+     * The result alone tells whether the file is bad: PHP's bundled GD also warns about flaws it reads past, such as a
+     * wrong colour profile in a PNG, and Laravel would raise that warning as an ErrorException.
      */
     private function decode(string $path): ?GdImage
     {
+        $bytes = (string) file_get_contents($path);
+
+        set_error_handler(static fn (): bool => true);
+
         try {
-            $image = imagecreatefromstring((string) file_get_contents($path));
-        } catch (ErrorException) {
-            return null;
+            $image = imagecreatefromstring($bytes);
+        } finally {
+            restore_error_handler();
         }
 
         return $image instanceof GdImage ? $image : null;

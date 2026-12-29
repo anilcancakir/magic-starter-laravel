@@ -199,6 +199,7 @@ The route prefix is read from `config('magic-starter.route_prefix')` (default: `
 | `magic-starter-releases` | 60 / minute | `ip` |
 | `magic-starter-announcements` | 60 / minute | `ip` (IPv6 by /64) |
 | `magic-starter-push-test` | 5 / minute | `user.id` or `ip` |
+| `magic-starter-photo` | 10 / minute, only for a request that carries a `photo` file | `user.id` |
 
 The request field in a key counts as empty unless it is a string: a limiter runs before validation. `email` is cut to 255 characters, lowercased and stripped of accents and marks first, so the usual spellings of one address share a bucket; the limit per IP holds for the rest. An email, a phone number and a device id enter a key as a hash keyed with `APP_KEY`, never as typed.
 

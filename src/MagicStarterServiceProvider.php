@@ -1990,6 +1990,13 @@ class MagicStarterServiceProvider extends ServiceProvider
         // must not be able to spend the office's budget, and the same person on
         // a phone that changes network must not get a fresh allowance by moving.
         // Five a minute is a person pressing a button, not a client loop.
+        // Decoding a photo costs far more than sending one. The team update carries one only sometimes.
+        RateLimiter::for('magic-starter-photo', function ($request) {
+            return $request->hasFile('photo')
+                ? Limit::perMinute(10)->by((string) $request->user()?->getAuthIdentifier())
+                : Limit::none();
+        });
+
         RateLimiter::for('magic-starter-push-test', function ($request) {
             return Limit::perMinute(5)->by($request->user()?->getAuthIdentifier() ?: $this->addressKey($request));
         });
