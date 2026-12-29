@@ -5,6 +5,7 @@ namespace AnilcanCakir\MagicStarter\Http\Controllers;
 use AnilcanCakir\MagicStarter\Http\Requests\UpdateProfilePhotoRequest;
 use AnilcanCakir\MagicStarter\Http\Resources\UserResource;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Support\Photos;
 use Illuminate\Http\Request;
 
 /**
@@ -21,16 +22,16 @@ class ProfilePhotoController
         $disk = MagicStarter::profilePhotoDisk();
         $filesystem = app('filesystem')->disk($disk);
 
+        // Stored first, so a refused photo leaves the one before it.
+        $path = Photos::store(
+            $request->file('photo'),
+            (string) config('magic-starter.profile_photo_path', 'profile-photos'),
+            $disk,
+        );
+
         if (! empty($user->profile_photo_path)) {
             $filesystem->delete((string) $user->profile_photo_path);
         }
-
-        // No visibility option: on an S3-compatible CDN it rides on the write as an ACL.
-        // The disk itself decides whether the file is public.
-        $path = $request->file('photo')->store(
-            config('magic-starter.profile_photo_path', 'profile-photos'),
-            ['disk' => $disk],
-        );
 
         $user->forceFill([
             'profile_photo_path' => $path,

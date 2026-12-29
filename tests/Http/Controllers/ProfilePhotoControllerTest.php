@@ -109,6 +109,26 @@ final class ProfilePhotoControllerTest extends TestCase
         $this->assertNotSame('', $disk->get($second));
     }
 
+    public function test_a_photo_that_does_not_decode_is_refused_and_keeps_the_one_before_it(): void
+    {
+        $filesystem = \call_user_func('app', 'filesystem')->disk('profile-photos');
+        $user = ProfilePhotoControllerTestUser::query()->create([
+            'name' => 'Photo User',
+            'email' => 'photo@example.test',
+            'profile_photo_path' => 'profile-photos/old-photo.jpg',
+        ]);
+        \call_user_func([$filesystem, 'put'], 'profile-photos/old-photo.jpg', 'old');
+        $cut = substr((string) UploadedFile::fake()->image('avatar.png', 120, 120)->getContent(), 0, 40);
+
+        $this->actingAs($user)
+            ->postJson('/user/profile-photo', ['photo' => UploadedFile::fake()->createWithContent('avatar.png', $cut)])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['photo']);
+
+        $this->assertSame('profile-photos/old-photo.jpg', $user->fresh()->profile_photo_path);
+        $this->assertTrue(\call_user_func([$filesystem, 'exists'], 'profile-photos/old-photo.jpg'));
+    }
+
     public function test_delete_removes_profile_photo_path_and_file(): void
     {
         $filesystem = \call_user_func('app', 'filesystem')->disk('profile-photos');

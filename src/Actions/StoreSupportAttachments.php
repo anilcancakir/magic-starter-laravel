@@ -4,11 +4,10 @@ namespace AnilcanCakir\MagicStarter\Actions;
 
 use AnilcanCakir\MagicStarter\Enums\SupportAttachmentOrigin;
 use AnilcanCakir\MagicStarter\Models\SupportMessage;
+use AnilcanCakir\MagicStarter\Support\ImageReencoder;
 use AnilcanCakir\MagicStarter\Support\SupportAttachmentResponse;
 use AnilcanCakir\MagicStarter\Support\SupportAttachmentRules;
 use AnilcanCakir\MagicStarter\Support\SupportRules;
-use ErrorException;
-use GdImage;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
@@ -43,31 +42,6 @@ use RuntimeException;
  */
 class StoreSupportAttachments
 {
-    /**
-     * Image type to the stored mime type and extension.
-     *
-     * @var array<int, array{0: string, 1: string}>
-     */
-    private const IMAGE_FORMATS = [
-        IMAGETYPE_JPEG => [
-            'image/jpeg',
-            'jpg',
-        ],
-        IMAGETYPE_PNG => [
-            'image/png',
-            'png',
-        ],
-        IMAGETYPE_WEBP => [
-            'image/webp',
-            'webp',
-        ],
-    ];
-
-    /**
-     * The quality a re-encoded JPEG or WebP is written at.
-     */
-    private const LOSSY_QUALITY = 85;
-
     /**
      * Validate, re-encode and admit the files of one message.
      *
@@ -208,7 +182,7 @@ class StoreSupportAttachments
     }
 
     /**
-     * Decode, cap, turn upright and re-encode one image in its own format.
+     * Re-encode one image, upright and within `support.attachments.stored_max_edge`.
      *
      * @return array{mime: string, extension: string, contents: string, width: int, height: int}
      *
@@ -216,154 +190,10 @@ class StoreSupportAttachments
      */
     private function reencode(UploadedFile $file, string $attribute): array
     {
-        // 1. The header was checked against the bounds; only now are the pixels decoded.
-        $size = getimagesize($file->getRealPath());
-        $type = $size === false ? null : $size[2];
-
-        if (! isset(self::IMAGE_FORMATS[$type])) {
-            throw $this->unreadable($attribute);
-        }
-
-        $image = $this->decode($file, $attribute);
-
-        // 2. Cap the long edge first: a quarter turn keeps the long edge, so the rotation below copies the small
-        //    image rather than the full-size one.
-        $image = $this->capped($image, (int) config('magic-starter.support.attachments.stored_max_edge', 2048));
-
-        // 3. Apply the orientation the camera recorded, since the EXIF that carried it is about to go.
-        if ($type === IMAGETYPE_JPEG) {
-            $image = $this->upright($image, $this->orientation($file));
-        }
-
-        // 4. Write the pixels alone in the original format.
-        [$mime, $extension] = self::IMAGE_FORMATS[$type];
-
-        return [
-            'mime' => $mime,
-            'extension' => $extension,
-            'contents' => $this->encode($image, $type),
-            'width' => imagesx($image),
-            'height' => imagesy($image),
-        ];
-    }
-
-    /**
-     * @throws ValidationException
-     */
-    private function decode(UploadedFile $file, string $attribute): GdImage
-    {
-        // GD reports a corrupt stream as a warning, which Laravel raises as an
-        // ErrorException; either way it is the sender's file that is bad.
-        try {
-            $image = imagecreatefromstring((string) file_get_contents($file->getRealPath()));
-        } catch (ErrorException) {
-            throw $this->unreadable($attribute);
-        }
-
-        if (! $image instanceof GdImage) {
-            throw $this->unreadable($attribute);
-        }
-
-        return $image;
-    }
-
-    /**
-     * The EXIF orientation of a JPEG, 1 (upright) when it records none.
-     *
-     * A malformed EXIF block is read as upright: the orientation is advisory,
-     * the block is dropped on re-encode, and refusing the photo over it would
-     * refuse what most cameras write.
-     */
-    private function orientation(UploadedFile $file): int
-    {
-        try {
-            $exif = exif_read_data($file->getRealPath());
-        } catch (ErrorException) {
-            return 1;
-        }
-
-        return is_array($exif) ? (int) ($exif['Orientation'] ?? 1) : 1;
-    }
-
-    /**
-     * Rotate and mirror an image so it displays as the camera meant it to.
-     *
-     * The angles are counter-clockwise, as `imagerotate()` takes them.
-     */
-    private function upright(GdImage $image, int $orientation): GdImage
-    {
-        [$angle, $mirror] = match ($orientation) {
-            2 => [0, true],
-            3 => [180, false],
-            4 => [180, true],
-            5 => [270, true],
-            6 => [270, false],
-            7 => [90, true],
-            8 => [90, false],
-            default => [0, false],
-        };
-
-        if ($angle !== 0) {
-            $image = imagerotate($image, $angle, 0)
-                ?: throw new RuntimeException('GD could not rotate a support attachment.');
-        }
-
-        if ($mirror) {
-            imageflip($image, IMG_FLIP_HORIZONTAL);
-        }
-
-        return $image;
-    }
-
-    /**
-     * The image in true colour with its long edge at most `$maxEdge`, transparency kept.
-     *
-     * A palette image within the cap is converted in place; one past it is
-     * converted by the resample into a true-colour canvas, with no full-size copy.
-     */
-    private function capped(GdImage $image, int $maxEdge): GdImage
-    {
-        $width = imagesx($image);
-        $height = imagesy($image);
-
-        if (max($width, $height) <= $maxEdge) {
-            imagepalettetotruecolor($image);
-
-            return $image;
-        }
-
-        $ratio = $maxEdge / max($width, $height);
-        $targetWidth = max(1, (int) round($width * $ratio));
-        $targetHeight = max(1, (int) round($height * $ratio));
-
-        $scaled = imagecreatetruecolor($targetWidth, $targetHeight)
-            ?: throw new RuntimeException('GD could not allocate a support attachment.');
-        imagealphablending($scaled, false);
-        imagesavealpha($scaled, true);
-        imagecopyresampled($scaled, $image, 0, 0, 0, 0, $targetWidth, $targetHeight, $width, $height);
-
-        return $scaled;
-    }
-
-    private function encode(GdImage $image, int $type): string
-    {
-        $stream = fopen('php://memory', 'w+b')
-            ?: throw new RuntimeException('Could not open a memory stream for a support attachment.');
-
-        imagealphablending($image, false);
-        imagesavealpha($image, true);
-
-        match ($type) {
-            IMAGETYPE_JPEG => imagejpeg($image, $stream, self::LOSSY_QUALITY),
-            IMAGETYPE_WEBP => imagewebp($image, $stream, self::LOSSY_QUALITY),
-            default => imagepng($image, $stream),
-        };
-
-        rewind($stream);
-        $contents = (string) stream_get_contents($stream);
-        fclose($stream);
-
-        return $contents;
+        return app(ImageReencoder::class)->reencode(
+            (string) $file->getRealPath(),
+            (int) config('magic-starter.support.attachments.stored_max_edge', 2048),
+        ) ?? throw $this->unreadable($attribute);
     }
 
     /**
