@@ -395,6 +395,19 @@ class SyncRevenueCatStoreTransactionTest extends TestCase
         $this->sync($this->event('RENEWAL', $this->makeBillable()));
     }
 
+    public function test_a_failing_recorder_still_leaves_the_row_on_the_sales_record(): void
+    {
+        $this->recordSales();
+        $this->ledger->failures = 1;
+
+        try {
+            $this->sync($this->event('RENEWAL', $this->makeBillable()));
+            $this->fail('The recorder was expected to fail the job.');
+        } catch (RuntimeException) {
+            $this->assertSame(BillingSaleKind::RENEWAL, $this->onlySale()->kind);
+        }
+    }
+
     /**
      * An event the entitlement refuses as stale is a real purchase all the same.
      */

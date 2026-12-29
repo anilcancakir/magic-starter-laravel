@@ -283,11 +283,41 @@ class StripeSaleRecordTest extends TestCase
     {
         $this->stripe
             ->answer($this->list([]))
-            ->answer($this->list([['id' => 'cs_1', 'object' => 'checkout.session', 'mode' => 'payment']]));
+            ->answer($this->list([['id' => 'cs_1', 'object' => 'checkout.session', 'mode' => 'payment']]))
+            ->answer($this->paymentIntent());
 
         $this->deliver('refund.created', $this->refund('re_1', 500))->assertOk();
 
-        $this->assertSame('pi_1', BillingSale::query()->sole()->transaction_id);
+        $sale = BillingSale::query()->sole();
+        $this->assertSame('pi_1', $sale->transaction_id);
+        $this->assertTrue($this->payer->is($sale->billable));
+    }
+
+    /**
+     * Before API 2026-07-29 a refund names no customer, so a refund with no row to take the billable from
+     * reads it off the payment intent.
+     */
+    public function test_a_refund_of_a_sale_from_before_the_record_reads_its_customer_from_stripe(): void
+    {
+        $this->stripe->answer($this->paymentIntent());
+
+        $this->deliver('refund.created', $this->refund('re_1', 500, ['metadata' => ['invoice' => 'in_old']]));
+
+        $sale = BillingSale::query()->sole();
+        $this->assertSame('in_old', $sale->transaction_id);
+        $this->assertTrue($this->payer->is($sale->billable));
+        $this->assertCount(1, $this->stripe->requestsTo('get', '/v1/payment_intents/pi_1'));
+    }
+
+    public function test_a_refund_that_names_its_customer_needs_no_read_for_it(): void
+    {
+        $this->deliver('refund.created', $this->refund('re_1', 500, [
+            'customer' => self::CUSTOMER,
+            'metadata' => ['invoice' => 'in_old'],
+        ]));
+
+        $this->assertTrue($this->payer->is(BillingSale::query()->sole()->billable));
+        $this->assertSame([], $this->stripe->requests);
     }
 
     public function test_a_refund_of_a_payment_that_is_no_recorded_sale_is_not_recorded(): void
@@ -366,6 +396,14 @@ class StripeSaleRecordTest extends TestCase
             ['invoice.payment_succeeded'],
             ProcessedWebhookEvent::query()->pluck('type')->all(),
         );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function paymentIntent(): array
+    {
+        return ['id' => 'pi_1', 'object' => 'payment_intent', 'customer' => self::CUSTOMER];
     }
 
     /**
@@ -450,7 +488,6 @@ class StripeSaleRecordTest extends TestCase
     {
         return [
             'id' => $id,
-            'customer' => self::CUSTOMER,
             'amount' => $amount,
             'currency' => 'eur',
             'status' => 'succeeded',

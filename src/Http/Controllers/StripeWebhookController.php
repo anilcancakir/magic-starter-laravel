@@ -518,10 +518,21 @@ class StripeWebhookController extends CashierWebhookController
             }
 
             $created = $object['created'] ?? null;
+            $customer = $object['customer'] ?? null;
+            $intent = $object['payment_intent'] ?? null;
+
+            // A refund names its customer only from API 2026-07-29. A row on record supplies the billable
+            // without one; else the payment intent does.
+            if ($customer === null
+                && is_string($intent)
+                && ! app(SalesRecorder::class)->holds(BillingProvider::STRIPE, $transactionId)
+            ) {
+                $customer = Cashier::stripe()->paymentIntents->retrieve($intent)->customer;
+            }
 
             app(SalesRecorder::class)->record(
                 kind: BillingSaleKind::REFUND,
-                billable: $this->resolveBillable($object['customer'] ?? null),
+                billable: $this->resolveBillable($customer),
                 provider: BillingProvider::STRIPE,
                 transactionId: $transactionId,
                 occurredAt: is_int($created) ? CarbonImmutable::createFromTimestamp($created) : $this->eventAt($payload),
@@ -541,8 +552,8 @@ class StripeWebhookController extends CashierWebhookController
      * metadata, else what the payment intent belongs to. Null for a payment whose sale is never recorded, such
      * as a charge the application made itself.
      *
-     * A refund names no invoice, so one made outside the panel is looked up in Stripe: the one call the sales
-     * record makes, and only when no row names the payment intent already.
+     * A refund names no invoice, so one made outside the panel is looked up in Stripe, and only when no row
+     * names the payment intent already.
      *
      * @param  array<string, mixed>  $object
      */

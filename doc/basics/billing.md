@@ -900,13 +900,14 @@ What writes a row:
 
 The store rows follow the rules of [store transactions](#store-transactions): the same sandbox, family sharing and other-rail rules, at least once and in no order, so a delivery that comes twice, a retried job and every sweep write one row. A later delivery fills in what a row did not know (a price, a tax share) and never replaces what it did, and a transaction keeps the billable it was first recorded for. RevenueCat reports a refund only for the latest period of a subscription, so the refund of an earlier one never arrives. The field names are the ones in RevenueCat's [event types and fields](https://www.revenuecat.com/docs/integrations/webhooks/event-types-and-fields).
 
-A refund row names what its sale's row names. The panel's **Refund** action puts the invoice in the refund's metadata. A refund made elsewhere names only the payment intent, so unless a row already carries it, the webhook asks Stripe which invoice or Checkout session that intent belongs to, with your `STRIPE_SECRET`; if Stripe cannot be reached the delivery fails and Stripe sends it again.
+A refund row names what its sale's row names. The panel's **Refund** action puts the invoice in the refund's metadata. A refund made elsewhere names only the payment intent, so unless a row already carries it, the webhook asks Stripe which invoice or Checkout session that intent belongs to. A webhook endpoint on a Stripe API version before `2026-07-29` also sends a refund without its customer, which is then read off the payment intent when no row supplies the billable. Both reads use your `STRIPE_SECRET`; if Stripe cannot be reached the delivery fails and Stripe sends it again.
 
 Limits:
 
 - Stripe's invoice does not say that it ends a trial, so the first paid cycle after a Stripe trial is a `renewal`, and Stripe writes no `trial_started` or `auto_renew_off` row.
 - A PaymentIntent your own code confirms directly (Cashier's `charge()`, say), outside Checkout and invoices, is not recorded, and neither is its refund.
 - A refund is recorded when it happens, so one that returns money from before the feature was on stands in the record without its sale.
+- A store refund that Apple later reverses (`REFUND_REVERSED`) keeps its `refund` row, as [store transactions](#store-transactions) keep the refund time.
 - Nothing is recorded before the feature was on: the record is not backfilled.
 
 ### Deleted accounts

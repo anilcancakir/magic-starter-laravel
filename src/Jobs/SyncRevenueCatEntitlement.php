@@ -556,11 +556,14 @@ class SyncRevenueCatEntitlement implements ShouldQueue
             trialConversion: ($this->event['is_trial_conversion'] ?? false) === true,
         );
 
-        // The application's recorder first, as it is called without the record.
-        $recorder?->record($transaction);
-
-        if ($keepsSales) {
-            $this->keepSale($this->saleKind($transaction), $transaction);
+        // The application's recorder first, as it is called without the record. Its failure still fails the
+        // job, but costs the record no row: a refund or renewal dropped here is one no sweep can rebuild.
+        try {
+            $recorder?->record($transaction);
+        } finally {
+            if ($keepsSales) {
+                $this->keepSale($this->saleKind($transaction), $transaction);
+            }
         }
     }
 
