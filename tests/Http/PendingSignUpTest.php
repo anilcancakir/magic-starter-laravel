@@ -548,8 +548,7 @@ final class PendingSignUpTest extends TestCase
     }
 
     /**
-     * Two sign-ups of one address may come from two people, and the mails do not tell them apart: whichever link the
-     * mailbox owner opens, nothing either registration chose opens the account.
+     * A link opened beside another waiting sign-up creates the account without a password.
      */
     #[TestWith(['Password-Of-1', 'first'])]
     #[TestWith(['Password-Of-2', 'second'])]
@@ -736,6 +735,34 @@ final class PendingSignUpTest extends TestCase
         // The reset routes share a limit of three a minute for one address.
         Cache::flush();
         $this->postJson('/auth/reset-password/check', $query)->assertStatus(422);
+    }
+
+    #[TestWith([true, false, null])]
+    #[TestWith([true, true, '+905551112233'])]
+    #[TestWith([false, false, '+905551112233'])]
+    public function test_a_reset_removes_the_phone_of_an_unproven_account_where_a_phone_code_signs_in(
+        bool $phoneCodes,
+        bool $isProven,
+        ?string $expected,
+    ): void {
+        config(['magic-starter.features' => [
+            ...config('magic-starter.features'),
+            ...$phoneCodes ? [Features::phoneOtp()] : [],
+        ]]);
+        $user = $this->makeUser('ada@example.com', [
+            'phone' => '+905551112233',
+            'email_verified_at' => $isProven ? now() : null,
+        ]);
+
+        $this->postJson('/auth/reset-password', [
+            'token' => Password::broker()->createToken($user),
+            'email' => 'ada@example.com',
+            'password' => 'Brand-New-123',
+            'password_confirmation' => 'Brand-New-123',
+        ])->assertOk();
+
+        $this->assertTrue(Hash::check('Brand-New-123', $user->refresh()->password));
+        $this->assertSame($expected, $user->phone);
     }
 
     public function test_an_unknown_address_and_a_bad_token_get_one_422(): void

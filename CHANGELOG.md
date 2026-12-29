@@ -12,7 +12,8 @@ All notable changes to this project will be documented in this file.
 
 - **A sign-up link opened while another sign-up waits for the same address keeps no password.** With `pending-sign-up` on, the account is created and signed in as before, but the password and the phone number of the registration are left off and every waiting handle of the address ends, so the person sets a password from the app or signs in with a code. One waiting sign-up works as it did. (`src/Actions/CompletePendingSignUp.php`, `doc/basics/authentication.md`)
 - **Setting up a second factor asks for a proven address.** With `email-verification` on, `POST two-factor-authentication` and its `confirm` answer 403 `email_unverified` for an account whose `requires_email_verification` is `true`. The admin panel is unchanged. (`src/routes/api.php`, `doc/basics/two-factor-authentication.md`)
-- **Claiming an unproven account removes its phone number whether or not `phone-otp` is on.** Until now the number stayed while the feature was off. (`src/Actions/Concerns/ClaimsUnverifiedAccounts.php`, `doc/basics/authentication.md`)
+- **Claiming an unproven account removes its phone number whether or not `phone-otp` is on.** (`src/Actions/Concerns/ClaimsUnverifiedAccounts.php`, `doc/basics/authentication.md`)
+- **A password reset of an account with an unproven address removes its phone number while `phone-otp` is on.** The person adds the number again from the profile. (`src/Http/Controllers/PasswordResetController.php`, `doc/basics/authentication.md`)
 
 ## [1.16.0] - 2026-12-29
 

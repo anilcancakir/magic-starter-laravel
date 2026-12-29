@@ -325,7 +325,7 @@ The `handle` is the client's secret for this sign-up: keep it as you would keep 
 | Status | `code` | When | What the client does |
 |:-------|:-------|:-----|:---------------------|
 | `409` | `pending_sign_up_unverified` | The address is not proven yet (`session` only) | Keep waiting, offer resend and change of address. |
-| `422` | `pending_sign_up_invalid` | The handle is unknown, expired, already swapped, or ended by a reset or a code (`errors.handle`) | Drop the handle and show sign-in. |
+| `422` | `pending_sign_up_invalid` | The handle is unknown, expired, already swapped, or ended by a reset, a code or a link opened beside another sign-up (`errors.handle`) | Drop the handle and show sign-in. |
 | `422` | `pending_sign_up_link_invalid` | The link is replaced, lost to another proof of the address, or names nothing | Show sign-in or registration. |
 | `403` | | The link's signature is wrong or expired | Same as above. |
 | `422` | | Validation failed (`errors`) | Show the field errors. |
@@ -532,7 +532,7 @@ One answer for a wrong, expired, used or replaced token and for an address witho
 
 Resets the user's password using the token from the email.
 
-A reset signs the account out everywhere: every API token is revoked, an approved [device code](device-code-sign-in.md) that was not exchanged yet is deleted, and every sign-in still under way ends. The person signs in again on each device with the new password. A password change by a signed-in user leaves the other sessions alone, unless [`pending-email`](profile.md#pending-email-change) is on: then it ends them. With the feature on, a reset also drops a pending email change.
+A reset signs the account out everywhere: every API token is revoked, an approved [device code](device-code-sign-in.md) that was not exchanged yet is deleted, and every sign-in still under way ends. The person signs in again on each device with the new password. A password change by a signed-in user leaves the other sessions alone, unless [`pending-email`](profile.md#pending-email-change) is on: then it ends them. With the feature on, a reset also drops a pending email change. With `phone-otp` on, a reset of an account whose address was never proven removes its phone number, and the person adds it again from the profile.
 
 **Endpoint:** `POST {prefix}/auth/reset-password`
 

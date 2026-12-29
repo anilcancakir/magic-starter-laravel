@@ -58,7 +58,7 @@ trait ClaimsUnverifiedAccounts
             'password' => null,
         ])->setRememberToken(Str::random(60));
 
-        // Also while phone codes are off: the number signs in from the day they are turned on.
+        // Whatever features are on; a model without the column has nothing to remove.
         if (array_key_exists('phone', $user->getAttributes())) {
             $user->forceFill([
                 'phone' => null,

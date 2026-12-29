@@ -18,6 +18,7 @@ use AnilcanCakir\MagicStarter\Support\SignInStamp;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Response;
@@ -107,6 +108,15 @@ class PasswordResetController
                         $user->forceFill([
                             'password' => $hash,
                         ])->setRememberToken(Str::random(60));
+
+                        // On an account nobody proved, the mailbox owner adds the number that signs in.
+                        if (Features::hasPhoneOtpFeatures()
+                            && $user instanceof MustVerifyEmail
+                            && ! $locked->getAttribute('is_guest')
+                            && $locked->getAttribute('email_verified_at') === null
+                        ) {
+                            $user->forceFill(['phone' => null]);
+                        }
 
                         $user->save();
 

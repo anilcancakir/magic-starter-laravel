@@ -418,7 +418,7 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
 
             if (Features::enabled(Features::twoFactorAuthentication())) {
                 Route::middleware('throttle:magic-starter-identity-check')->group(function (): void {
-                    // A confirmed factor keeps an account from being claimed, so only a proven address may set one.
+                    // A second factor is set up beside a proven address.
                     Route::middleware(RequireVerifiedEmail::class)->group(function (): void {
                         Route::post('two-factor-authentication', [TwoFactorAuthenticationController::class, 'store']);
                         Route::post('two-factor-authentication/confirm', [TwoFactorAuthenticationController::class, 'confirm']);

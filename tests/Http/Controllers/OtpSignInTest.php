@@ -448,7 +448,7 @@ final class OtpSignInTest extends TestCase
     }
 
     /**
-     * The number signs in from the day phone codes are turned on, so it may not wait on the account until then.
+     * A claim removes the phone whatever features are on.
      */
     public function test_a_claim_drops_the_phone_while_phone_codes_are_off(): void
     {

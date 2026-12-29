@@ -130,7 +130,7 @@ class CompletePendingSignUp implements CompletesPendingSignUps
      * The link is the registrant's own proof, so its handle stays for one swap. Only the mailbox owner can prove an
      * address by a reset or a code, and may not be who started the sign-up: then every handle of the address ends,
      * whether or not an account held it, and no sign-in credential the registration chose reaches the account. A link
-     * proves no more than that while another sign-up waits for the address, since the mails do not say whose is whose.
+     * opened while another sign-up waits for the address counts as such a proof.
      *
      * @param  Collection<int, PendingSignUp>  $rows  Every sign-up of the address, locked.
      * @return Authenticatable|null Null when an account holds the address already.
@@ -141,7 +141,8 @@ class CompletePendingSignUp implements CompletesPendingSignUps
         ?string $passwordHash,
         bool $byLink,
     ): ?Authenticatable {
-        $isRegistrants = $byLink && $rows->whereNull('completed_at')->count() === 1;
+        $isRegistrants = $byLink
+            && $rows->whereNull('completed_at')->whereNotNull('handle_hash')->count() === 1;
 
         if ($byLink && ! $isRegistrants) {
             $passwordHash = null;
