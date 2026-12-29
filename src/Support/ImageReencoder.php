@@ -122,8 +122,7 @@ class ImageReencoder
         };
 
         if ($angle !== 0) {
-            $image = imagerotate($image, $angle, 0)
-                ?: throw new RuntimeException('GD could not rotate the image.');
+            $image = imagerotate($image, $angle, 0) ?: throw new RuntimeException('GD could not rotate the image.');
         }
 
         if ($mirror) {
@@ -151,22 +150,20 @@ class ImageReencoder
         }
 
         $ratio = $maxEdge / max($width, $height);
-        $targetWidth = max(1, (int) round($width * $ratio));
-        $targetHeight = max(1, (int) round($height * $ratio));
+        $newWidth = max(1, (int) round($width * $ratio));
+        $newHeight = max(1, (int) round($height * $ratio));
 
-        $scaled = imagecreatetruecolor($targetWidth, $targetHeight)
-            ?: throw new RuntimeException('GD could not allocate the resized image.');
+        $scaled = imagecreatetruecolor($newWidth, $newHeight) ?: throw new RuntimeException('GD could not resize.');
         imagealphablending($scaled, false);
         imagesavealpha($scaled, true);
-        imagecopyresampled($scaled, $image, 0, 0, 0, 0, $targetWidth, $targetHeight, $width, $height);
+        imagecopyresampled($scaled, $image, 0, 0, 0, 0, $newWidth, $newHeight, $width, $height);
 
         return $scaled;
     }
 
     private function encode(GdImage $image, int $type): string
     {
-        $stream = fopen('php://memory', 'w+b')
-            ?: throw new RuntimeException('Could not open a memory stream for the image.');
+        $stream = fopen('php://memory', 'w+b') ?: throw new RuntimeException('Could not open a memory stream.');
 
         imagealphablending($image, false);
         imagesavealpha($image, true);
