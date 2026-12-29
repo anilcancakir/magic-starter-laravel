@@ -364,7 +364,7 @@ A password registration proves nothing about the address either, so someone can 
 When the user model implements `MustVerifyEmail`, the account's address is still unverified, and the provider vouches for exactly that address, the sign-in claims the account instead of refusing it. A provider-verified email proves control of the mailbox the same way a password reset does. In one transaction, under a lock on the user row, the claim:
 
 - removes the password and rotates the remember token, which also ends every sign-in still under way: a [sign-in handoff](sign-in-handoff.md) code, a one-time code of this flow or a two-factor challenge issued before the claim answers as an expired one, and a request that was already running can no longer change a credential or get a token;
-- revokes every token issued so far, deletes the account's approved device codes when `Features::deviceCode()` is on, and removes the phone when `Features::phoneOtp()` is on, since an OTP sign-in finds the account by it;
+- revokes every token issued so far, deletes the account's approved device codes when `Features::deviceCode()` is on, and removes the phone, since an OTP sign-in finds the account by it once `Features::phoneOtp()` is on;
 - deletes the provisional links, so a provider account the pre-registrant linked cannot hold that provider's one slot;
 - deletes the account's `push_devices` rows, so the pre-registrant's devices get no more [pushes](notifications.md#where-a-push-goes);
 - links the identity as confirmed and marks the address verified. The package's `MustVerifyEmail` trait fires `Verified`; Laravel's own trait does not.
@@ -497,6 +497,8 @@ A link mailed before stops working; the expiry stays.
 | 429 | `{"message": "...", "code": "social_link_resend_too_soon", "data": {"retry_after": 42}}` with a `Retry-After` header |
 | 422 | `code: social_link_handle_invalid`, once nothing waits |
 
+Every route here is also limited per network address, and that 429 carries only a `message` and the `Retry-After` header: read `data.retry_after` when it is there and the header otherwise. An address that reached its mails of the day still gets the 409 or 202 of a sent mail, with a long `retry_after`.
+
 ### The mailed link
 
 The mail names the provider and says that nothing happens unless the person confirms. It is translated (`en`, `tr`) and overridable through `lang/vendor/magic-starter/<locale>/mail.php`, key `social_link`.
@@ -507,12 +509,12 @@ A GET changes nothing, because mail scanners open links. With `magic-starter.fro
 https://app.example.com/auth/confirm-social-link?id=...&hash=...&expires=...&signature=...
 ```
 
-That page shows a button, and on a press posts to `POST {prefix}/auth/social-link/confirm/{id}/{hash}?expires=...&signature=...` with `Accept: application/json`. Without a frontend URL the link is the API's own, which renders a page with the button.
+That page says "confirm only if you just tried to sign in" beside its button, since the mail also reaches somebody whose address another person's provider account carries. On a press it posts to `POST {prefix}/auth/social-link/confirm/{id}/{hash}?expires=...&signature=...` with `Accept: application/json`. Without a frontend URL the link is the API's own, which renders a page with the button.
 
 | Status | Body | Meaning |
 |:-------|:-----|:--------|
 | 200 | `{"data": null, "message": "..."}` | Connected. No token: the session goes to the device that signed in. |
-| 403 | none | The signature is wrong or expired. |
+| 403 | `{"message": "Invalid signature."}`, without a `code` | The signature is wrong or expired. |
 | 403 | `code: account_suspended` | Nothing was connected. |
 | 409 | `code: social_account_taken` | The identity, or the account's place for that provider, was taken meanwhile. |
 | 422 | `code: social_link_invalid` | Used, replaced, or the account changed since the mail. |

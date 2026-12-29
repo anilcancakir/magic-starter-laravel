@@ -129,7 +129,8 @@ class CompletePendingSignUp implements CompletesPendingSignUps
      *
      * The link is the registrant's own proof, so its handle stays for one swap. Only the mailbox owner can prove an
      * address by a reset or a code, and may not be who started the sign-up: then every handle of the address ends,
-     * whether or not an account held it, and no sign-in credential the registration chose reaches the account.
+     * whether or not an account held it, and no sign-in credential the registration chose reaches the account. A link
+     * proves no more than that while another sign-up waits for the address, since the mails do not say whose is whose.
      *
      * @param  Collection<int, PendingSignUp>  $rows  Every sign-up of the address, locked.
      * @return Authenticatable|null Null when an account holds the address already.
@@ -140,14 +141,20 @@ class CompletePendingSignUp implements CompletesPendingSignUps
         ?string $passwordHash,
         bool $byLink,
     ): ?Authenticatable {
+        $isRegistrants = $byLink && $rows->whereNull('completed_at')->count() === 1;
+
+        if ($byLink && ! $isRegistrants) {
+            $passwordHash = null;
+        }
+
         $user = PendingSignUps::isUsed($signUp->email)
             ? null
-            : $this->create($signUp, $passwordHash, $byLink);
+            : $this->create($signUp, $passwordHash, $isRegistrants);
 
         foreach ($rows as $row) {
             $row->forceFill([
                 'link_hash' => $user !== null && $byLink && $row->is($signUp) ? $row->link_hash : null,
-                'handle_hash' => $byLink ? $row->handle_hash : null,
+                'handle_hash' => $isRegistrants ? $row->handle_hash : null,
                 'reset_hash' => null,
                 'reset_expires_at' => null,
             ])->save();
@@ -171,12 +178,12 @@ class CompletePendingSignUp implements CompletesPendingSignUps
      *
      * The write has a savepoint of its own, so an account another request made just now leaves the lock in place.
      */
-    private function create(PendingSignUp $signUp, ?string $passwordHash, bool $byLink): ?Authenticatable
+    private function create(PendingSignUp $signUp, ?string $passwordHash, bool $isRegistrants): ?Authenticatable
     {
         $placeholder = 'Aa1-' . Str::random(40);
         // Every proof is of the mailbox alone, so a phone that signs in by a code is left for its owner to add.
         $dropped = match (true) {
-            ! $byLink => ['phone', 'subscribe_newsletter'],
+            ! $isRegistrants => ['phone', 'subscribe_newsletter'],
             Features::hasPhoneOtpFeatures() => ['phone'],
             default => [],
         };

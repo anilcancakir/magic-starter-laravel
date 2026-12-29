@@ -547,23 +547,56 @@ final class PendingSignUpTest extends TestCase
         $this->claimSession($handle)->assertOk()->assertJsonPath('data.user.email', 'ada@example.com');
     }
 
-    public function test_the_first_proven_of_two_sign_ups_wins_and_the_other_ends(): void
+    /**
+     * Two sign-ups of one address may come from two people, and the mails do not tell them apart: whichever link the
+     * mailbox owner opens, nothing either registration chose opens the account.
+     */
+    #[TestWith(['Password-Of-1', 'first'])]
+    #[TestWith(['Password-Of-2', 'second'])]
+    public function test_a_link_opened_beside_another_waiting_sign_up_leaves_no_way_in_but_the_mailbox(
+        string $password,
+        string $opened,
+    ): void {
+        $handles = [];
+        $links = [];
+
+        foreach (['first' => 'Password-Of-1', 'second' => 'Password-Of-2'] as $name => $chosen) {
+            $handles[] = $this->register('ada@example.com', [
+                'name' => $name,
+                'password' => $chosen,
+                'password_confirmation' => $chosen,
+            ])->json('data.handle');
+            $links[$name] = $this->mailTo('ada@example.com')->link;
+        }
+
+        $this->open($links[$opened])->assertOk()->assertJsonPath('data.user.email', 'ada@example.com');
+
+        $user = PendingSignUpTestUser::query()->sole();
+        $this->assertSame($opened, $user->name);
+        $this->assertNotNull($user->email_verified_at);
+        $this->assertNull($user->password);
+        Auth::forgetGuards();
+        $this->postJson('/auth/login', ['email' => 'ada@example.com', 'password' => $password])->assertStatus(401);
+
+        foreach ($handles as $handle) {
+            $this->assertInvalidHandle($this->claimSession($handle));
+        }
+
+        // The opened link still says that it worked; the other one is over.
+        $this->open($links[$opened])->assertOk()->assertJsonPath('data', null);
+        $this->open($links[$opened === 'first' ? 'second' : 'first'])->assertStatus(422);
+    }
+
+    public function test_an_expired_sign_up_of_the_address_does_not_count_beside_a_link(): void
     {
-        $first = $this->register('ada@example.com', ['name' => 'First'])->json('data.handle');
-        $firstLink = $this->mailTo('ada@example.com')->link;
-        $second = $this->register('ada@example.com', ['name' => 'Second'])->json('data.handle');
-        $secondLink = $this->mailTo('ada@example.com')->link;
+        $this->register('ada@example.com');
+        PendingSignUp::query()->update(['expires_at' => now()->subMinute()]);
+        $handle = $this->register('ada@example.com')->json('data.handle');
 
-        $this->open($secondLink)->assertOk();
+        $this->open($this->mailTo('ada@example.com')->link)->assertOk();
 
-        $this->open($firstLink)->assertStatus(422);
-        $this->claimSession($first)->assertStatus(409);
-        $this->assertSame('Second', PendingSignUpTestUser::query()->sole()->name);
-        $this->claimSession($second)->assertOk();
-
-        // The one that lost answers like any sign-up for a used address.
-        $this->postJson('/auth/pending-sign-up/resend', ['handle' => $first])->assertStatus(202);
-        $this->assertNull($this->mailTo('ada@example.com')->link);
+        $this->assertNotNull(PendingSignUpTestUser::query()->sole()->password);
+        $this->claimSession($handle)->assertOk();
     }
 
     public function test_an_account_made_another_way_meanwhile_wins(): void

@@ -49,6 +49,7 @@ use AnilcanCakir\MagicStarter\Http\Controllers\TwoFactorChallengeController;
 use AnilcanCakir\MagicStarter\Http\Controllers\TwoFactorRecoveryCodeController;
 use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
 use AnilcanCakir\MagicStarter\Http\Middleware\RequireTokenAbility;
+use AnilcanCakir\MagicStarter\Http\Middleware\RequireVerifiedEmail;
 use AnilcanCakir\MagicStarter\Support\PendingSignUps;
 use AnilcanCakir\MagicStarter\Support\SocialLinkConfirmations;
 use Illuminate\Foundation\Http\Middleware\InvokeDeferredCallbacks;
@@ -417,8 +418,11 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
 
             if (Features::enabled(Features::twoFactorAuthentication())) {
                 Route::middleware('throttle:magic-starter-identity-check')->group(function (): void {
-                    Route::post('two-factor-authentication', [TwoFactorAuthenticationController::class, 'store']);
-                    Route::post('two-factor-authentication/confirm', [TwoFactorAuthenticationController::class, 'confirm']);
+                    // A confirmed factor keeps an account from being claimed, so only a proven address may set one.
+                    Route::middleware(RequireVerifiedEmail::class)->group(function (): void {
+                        Route::post('two-factor-authentication', [TwoFactorAuthenticationController::class, 'store']);
+                        Route::post('two-factor-authentication/confirm', [TwoFactorAuthenticationController::class, 'confirm']);
+                    });
                     Route::delete('two-factor-authentication', [TwoFactorAuthenticationController::class, 'destroy']);
 
                     Route::post('two-factor-recovery-codes/show', [TwoFactorRecoveryCodeController::class, 'index']);

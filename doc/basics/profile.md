@@ -533,7 +533,7 @@ public function requiresEmailVerification(): bool
 <a name="refusing-on-the-server"></a>
 ### Refusing on the Server
 
-To refuse such an account on the server too, put the middleware on your own routes. The package puts it on none:
+To refuse such an account on the server too, put the middleware on your own routes. The package puts it only on [setting up a second factor](two-factor-authentication.md#enable-2fa):
 
 ```php
 use AnilcanCakir\MagicStarter\Http\Middleware\RequireVerifiedEmail;

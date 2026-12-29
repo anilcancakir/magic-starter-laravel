@@ -20,7 +20,9 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\HasApiTokens;
 use Laravel\Sanctum\SanctumServiceProvider;
+use Orchestra\Testbench\Attributes\DefineEnvironment;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 
 /**
  * Who has to prove an address before an app lets them on, as the user resource and the middleware answer it.
@@ -195,6 +197,37 @@ final class RequiresEmailVerificationTest extends TestCase
 
         Auth::forgetGuards();
         $this->withToken('1|unknown')->getJson('/gated')->assertUnauthorized();
+    }
+
+    protected function withSecondFactor($app): void
+    {
+        $app['config']->set('magic-starter.features', [
+            Features::emailVerification(),
+            Features::twoFactorAuthentication(),
+        ]);
+    }
+
+    #[DefineEnvironment('withSecondFactor')]
+    #[TestWith(['/two-factor-authentication'])]
+    #[TestWith(['/two-factor-authentication/confirm'])]
+    public function test_a_second_factor_is_set_up_only_beside_a_proven_address(string $endpoint): void
+    {
+        $held = $this->account(['email' => 'held@example.com']);
+        $proven = $this->account(['email' => 'proven@example.com', 'email_verified_at' => now()]);
+
+        $this->withToken($held->createToken('test')->plainTextToken)
+            ->postJson($endpoint)
+            ->assertForbidden()
+            ->assertJsonPath('code', 'email_unverified');
+
+        // Turning one off stays open to every account that has it.
+        Auth::forgetGuards();
+        $this->withToken($held->createToken('test')->plainTextToken)
+            ->deleteJson('/two-factor-authentication')
+            ->assertUnprocessable();
+
+        Auth::forgetGuards();
+        $this->withToken($proven->createToken('test')->plainTextToken)->postJson($endpoint)->assertUnprocessable();
     }
 
     private function gatedRoute(): void

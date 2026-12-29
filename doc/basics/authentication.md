@@ -347,7 +347,7 @@ Two other proofs of the mailbox complete a waiting sign-up:
 
 After either of the two every handle waiting for the address is ended, and the account gets the name and your own fields of the sign-up, not its phone number or newsletter consent: whoever proved the address may not be who registered. The reset mail of a pending sign-up is sent at most once per the broker's `throttle` and `mails_per_address_per_day` times a day.
 
-Until it is proven, a password sign-in answers the `401` of a wrong password. Several sign-ups may wait for one address; the first one proven wins, and an account made for the address by any other way (a code, a provider, an invitation) wins over all of them.
+Until it is proven, a password sign-in answers the `401` of a wrong password. Several sign-ups may wait for one address; the first one proven wins. A link opened while another one waits creates the account and opens its session as usual, but without the password and the phone number of the registration, and every waiting handle ends: the device that registered then signs in with a code or a password reset. An account made for the address by any other way (a code, a provider, an invitation) wins over all of them.
 
 With the feature on, two more things change:
 
@@ -839,7 +839,7 @@ A guest session is not converted by the sign-in: post its token to [`auth/guest/
 <a name="otp-unverified-accounts"></a>
 ### Unverified Accounts
 
-An email code proves the mailbox, but the account on that address may have been registered by somebody else. When the user model implements `MustVerifyEmail` and the address was never verified, the sign-in claims the account the way a [social sign-in](social-login.md#claiming-an-unverified-account) does: the password is removed, the remember token rotated, the phone removed when `phone-otp` is on, every token, approved device code, provisional provider link and push device deleted, every sign-in still under way ended, and the address marked verified.
+An email code proves the mailbox, but the account on that address may have been registered by somebody else. When the user model implements `MustVerifyEmail` and the address was never verified, the sign-in claims the account the way a [social sign-in](social-login.md#claiming-an-unverified-account) does: the password is removed, the remember token rotated, the phone removed, every token, approved device code, provisional provider link and push device deleted, every sign-in still under way ended, and the address marked verified.
 
 The rest of the row, and whatever was saved in your own tables, stays. Often the first registrant and the person with the code are the same: they signed up with a password and never verified the address. The package cannot tell, so set the rows aside rather than delete them, or require a verified address before sensitive data is saved. `AnilcanCakir\MagicStarter\Events\UnverifiedAccountClaimed` is the point to set them aside: it is dispatched synchronously inside the claim's transaction, before the address is marked verified, with `$event->via` set to `otp`.
 

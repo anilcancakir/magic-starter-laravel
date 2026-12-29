@@ -58,7 +58,8 @@ trait ClaimsUnverifiedAccounts
             'password' => null,
         ])->setRememberToken(Str::random(60));
 
-        if (Features::hasPhoneOtpFeatures()) {
+        // Also while phone codes are off: the number signs in from the day they are turned on.
+        if (array_key_exists('phone', $user->getAttributes())) {
             $user->forceFill([
                 'phone' => null,
             ]);
