@@ -47,6 +47,11 @@ class SocialFlowStore
     public const INTENT_CONFIRM = 'confirm';
 
     /**
+     * Hand over a sign-in that waits for a mailed confirmation; only a one-time code carries it, never a ticket.
+     */
+    public const INTENT_LINK_CONFIRMATION = 'link-confirmation';
+
+    /**
      * The platforms a flow can return to, each with its own configured target.
      *
      * Android and iOS are apart because they need different targets: any app
@@ -184,6 +189,7 @@ class SocialFlowStore
      * @param  string|null  $clientId  the client the credential was issued to, for connect
      * @param  string|null  $stamp  the {@see SignInStamp} of the user signing in, for signin
      * @param  string|null  $registeredWith  the provider, only when this flow created the user signing in
+     * @param  string|null  $confirmationId  the social link confirmation a sign-in waits for
      */
     public function mintCode(
         string $challenge,
@@ -194,6 +200,7 @@ class SocialFlowStore
         ?string $clientId = null,
         ?string $stamp = null,
         ?string $registeredWith = null,
+        ?string $confirmationId = null,
     ): string {
         return $this->put('code', [
             'challenge' => $challenge,
@@ -204,6 +211,7 @@ class SocialFlowStore
             'client_id' => $clientId,
             'stamp' => $stamp,
             'registered_with' => $registeredWith,
+            'confirmation_id' => $confirmationId,
         ], $this->ttl('code_ttl', 60));
     }
 
@@ -216,7 +224,7 @@ class SocialFlowStore
      * brute-force budget.
      *
      * @param  string  $verifier  the app's PKCE verifier
-     * @return array{intent: string, user_id: string|null, identity: VerifiedIdentity|null, refresh_token: string|null, client_id: string|null, stamp: string|null, registered_with: string|null}|null
+     * @return array{intent: string, user_id: string|null, identity: VerifiedIdentity|null, refresh_token: string|null, client_id: string|null, stamp: string|null, registered_with: string|null, confirmation_id: string|null}|null
      */
     public function pullCode(string $code, string $verifier): ?array
     {
@@ -236,6 +244,7 @@ class SocialFlowStore
             'client_id' => is_string($outcome['client_id']) ? $outcome['client_id'] : null,
             'stamp' => is_string($outcome['stamp'] ?? null) ? $outcome['stamp'] : null,
             'registered_with' => is_string($outcome['registered_with'] ?? null) ? $outcome['registered_with'] : null,
+            'confirmation_id' => is_string($outcome['confirmation_id'] ?? null) ? $outcome['confirmation_id'] : null,
         ];
     }
 

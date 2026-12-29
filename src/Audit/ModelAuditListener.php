@@ -11,6 +11,7 @@ use AnilcanCakir\MagicStarter\Models\AnnouncementChange;
 use AnilcanCakir\MagicStarter\Models\BillingEvent;
 use AnilcanCakir\MagicStarter\Models\DeviceCode;
 use AnilcanCakir\MagicStarter\Models\PendingSignUp;
+use AnilcanCakir\MagicStarter\Models\SocialLinkConfirmation;
 use AnilcanCakir\MagicStarter\Models\SupportFeedback;
 use AnilcanCakir\MagicStarter\Models\SupportMessageAttachment;
 use Illuminate\Database\Eloquent\Model;
@@ -162,6 +163,7 @@ class ModelAuditListener
             || $model instanceof BillingEvent
             || $model instanceof DeviceCode
             || $model instanceof PendingSignUp
+            || $model instanceof SocialLinkConfirmation
             || $model instanceof SupportMessageAttachment
             || $model instanceof SupportFeedback
             || $model instanceof Pivot) {

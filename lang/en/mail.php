@@ -58,6 +58,19 @@ return [
      * Sent instead of `pending_email` when another account holds the address. Its
      * reader owns that account and did not necessarily ask for anything.
      */
+    /*
+     * The mail that asks the owner of an address to connect a provider that signed in with it.
+     */
+    'social_link' => [
+        'subject' => 'Connect :provider to your account',
+        'intro' => 'Somebody signed in with :provider using this email address, which already has an account. '
+            . 'Open the link below to connect :provider to it.',
+        'action' => 'Connect :provider',
+        'expires' => 'The link expires in :minutes minutes.',
+        'discard' => 'If you did not ask for this, you can ignore this email. Nothing happens unless you confirm. '
+            . 'Do not share the link with anyone.',
+    ],
+
     'email_in_use' => [
         'subject' => 'This email address already has an account',
         'intro' => 'Somebody asked to move their account to this email address, but it already belongs to an account. '

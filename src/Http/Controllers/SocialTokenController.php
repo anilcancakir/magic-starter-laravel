@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Actions\ResolveSocialUser;
 use AnilcanCakir\MagicStarter\Contracts\ConnectsSocialAccounts;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesSocialUsers;
 use AnilcanCakir\MagicStarter\Events\UserRegisteredFromProvider;
+use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AnswersSocialLinks;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
 use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
 use AnilcanCakir\MagicStarter\Http\Middleware\RequireTokenAbility;
@@ -16,8 +17,10 @@ use AnilcanCakir\MagicStarter\Social\InvalidIdentityException;
 use AnilcanCakir\MagicStarter\Social\KeySetUnavailableException;
 use AnilcanCakir\MagicStarter\Social\ProviderIdentity;
 use AnilcanCakir\MagicStarter\Social\SocialFlowStore;
+use AnilcanCakir\MagicStarter\Social\SocialLinkConfirmationRequired;
 use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
+use AnilcanCakir\MagicStarter\Support\SocialLinkConfirmations;
 use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -47,6 +50,7 @@ use Throwable;
  */
 class SocialTokenController
 {
+    use AnswersSocialLinks;
     use AuthenticatesUsers;
 
     /**
@@ -103,6 +107,17 @@ class SocialTokenController
             return $intent === SocialFlowStore::INTENT_CONNECT
                 ? $this->connect($request, $bearer, $identity)
                 : $this->confirmSocialIdentity($bearer, $identity);
+        } catch (SocialLinkConfirmationRequired $required) {
+            // The link to come keeps the grant, which only this request can redeem.
+            if ($identity->provider === 'apple') {
+                app(SocialLinkConfirmations::class)->keepGrant(
+                    $required->confirmation,
+                    $this->appleRefreshToken($request->validated('authorization_code')),
+                    $this->appleBundleId(),
+                );
+            }
+
+            return $this->socialLinkRequired($required->confirmation, $required->handle);
         } catch (SocialSignInRefused $refusal) {
             return $this->socialRefusal($refusal->code(), 409);
         } catch (AuthenticationException) {

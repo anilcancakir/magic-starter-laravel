@@ -8,9 +8,11 @@ use AnilcanCakir\MagicStarter\Contracts\ResolvesSocialUsers;
 use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\AuthenticatesUsers;
 use AnilcanCakir\MagicStarter\Social\ProviderIdentity;
 use AnilcanCakir\MagicStarter\Social\SocialFlowStore;
+use AnilcanCakir\MagicStarter\Social\SocialLinkConfirmationRequired;
 use AnilcanCakir\MagicStarter\Social\SocialSignInRefused;
 use AnilcanCakir\MagicStarter\Social\VerifiedIdentity;
 use AnilcanCakir\MagicStarter\Support\SignInStamp;
+use AnilcanCakir\MagicStarter\Support\SocialLinkConfirmations;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -21,7 +23,8 @@ use Throwable;
  * Where the provider sends the browser back: GET for most, Apple's form_post for Apple.
  *
  * It ends every flow it can identify in a 302 to the platform's configured
- * target carrying either a one-time `code` or an `error=<code>`; no token is
+ * target carrying a one-time `code` or an `error=<code>` (both when the sign-in
+ * waits for a mailed confirmation); no token is
  * ever placed in a url. The code is bound to the challenge the app started
  * with, so only the app holding the verifier can redeem it.
  *
@@ -79,6 +82,23 @@ class SocialCallbackController
         // 4. Resolve a sign-in now; stage a connect or a confirm for the exchange.
         try {
             $oneTimeCode = $this->mintOutcome($request, $store, $flow, $verified);
+        } catch (SocialLinkConfirmationRequired $required) {
+            app(SocialLinkConfirmations::class)->keepGrant(
+                $required->confirmation,
+                $verified['refresh_token'],
+                $verified['client_id'],
+            );
+
+            // The url carries the refusal and a one-time code; what it stands for is answered at the exchange,
+            // to whoever holds the flow's verifier.
+            return $this->returnToApp($flow['platform'], [
+                'error' => $required->code(),
+                'code' => $store->mintCode(
+                    challenge: $flow['challenge'],
+                    intent: SocialFlowStore::INTENT_LINK_CONFIRMATION,
+                    confirmationId: (string) $required->confirmation->getKey(),
+                ),
+            ]);
         } catch (SocialSignInRefused $refusal) {
             return $this->returnToApp($flow['platform'], [
                 'error' => $refusal->code(),
@@ -148,7 +168,7 @@ class SocialCallbackController
      * Without a target (a state that names no platform, or a target removed
      * mid-flow) there is nowhere to send it, and the refusal is answered as JSON.
      *
-     * @param  array<string, string>  $outcome  `code` or `error`
+     * @param  array<string, string>  $outcome  `code`, `error`, or both for a sign-in that waits for a mail
      */
     private function returnToApp(?string $platform, array $outcome): JsonResponse|RedirectResponse
     {

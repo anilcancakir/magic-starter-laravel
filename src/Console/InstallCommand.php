@@ -31,7 +31,7 @@ class InstallCommand extends Command
      */
     protected $signature = 'magic-starter:install
         {--all : Install all features without prompting}
-        {--features=* : Features to install (teams, profile-photos, sessions, social-login, newsletter-subscription, analytics-preference, extended-profile, notifications, email-verification, pending-email, pending-sign-up, guest-auth, phone-otp, email-otp, timezones, billing, audit, ai-runs, ai-prompts, ai-models, remote-switches, suspensions)}
+        {--features=* : Features to install (teams, profile-photos, sessions, social-login, newsletter-subscription, analytics-preference, extended-profile, notifications, email-verification, pending-email, pending-sign-up, social-link-confirmation, guest-auth, phone-otp, email-otp, timezones, billing, audit, ai-runs, ai-prompts, ai-models, remote-switches, suspensions)}
         {--uuid : Use UUID primary keys}
         {--no-uuid : Use auto-incrementing integer primary keys}
         {--route-prefix= : Route prefix for package routes}
@@ -63,6 +63,7 @@ class InstallCommand extends Command
         'email-verification' => 'Email verification (send/verify email address)',
         'pending-email' => 'Pending email change (a new address waits until it is proven)',
         'pending-sign-up' => 'Pending sign-up (a registration waits until its address is proven)',
+        'social-link-confirmation' => 'Social link confirmation (a held address is linked by a mailed link)',
         'timezones' => 'Timezone list (paginated, searchable)',
         'billing' => 'Billing entitlement (provider-neutral plan provenance)',
         'audit' => 'Audit trail (model changes and admin actions)',
@@ -96,6 +97,7 @@ class InstallCommand extends Command
         'email-verification' => 'emailVerification',
         'pending-email' => 'pendingEmail',
         'pending-sign-up' => 'pendingSignUp',
+        'social-link-confirmation' => 'socialLinkConfirmation',
         'timezones' => 'timezones',
         'billing' => 'billing',
         'audit' => 'audit',
@@ -165,6 +167,9 @@ class InstallCommand extends Command
         'pending-sign-up' => [
             'make_password_nullable_on_users_table.php',
             'create_pending_sign_ups_table.php',
+        ],
+        'social-link-confirmation' => [
+            'create_social_link_confirmations_table.php',
         ],
         'device-code' => [
             'create_device_codes_table.php',

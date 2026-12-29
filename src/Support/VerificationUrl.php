@@ -39,6 +39,25 @@ final class VerificationUrl
         return self::build(PendingSignUps::LINK_ROUTE, '/auth/verify-sign-up', $id, $hash, $expiresAt);
     }
 
+    /**
+     * The link that asks an account's owner to confirm a provider sign-in, built as {@see self::to()} builds its own.
+     *
+     * @param  mixed  $id  The confirmation's key.
+     */
+    public static function socialLink(
+        mixed $id,
+        #[SensitiveParameter] string $hash,
+        DateTimeInterface $expiresAt,
+    ): string {
+        return self::build(
+            SocialLinkConfirmations::LINK_ROUTE,
+            '/auth/confirm-social-link',
+            $id,
+            $hash,
+            $expiresAt,
+        );
+    }
+
     private static function build(
         string $route,
         string $clientPath,

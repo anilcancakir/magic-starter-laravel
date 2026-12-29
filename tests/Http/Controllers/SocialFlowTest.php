@@ -9,6 +9,7 @@ use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
 use AnilcanCakir\MagicStarter\Models\SocialAccount;
+use AnilcanCakir\MagicStarter\Notifications\SocialLinkConfirmationNotification;
 use AnilcanCakir\MagicStarter\Social\AppleProviderFactory;
 use AnilcanCakir\MagicStarter\Social\SocialFlowStore;
 use AnilcanCakir\MagicStarter\Social\StepUpConfirmations;
@@ -39,6 +40,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\HasApiTokens;
@@ -46,6 +48,7 @@ use Laravel\Sanctum\SanctumServiceProvider;
 use Laravel\Socialite\Facades\Socialite;
 use Laravel\Socialite\SocialiteServiceProvider;
 use Laravel\Socialite\Two\GoogleProvider;
+use Orchestra\Testbench\Attributes\DefineEnvironment;
 use Psr\Http\Message\RequestInterface;
 use RuntimeException;
 use SocialiteProviders\Manager\Config;
@@ -99,6 +102,8 @@ class SocialFlowTest extends TestCase
      */
     private array $appleTokenRequests = [];
 
+    private bool $linksByMail = false;
+
     /**
      * @param  \Illuminate\Foundation\Application  $app
      * @return array<int, class-string>
@@ -127,7 +132,9 @@ class SocialFlowTest extends TestCase
         $app['config']->set('magic-starter.features', [
             Features::socialLogin(),
             Features::twoFactorAuthentication(),
+            ...$this->linksByMail ? [Features::socialLinkConfirmation()] : [],
         ]);
+        $app['config']->set('app.frontend_url', null);
         $app['config']->set('auth.providers.users.model', SocialFlowTestUser::class);
         $app['config']->set('magic-starter.models.user', SocialFlowTestUser::class);
         $app['config']->set('magic-starter.social.providers', [
@@ -605,6 +612,91 @@ class SocialFlowTest extends TestCase
 
         $this->assertSame(['value' => 'once'], $store->pull('code', $token, 60));
         $this->assertNull($store->pull('code', $token, 60));
+    }
+
+    #[DefineEnvironment('linkConfirmation')]
+    public function test_a_browser_flow_hands_the_mailed_confirmation_to_the_device_that_started_it(): void
+    {
+        Notification::fake();
+        (require __DIR__ . '/../../../database/migrations/create_social_link_confirmations_table.php')->up();
+        $this->makeUser('octocat@example.test');
+        [$verifier, $challenge] = $this->pkce();
+
+        $query = $this->locationQuery($this->landOnCallback($this->providerRedirect('github', $challenge)));
+
+        // Nothing of the confirmation travels in the url: the refusal and a one-time code.
+        $this->assertSame(['error', 'code'], array_keys($query));
+        $this->assertSame('social_link_confirmation_required', $query['error']);
+
+        $answer = $this->exchange($query['code'], $verifier)
+            ->assertStatus(409)
+            ->assertJsonPath('code', 'social_link_confirmation_required')
+            ->assertJsonPath('data.email', 'octocat@example.test')
+            ->assertJsonMissingPath('data.token');
+        $this->assertGreaterThan(0, $answer->json('data.retry_after'));
+
+        $this->postJson($this->mailedLink())->assertOk();
+
+        $this->postJson('/auth/social-link/session', ['handle' => $answer->json('data.handle')])
+            ->assertOk()
+            ->assertJsonPath('data.user.email', 'octocat@example.test');
+    }
+
+    #[DefineEnvironment('linkConfirmation')]
+    public function test_a_confirmation_code_answers_only_the_verifier_of_its_flow(): void
+    {
+        Notification::fake();
+        (require __DIR__ . '/../../../database/migrations/create_social_link_confirmations_table.php')->up();
+        $this->makeUser('octocat@example.test');
+        [, $challenge] = $this->pkce();
+        $query = $this->locationQuery($this->landOnCallback($this->providerRedirect('github', $challenge)));
+
+        $this->exchange($query['code'], str_repeat('w', 64))
+            ->assertStatus(422)
+            ->assertJsonPath('code', 'flow_expired');
+    }
+
+    #[DefineEnvironment('linkConfirmation')]
+    public function test_a_confirmed_apple_link_keeps_the_grant_the_callback_received(): void
+    {
+        Notification::fake();
+        (require __DIR__ . '/../../../database/migrations/create_social_link_confirmations_table.php')->up();
+        $this->makeUser('octocat@example.test');
+        [, $challenge] = $this->pkce();
+        $location = (string) $this->startFlow('apple', $challenge)->headers->get('Location');
+
+        $this->app['auth']->forgetGuards();
+        $query = $this->locationQuery($this->post(
+            '/magic-starter/social/apple/callback',
+            $this->appleFormPost($location),
+        ));
+        $this->assertSame('social_link_confirmation_required', $query['error']);
+
+        $this->postJson($this->mailedLink())->assertOk();
+
+        $link = SocialAccount::query()->sole();
+        $this->assertNotEmpty($link->refresh_token);
+        $this->assertSame(FakeOAuthServer::CLIENT_ID, $link->client_id);
+    }
+
+    protected function linkConfirmation(): void
+    {
+        $this->linksByMail = true;
+    }
+
+    private function mailedLink(): string
+    {
+        $link = null;
+        Notification::assertSentOnDemand(
+            SocialLinkConfirmationNotification::class,
+            function (SocialLinkConfirmationNotification $mail) use (&$link): bool {
+                $link = $mail->link;
+
+                return true;
+            },
+        );
+
+        return (string) $link;
     }
 
     public function test_an_address_held_by_an_unlinked_account_is_refused_at_the_callback(): void
