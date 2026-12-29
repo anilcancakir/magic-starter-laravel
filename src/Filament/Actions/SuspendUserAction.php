@@ -121,10 +121,7 @@ class SuspendUserAction extends Action
             return null;
         }
 
-        return array_values(array_filter(
-            $configured,
-            static fn (mixed $length): bool => $length === null || (is_int($length) && $length > 0),
-        ));
+        return array_values($configured);
     }
 
     /**

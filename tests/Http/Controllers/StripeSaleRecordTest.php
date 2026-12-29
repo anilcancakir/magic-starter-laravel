@@ -12,13 +12,17 @@ use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
 use AnilcanCakir\MagicStarter\Models\BillingSale;
 use AnilcanCakir\MagicStarter\Models\ProcessedWebhookEvent;
 use AnilcanCakir\MagicStarter\Support\BillingEventRecorder;
+use AnilcanCakir\MagicStarter\Support\SalesRecorder;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteUser;
+use AnilcanCakir\MagicStarter\Tests\Support\StripeHttpStub;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use AnilcanCakir\MagicStarter\Traits\HasEntitlement;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use Laravel\Cashier\Billable;
 use Laravel\Cashier\Cashier;
+use RuntimeException;
 
 /**
  * What the Stripe webhook leaves in the sales record: paid invoices, one-off Checkout payments and
@@ -33,6 +37,8 @@ class StripeSaleRecordTest extends TestCase
     protected const PAID_AT = 1_767_225_600;
 
     protected SalePayer $payer;
+
+    protected StripeHttpStub $stripe;
 
     protected function defineEnvironment($app): void
     {
@@ -62,8 +68,9 @@ class StripeSaleRecordTest extends TestCase
     {
         parent::setUp();
         MagicStarter::reset();
-        config(['cashier.webhook.secret' => self::WEBHOOK_SECRET]);
+        config(['cashier.webhook.secret' => self::WEBHOOK_SECRET, 'cashier.secret' => 'sk_test_sales']);
         (new MagicStarterServiceProvider($this->app))->register();
+        $this->stripe = StripeHttpStub::install();
 
         foreach ([
             'create_users_table.php',
@@ -90,6 +97,7 @@ class StripeSaleRecordTest extends TestCase
 
     protected function tearDown(): void
     {
+        StripeHttpStub::uninstall();
         Cashier::useCustomerModel('App\\Models\\User');
         Cashier::$registersRoutes = true;
         MagicStarter::reset();
@@ -183,38 +191,136 @@ class StripeSaleRecordTest extends TestCase
         $this->assertSame(1, BillingSale::query()->count());
     }
 
-    public function test_a_subscription_checkout_or_one_with_an_invoice_is_left_to_the_invoice(): void
+    public function test_a_subscription_checkout_is_left_to_the_invoice(): void
     {
         $this->deliver('checkout.session.completed', $this->checkoutSession(['mode' => 'subscription']));
-        $this->deliver('checkout.session.completed', $this->checkoutSession(['invoice' => 'in_9']));
 
         $this->assertSame(0, BillingSale::query()->count());
     }
 
+    public function test_a_checkout_that_makes_an_invoice_is_one_sale_under_the_invoice(): void
+    {
+        $this->deliver('checkout.session.completed', $this->checkoutSession(['invoice' => 'in_1']));
+        $this->assertSame('stripe:purchase:in_1', BillingSale::query()->sole()->record_key);
+
+        // Stripe may or may not send the invoice's own event for it; either way it is one row.
+        $this->deliver('invoice.payment_succeeded', $this->invoice(['billing_reason' => 'manual']));
+
+        $sale = BillingSale::query()->sole();
+        $this->assertSame(BillingSaleKind::ONE_OFF_PURCHASE, $sale->kind);
+        $this->assertSame('price_pro', $sale->product_id);
+    }
+
+    public function test_the_tax_of_a_partly_paid_invoice_follows_what_was_paid(): void
+    {
+        $this->deliver('invoice.payment_succeeded', $this->invoice(['amount_paid' => 600]));
+
+        $sale = BillingSale::query()->sole();
+        $this->assertSame(600, $sale->gross_minor);
+        $this->assertSame(100, $sale->tax_minor);
+        $this->assertSame(0.166667, $sale->tax_share);
+    }
+
     public function test_partial_refunds_are_rows_of_their_own(): void
     {
+        $this->deliver('checkout.session.completed', $this->checkoutSession());
         $this->deliver('refund.created', $this->refund('re_1', 500));
         $this->deliver('refund.created', $this->refund('re_2', 300));
         $this->deliver('refund.updated', $this->refund('re_2', 300));
 
-        $refunds = BillingSale::query()->orderBy('record_key')->get();
+        $refunds = BillingSale::query()->where('kind', BillingSaleKind::REFUND)->orderBy('record_key')->get();
         $this->assertSame(['stripe:refund:re_1', 'stripe:refund:re_2'], $refunds->pluck('record_key')->all());
         $this->assertSame([500, 300], $refunds->pluck('gross_minor')->all());
         $this->assertSame(BillingSaleKind::REFUND, $refunds[0]->kind);
         $this->assertSame('pi_1', $refunds[0]->transaction_id);
         $this->assertTrue($this->payer->is($refunds[0]->billable));
+        $this->assertSame([], $this->stripe->requests);
     }
 
     public function test_a_refund_counts_once_it_succeeds_and_not_after_it_fails(): void
     {
+        $refunds = fn (): int => BillingSale::query()->where('kind', BillingSaleKind::REFUND)->count();
+        $this->deliver('checkout.session.completed', $this->checkoutSession());
+
         $this->deliver('refund.created', $this->refund('re_1', 500, ['status' => 'pending']));
-        $this->assertSame(0, BillingSale::query()->count());
+        $this->assertSame(0, $refunds());
 
         $this->deliver('refund.updated', $this->refund('re_1', 500));
-        $this->assertSame(1, BillingSale::query()->count());
+        $this->assertSame(1, $refunds());
 
         $this->deliver('refund.failed', $this->refund('re_1', 500, ['status' => 'failed']))->assertOk();
+        $this->assertSame(0, $refunds());
+    }
+
+    public function test_a_success_delivered_after_the_failure_does_not_bring_the_refund_back(): void
+    {
+        $this->deliver('checkout.session.completed', $this->checkoutSession());
+
+        $this->deliver('refund.failed', $this->refund('re_1', 500, ['status' => 'failed']))->assertOk();
+        $this->deliver('refund.created', $this->refund('re_1', 500))->assertOk();
+
+        $this->assertSame(0, BillingSale::query()->where('kind', BillingSaleKind::REFUND)->count());
+    }
+
+    public function test_a_refund_made_outside_the_panel_names_the_invoice_it_returns_money_from(): void
+    {
+        $this->deliver('invoice.payment_succeeded', $this->invoice());
+        $this->payer->delete();
+        $this->stripe->answer($this->list([['id' => 'inpay_1', 'object' => 'invoice_payment', 'invoice' => 'in_1']]));
+
+        $this->deliver('refund.created', $this->refund('re_1', 500))->assertOk();
+
+        $refund = BillingSale::query()->where('kind', BillingSaleKind::REFUND)->sole();
+        $this->assertSame('in_1', $refund->transaction_id);
+        $this->assertSame((string) $this->payer->getKey(), $refund->billable_id);
+        $this->assertSame(
+            ['type' => 'payment_intent', 'payment_intent' => 'pi_1'],
+            $this->stripe->requestsTo('get', '/v1/invoice_payments')[0]['params']['payment'],
+        );
+    }
+
+    public function test_a_refund_that_arrives_before_its_checkout_sale_is_recorded(): void
+    {
+        $this->stripe
+            ->answer($this->list([]))
+            ->answer($this->list([['id' => 'cs_1', 'object' => 'checkout.session', 'mode' => 'payment']]));
+
+        $this->deliver('refund.created', $this->refund('re_1', 500))->assertOk();
+
+        $this->assertSame('pi_1', BillingSale::query()->sole()->transaction_id);
+    }
+
+    public function test_a_refund_of_a_payment_that_is_no_recorded_sale_is_not_recorded(): void
+    {
+        // A charge the application made itself: no invoice and no Checkout session.
+        $this->stripe->answer($this->list([]))->answer($this->list([]));
+
+        $this->deliver('refund.created', $this->refund('re_1', 500))->assertOk();
+
         $this->assertSame(0, BillingSale::query()->count());
+    }
+
+    public function test_a_failed_write_keeps_its_amount_out_of_the_exception(): void
+    {
+        Schema::table('billing_sales', static fn ($table) => $table->dropColumn('tax_share'));
+
+        try {
+            app(SalesRecorder::class)->record(
+                kind: BillingSaleKind::ONE_OFF_PURCHASE,
+                billable: $this->payer,
+                provider: BillingProvider::STRIPE,
+                transactionId: 'pi_1',
+                occurredAt: CarbonImmutable::now(),
+                sandbox: false,
+                grossMinor: 987654,
+                currency: 'EUR',
+            );
+            $this->fail('The write was expected to fail.');
+        } catch (RuntimeException $exception) {
+            // The message and its chain are what a log writes; argument traces are PHP's own setting.
+            $this->assertStringNotContainsString('987654', $exception->getMessage());
+            $this->assertNull($exception->getPrevious());
+        }
     }
 
     public function test_a_refund_made_from_the_panel_is_counted_once(): void
@@ -237,12 +343,10 @@ class StripeSaleRecordTest extends TestCase
         $this->assertSame('in_1', $refunds[0]->transaction_id);
     }
 
-    public function test_a_deleted_account_keeps_its_rows_and_a_later_refund_breaks_nothing(): void
+    public function test_a_deleted_account_keeps_its_rows_without_staying_readable(): void
     {
         $this->deliver('invoice.payment_succeeded', $this->invoice());
         $this->payer->delete();
-
-        $this->deliver('refund.created', $this->refund('re_1', 500))->assertOk();
 
         $sale = BillingSale::query()->sole();
         $this->assertNull($sale->billable);
@@ -262,6 +366,17 @@ class StripeSaleRecordTest extends TestCase
             ['invoice.payment_succeeded'],
             ProcessedWebhookEvent::query()->pluck('type')->all(),
         );
+    }
+
+    /**
+     * A Stripe list answer.
+     *
+     * @param  list<array<string, mixed>>  $data
+     * @return array<string, mixed>
+     */
+    private function list(array $data): array
+    {
+        return ['object' => 'list', 'data' => $data, 'has_more' => false, 'url' => '/v1/list'];
     }
 
     /**

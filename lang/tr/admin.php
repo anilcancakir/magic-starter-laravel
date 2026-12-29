@@ -59,7 +59,7 @@ return [
         'turn_off_heading' => 'İki adımlı doğrulamayı kapat',
         'turn_off_description' => 'Girişte artık kod istenmeyecek.',
         'turned_off' => 'İki adımlı doğrulama kapatıldı.',
-        'no_proof' => 'Hesabınızın şifresi yok. İki adımlı doğrulamayı uygulamadan açın.',
+        'no_proof' => 'Hesabınızın şifresi yok. İki adımlı doğrulamayı uygulamadan değiştirin.',
         'rate_limited' => 'Çok fazla deneme. :seconds saniye sonra tekrar deneyin.',
     ],
 

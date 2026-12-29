@@ -368,6 +368,22 @@ class TwoFactorSetUpTest extends FilamentTestCase
         $this->assertTrue($user->fresh()->hasEnabledTwoFactorAuthentication());
     }
 
+    public function test_an_account_without_a_password_cannot_turn_off_on_a_required_panel(): void
+    {
+        Filament::getPanel('admin')->multiFactorAuthentication([TwoFactorAuthentication::make()], isRequired: true);
+
+        $user = $this->adminUser(twoFactor: true, attributes: ['password' => null]);
+        $this->actingAs($user);
+
+        // The set-up page it would land on has nothing it could prove with.
+        Livewire::test(EditProfile::class)
+            ->mountAction($this->action('turnOffTwoFactor'))
+            ->assertActionNotMounted()
+            ->assertNotified(__('magic-starter::admin.two_factor.no_proof'));
+
+        $this->assertTrue($user->fresh()->hasEnabledTwoFactorAuthentication());
+    }
+
     public function test_setting_up_goes_through_the_applications_contract(): void
     {
         $enables = new class(app(TwoFactorAuthenticationProvider::class)) extends EnableTwoFactorAuthentication

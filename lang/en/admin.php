@@ -59,7 +59,7 @@ return [
         'turn_off_heading' => 'Turn off two-factor authentication',
         'turn_off_description' => 'Sign in will no longer ask for a code.',
         'turned_off' => 'Two-factor authentication is off.',
-        'no_proof' => 'Your account has no password. Turn two-factor authentication on in the app.',
+        'no_proof' => 'Your account has no password. Change two-factor authentication in the app.',
         'rate_limited' => 'Too many attempts. Try again in :seconds seconds.',
     ],
 

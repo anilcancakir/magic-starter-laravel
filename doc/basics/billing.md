@@ -798,7 +798,7 @@ The job calls the recorder after it has written the entitlement. When yours thro
 
 - It carries no original transaction id and no quantity, and it cannot see a missed refund.
 - It cannot tell a one-off purchase shared by a family member from a paid one, because RevenueCat's subscriber read does not mark it.
-- It covers the billables whose `plan_provider` is `app_store` or `play_store`, and, so that somebody who only ever bought one-off products is reached, the billables with no record at all (no `plan_provider`, no local card subscription), and with [plan time](#plan-time) on those whose record is a trial or an earned month. The second group is read only when your recorder is bound and `billing.products` lists a `consumable` or `non_consumable` product with a `refs.app_store` or `refs.play`. It costs one RevenueCat read per such billable on every run, after the others, and RevenueCat creates a customer record for an id it has not seen. A billable on the Stripe rail or on a manual grant is not reached.
+- It covers the billables whose `plan_provider` is `app_store` or `play_store`, and, so that somebody who only ever bought one-off products is reached, the billables with no record at all (no `plan_provider`, no local card subscription), and with [plan time](#plan-time) on those whose record is a trial or an earned month. The second group is read only when your recorder is bound or the [sales record](#sales-record) is on, and `billing.products` lists a `consumable` or `non_consumable` product with a `refs.app_store` or `refs.play`. It costs one RevenueCat read per such billable on every run, after the others, and RevenueCat creates a customer record for an id it has not seen. A billable on the Stripe rail or on a manual grant is not reached.
 - It needs the store's own transaction id (`store_transaction_id`) on the purchase. One without it is logged as `unrecordable_transaction` and skipped, because RevenueCat's internal id would record the purchase twice.
 - Missed subscription renewals cannot be rebuilt: RevenueCat's subscriber read holds the latest period of a subscription and nothing before it.
 
@@ -878,7 +878,7 @@ Read it through `MagicStarter::billingSaleModel()`, which `MagicStarter::useBill
 | `product_id`, `product_key` | The store product id or Stripe price id, and the catalogue key when the catalogue lists it. A Stripe one-off Checkout payment names no price, so both are null. |
 | `kind` | `first_purchase`, `renewal`, `one_off_purchase`, `refund`, `trial_started`, `trial_converted` or `auto_renew_off`. |
 | `gross_minor`, `currency` | What was paid, or on a refund what was given back, never negative, in the minor unit `Support\Currency::exponent()` names. Both null when unknown, and on a row that moved no money. |
-| `tax_minor` | The tax a Stripe invoice or session carries, in the same unit. |
+| `tax_minor` | The tax in what was paid, from a Stripe invoice or session, in the same unit. Where a customer's credit balance covered part of an invoice, the tax covers the paid part. |
 | `tax_share`, `commission_share` | Fractions of the gross between 0 and 1: what RevenueCat estimates for a store, and for Stripe the tax share of the invoice. Null when the provider sends none. |
 | `sandbox` | A test nobody paid for. Keep it out of every total. |
 | `occurred_at` | When it happened. |
@@ -895,17 +895,18 @@ What writes a row:
 | RevenueCat `CANCELLATION` with `cancel_reason` `UNSUBSCRIBE` or `COMMITMENT_UNSUBSCRIBE` | `auto_renew_off`, no amount. Other reasons (a failed charge, a price increase, your own cancel) write nothing. |
 | A `billing:reconcile` sweep | `one_off_purchase` for a purchase no delivery brought. |
 | Stripe `invoice.payment_succeeded` above zero | `first_purchase` for `subscription_create`, `renewal` for a cycle or a change, else `one_off_purchase`. |
-| Stripe Checkout in `payment` mode, once paid | `one_off_purchase`. A session that makes an invoice is left to the invoice. |
+| Stripe Checkout in `payment` mode, once paid | `one_off_purchase`, under the invoice id where the session makes an invoice, so that invoice's event adds no second row. |
 | Stripe `refund.created` or `refund.updated` that `succeeded` | `refund`, one row per Stripe refund, so a partial refund is its own row. `refund.failed` takes it back. |
 
 The store rows follow the rules of [store transactions](#store-transactions): the same sandbox, family sharing and other-rail rules, at least once and in no order, so a delivery that comes twice, a retried job and every sweep write one row. A later delivery fills in what a row did not know (a price, a tax share) and never replaces what it did, and a transaction keeps the billable it was first recorded for. RevenueCat reports a refund only for the latest period of a subscription, so the refund of an earlier one never arrives. The field names are the ones in RevenueCat's [event types and fields](https://www.revenuecat.com/docs/integrations/webhooks/event-types-and-fields).
 
-A refund made with the panel's **Refund** action arrives from Stripe like any other and is one row, which names the invoice. A refund made elsewhere names the payment intent, which is what a one-off sale's row names.
+A refund row names what its sale's row names. The panel's **Refund** action puts the invoice in the refund's metadata. A refund made elsewhere names only the payment intent, so unless a row already carries it, the webhook asks Stripe which invoice or Checkout session that intent belongs to, with your `STRIPE_SECRET`; if Stripe cannot be reached the delivery fails and Stripe sends it again.
 
 Limits:
 
 - Stripe's invoice does not say that it ends a trial, so the first paid cycle after a Stripe trial is a `renewal`, and Stripe writes no `trial_started` or `auto_renew_off` row.
-- A PaymentIntent your own code confirms directly, outside Checkout and invoices, is not recorded.
+- A PaymentIntent your own code confirms directly (Cashier's `charge()`, say), outside Checkout and invoices, is not recorded, and neither is its refund.
+- A refund is recorded when it happens, so one that returns money from before the feature was on stands in the record without its sale.
 - Nothing is recorded before the feature was on: the record is not backfilled.
 
 ### Deleted accounts

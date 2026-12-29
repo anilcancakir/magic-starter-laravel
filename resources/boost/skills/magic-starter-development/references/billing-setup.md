@@ -191,7 +191,7 @@ Bind `Contracts\RecordsStoreTransaction` to keep a row per App Store or Google P
 2. On Stripe, subscribe the webhook to `invoice.payment_succeeded`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `refund.created`, `refund.updated` and `refund.failed`, and add them to `cashier.webhook.events`. `billing:doctor --remote` names the missing ones.
 3. Read it through `MagicStarter::billingSaleModel()`. Amounts are minor units and null when unknown; leave `sandbox` rows out of totals; a `refund` row carries what was given back as a positive amount, so subtract it. Never send an amount from it to a client or a log.
 
-Not recorded: a PaymentIntent confirmed outside Checkout and invoices, anything before the feature was on, and Stripe trial or auto-renew rows. The panel lists it under **Sales** for billing admins only. See `doc/basics/billing.md`.
+Not recorded: a PaymentIntent confirmed outside Checkout and invoices (nor its refund), a sale from before the feature was on, and Stripe trial or auto-renew rows. The panel lists it under **Sales** for billing admins only. See `doc/basics/billing.md`.
 
 ## RevenueCat sandbox allowlist
 

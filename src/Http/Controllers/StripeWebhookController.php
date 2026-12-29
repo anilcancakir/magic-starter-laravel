@@ -158,6 +158,12 @@ class StripeWebhookController extends CashierWebhookController
     protected const PAYMENT_FAILED_MAIL_CLAIM = 'mail.payment_failed.';
 
     /**
+     * The `processed_webhook_events` key that remembers a refund which failed, so a late or retried
+     * delivery of its success does not put it back on the sales record.
+     */
+    protected const FAILED_REFUND_CLAIM = 'sale.refund_failed.';
+
+    /**
      * The provenance columns are decoded through the shared readers rather than
      * read straight off the model. The package ships the columns and not the
      * model that casts them, so an adopter may leave `plan_current_period_end` a
@@ -382,6 +388,11 @@ class StripeWebhookController extends CashierWebhookController
 
         $paidAt = $object['status_transitions']['paid_at'] ?? null;
 
+        // What a customer's credit balance covered was not paid, and neither was its tax.
+        $taxMinor = $tax !== null && is_int($total) && $total > $amount
+            ? (int) round($tax * $amount / $total)
+            : $tax;
+
         app(SalesRecorder::class)->record(
             kind: match ($object['billing_reason'] ?? null) {
                 'subscription_create' => BillingSaleKind::FIRST_PURCHASE,
@@ -396,7 +407,7 @@ class StripeWebhookController extends CashierWebhookController
             productId: is_string($priceId) ? $priceId : null,
             grossMinor: $this->saleAmount($amount, $currency),
             currency: strtoupper($currency),
-            taxMinor: $tax === null ? null : $this->saleAmount($tax, $currency),
+            taxMinor: $taxMinor === null ? null : $this->saleAmount($taxMinor, $currency),
             taxShare: $tax !== null && is_int($total) && $total > 0 ? $tax / $total : null,
             eventId: $payload['id'],
         );
@@ -405,8 +416,9 @@ class StripeWebhookController extends CashierWebhookController
     /**
      * Write a one-off Checkout payment into the sales record.
      *
-     * A subscription's session, and a payment session that makes an invoice, are left to the invoice event,
-     * or one sale would be two rows.
+     * A subscription's session is left to its invoices. A payment session that makes an invoice is written
+     * under that invoice's id: Stripe sends such an invoice's `invoice.paid`, and may not send
+     * `invoice.payment_succeeded`, so both write the one row when both arrive.
      *
      * @param  array<string, mixed>  $payload
      */
@@ -418,14 +430,13 @@ class StripeWebhookController extends CashierWebhookController
             return;
         }
 
-        $intent = $object['payment_intent'] ?? null;
+        $transactionId = $object['invoice'] ?? $object['payment_intent'] ?? null;
         $amount = $object['amount_total'] ?? null;
         $currency = $object['currency'] ?? null;
 
         if (($object['mode'] ?? null) !== 'payment'
             || ($object['payment_status'] ?? null) !== 'paid'
-            || ($object['invoice'] ?? null) !== null
-            || ! is_string($intent)
+            || ! is_string($transactionId)
             || ! is_int($amount)
             || $amount <= 0
             || ! is_string($currency)
@@ -446,7 +457,7 @@ class StripeWebhookController extends CashierWebhookController
             kind: BillingSaleKind::ONE_OFF_PURCHASE,
             billable: $billable,
             provider: BillingProvider::STRIPE,
-            transactionId: $intent,
+            transactionId: $transactionId,
             occurredAt: $this->eventAt($payload),
             sandbox: ($payload['livemode'] ?? null) === false,
             grossMinor: $this->saleAmount($amount, $currency),
@@ -461,8 +472,8 @@ class StripeWebhookController extends CashierWebhookController
      * Write a refund that succeeded into the sales record, one row per Stripe refund, and take the row back
      * when Stripe says it failed.
      *
-     * The row names the invoice when the refund's metadata does, as the panel's does, else the payment intent,
-     * which is what a one-off sale's row names.
+     * The row names what its sale's row names ({@see self::refundedTransaction()}), so a refund of money the
+     * record holds no sale for is not written.
      *
      * @param  array<string, mixed>  $payload
      */
@@ -483,6 +494,7 @@ class StripeWebhookController extends CashierWebhookController
             $status = $object['status'] ?? null;
 
             if ($status === 'failed' || $status === 'canceled') {
+                ProcessedWebhookEvent::recordIfNew(self::FAILED_REFUND_CLAIM . $refundId, $payload['type']);
                 app(SalesRecorder::class)->forgetRefund(BillingProvider::STRIPE, $refundId);
 
                 return $this->successMethod();
@@ -490,12 +502,18 @@ class StripeWebhookController extends CashierWebhookController
 
             $amount = $object['amount'] ?? null;
             $currency = $object['currency'] ?? null;
-            $transactionId = $object['metadata']['invoice']
-                ?? $object['payment_intent']
-                ?? $object['charge']
-                ?? null;
 
-            if ($status !== 'succeeded' || ! is_int($amount) || ! is_string($currency) || ! is_string($transactionId)) {
+            if ($status !== 'succeeded'
+                || ! is_int($amount)
+                || ! is_string($currency)
+                || ProcessedWebhookEvent::query()->where('event_id', self::FAILED_REFUND_CLAIM . $refundId)->exists()
+            ) {
+                return $this->successMethod();
+            }
+
+            $transactionId = $this->refundedTransaction($object);
+
+            if ($transactionId === null) {
                 return $this->successMethod();
             }
 
@@ -516,6 +534,54 @@ class StripeWebhookController extends CashierWebhookController
 
             return $this->successMethod();
         });
+    }
+
+    /**
+     * The transaction id of the sale a refund returns money from: the invoice the panel names in the refund's
+     * metadata, else what the payment intent belongs to. Null for a payment whose sale is never recorded, such
+     * as a charge the application made itself.
+     *
+     * A refund names no invoice, so one made outside the panel is looked up in Stripe: the one call the sales
+     * record makes, and only when no row names the payment intent already.
+     *
+     * @param  array<string, mixed>  $object
+     */
+    protected function refundedTransaction(array $object): ?string
+    {
+        $invoice = $object['metadata']['invoice'] ?? null;
+
+        if (is_string($invoice)) {
+            return $invoice;
+        }
+
+        $intent = $object['payment_intent'] ?? null;
+
+        if (! is_string($intent)) {
+            return null;
+        }
+
+        // 1. A one-off Checkout sale already on record.
+        if (app(SalesRecorder::class)->holds(BillingProvider::STRIPE, $intent)) {
+            return $intent;
+        }
+
+        // 2. An invoice this payment paid.
+        $payment = Cashier::stripe()->invoicePayments->all([
+            'payment' => ['type' => 'payment_intent', 'payment_intent' => $intent],
+            'limit' => 1,
+        ])->data[0] ?? null;
+
+        if ($payment !== null) {
+            return is_string($payment->invoice) ? $payment->invoice : $payment->invoice->id;
+        }
+
+        // 3. A one-off Checkout payment whose sale has not arrived yet.
+        $session = Cashier::stripe()->checkout->sessions->all([
+            'payment_intent' => $intent,
+            'limit' => 1,
+        ])->data[0] ?? null;
+
+        return $session !== null && $session->mode === 'payment' ? $intent : null;
     }
 
     /**

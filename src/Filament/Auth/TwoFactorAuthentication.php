@@ -200,14 +200,7 @@ class TwoFactorAuthentication implements MultiFactorAuthenticationProvider
                 default => 'replace_description',
             }))
             ->schema(fn (): array => $this->getProofComponents($this->user()))
-            ->mountUsing(function (Action $action, Schema $schema): void {
-                if (! $this->canProve($this->user())) {
-                    Notification::make()->title($this->text('no_proof'))->warning()->send();
-                    $action->cancel();
-                }
-
-                $schema->fill();
-            })
+            ->mountUsing(fn (Action $action, Schema $schema) => $this->mountProof($action, $schema))
             ->modalSubmitActionLabel($this->text('continue'))
             ->action(function (HasActions $livewire): void {
                 $user = $this->user();
@@ -329,8 +322,14 @@ class TwoFactorAuthentication implements MultiFactorAuthenticationProvider
             ->modalHeading($this->text('turn_off_heading'))
             ->modalDescription($this->text('turn_off_description'))
             ->schema(fn (): array => $this->getProofComponents($this->user()))
+            // A required panel leaves an account that cannot prove again stuck on its set-up page.
+            ->mountUsing(fn (Action $action, Schema $schema) => $this->mountProof($action, $schema))
             ->modalSubmitActionLabel($this->text('turn_off'))
             ->action(function (): void {
+                if (! $this->canProve($this->user())) {
+                    return;
+                }
+
                 app(DisablesTwoFactorAuthentication::class)->disable($this->user());
                 $this->user()->refresh();
 
@@ -412,6 +411,19 @@ class TwoFactorAuthentication implements MultiFactorAuthenticationProvider
                 })
                 ->dehydrated(false),
         ];
+    }
+
+    /**
+     * Open a proof form, or say where to go when the account could not finish what the action starts.
+     */
+    protected function mountProof(Action $action, Schema $schema): void
+    {
+        if (! $this->canProve($this->user())) {
+            Notification::make()->title($this->text('no_proof'))->warning()->send();
+            $action->cancel();
+        }
+
+        $schema->fill();
     }
 
     /**

@@ -351,6 +351,9 @@ class MagicStarterServiceProvider extends ServiceProvider
         // 0c. Refuse suspension reasons no suspension could be stored or explained with.
         $this->guardSuspensionReasons();
 
+        // 0d. Refuse suspension lengths the panel could offer no choice from.
+        $this->guardSuspensionLengths();
+
         // 1. Register named rate limiters for package endpoints.
         $this->configureRateLimiting();
 
@@ -870,6 +873,32 @@ class MagicStarterServiceProvider extends ServiceProvider
                 $pattern,
                 error_get_last()['message'] ?? preg_last_error_msg(),
             ));
+        }
+    }
+
+    /**
+     * Refuse to boot with suspensions on and a length that is neither a whole number of days nor null.
+     *
+     * @throws RuntimeException When `magic-starter.suspensions.lengths` lists anything else.
+     */
+    private function guardSuspensionLengths(): void
+    {
+        $lengths = config('magic-starter.suspensions.lengths');
+
+        if (! Features::hasSuspensionFeatures() || $lengths === null) {
+            return;
+        }
+
+        $valid = is_array($lengths) && array_filter(
+            $lengths,
+            static fn (mixed $length): bool => $length !== null && ! (is_int($length) && $length > 0),
+        ) === [];
+
+        if (! $valid) {
+            throw new RuntimeException(
+                '[magic-starter.suspensions.lengths] must be null or a list of whole numbers of days above zero, '
+                . 'with null for no end.',
+            );
         }
     }
 

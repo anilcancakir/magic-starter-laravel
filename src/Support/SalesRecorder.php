@@ -9,6 +9,8 @@ use AnilcanCakir\MagicStarter\Models\BillingSale;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
+use RuntimeException;
 
 /**
  * The one writer of the sales record. Callers check `Features::hasSalesRecordFeatures()` first.
@@ -40,6 +42,9 @@ class SalesRecorder
      * @param  Model|null  $billable  Null when the caller cannot resolve one. The row is then written only for a
      *                                transaction already on record, under that row's billable.
      * @param  string|null  $refundId  A Stripe refund's own id, which keys its row in place of the transaction's.
+     *
+     * @throws RuntimeException When the database refuses the write. A query's own exception quotes its values,
+     *                          and no amount may reach a log, so it is not passed on.
      */
     public function record(
         BillingSaleKind $kind,
@@ -69,11 +74,46 @@ class SalesRecorder
             'event_id' => $eventId,
         ];
         $recordKey = implode(':', [$provider->value, $kind->keyFamily(), $refundId ?? $transactionId]);
+        $attributes = [
+            'provider' => $provider,
+            'kind' => $kind,
+            'sandbox' => $sandbox,
+            'occurred_at' => $occurredAt->copy()->setTimezone((string) config('app.timezone')),
+            'transaction_id' => $transactionId,
+        ];
 
+        try {
+            $this->write($recordKey, $billable, $values, $attributes);
+        } catch (QueryException $failure) {
+            throw new RuntimeException(sprintf(
+                'The sales record row [%s] could not be written (SQLSTATE %s).',
+                $recordKey,
+                $failure->getCode(),
+            ));
+        }
+    }
+
+    /**
+     * Whether a row of this provider's transaction is on record.
+     */
+    public function holds(BillingProvider $provider, string $transactionId): bool
+    {
+        return $this->query()
+            ->where('provider', $provider->value)
+            ->where('transaction_id', $transactionId)
+            ->exists();
+    }
+
+    /**
+     * @param  array<string, mixed>  $values  The columns a later call may still fill.
+     * @param  array{provider: BillingProvider, kind: BillingSaleKind, sandbox: bool, occurred_at: CarbonInterface, transaction_id: string}  $attributes
+     */
+    private function write(string $recordKey, ?Model $billable, array $values, array $attributes): void
+    {
         $sale = $this->query()->where('record_key', $recordKey)->first();
 
         if ($sale === null) {
-            $subject = $this->billableOf($billable, $provider, $transactionId);
+            $subject = $this->billableOf($billable, $attributes['provider'], $attributes['transaction_id']);
 
             if ($subject === null) {
                 return;
@@ -82,11 +122,7 @@ class SalesRecorder
             $sale = $this->query()->createOrFirst(['record_key' => $recordKey], [
                 ...$values,
                 ...$subject,
-                'provider' => $provider,
-                'kind' => $kind,
-                'sandbox' => $sandbox,
-                'occurred_at' => $occurredAt->copy()->setTimezone((string) config('app.timezone')),
-                'transaction_id' => $transactionId,
+                ...$attributes,
             ]);
         }
 

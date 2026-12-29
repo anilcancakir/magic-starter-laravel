@@ -255,7 +255,7 @@ By default the end is a date and time staff pick, and leaving it empty means no 
 ],
 ```
 
-The form then shows a choice instead of the picker, and the server refuses a value it does not offer. A running suspension whose end no listed length describes opens on **Keep the current end**, so saving a new note or reason does not move it. An entry that is not a positive whole number or `null` is left out.
+The form then shows a choice instead of the picker, and the server refuses a value it does not offer. A running suspension whose end no listed length describes opens on **Keep the current end**, so saving a new note or reason does not move it. With suspensions on, the application refuses to boot on an entry that is not a positive whole number or `null`, a number written as a string included.
 
 The list narrows the panel's form only. `SuspendsUsers` still takes any future end from your own code.
 

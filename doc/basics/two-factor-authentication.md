@@ -388,7 +388,7 @@ With the Filament panel, a staff member turns the same second factor on and off 
 
 The proof is the one the API asks for: the current password, or for an account without a password the current code of its confirmed factor. The panel cannot run the social or mailed step-up, so an account with neither sets the factor up in the app. A user gets five password or code guesses a minute.
 
-As through the API, setting up again switches the old factor off as soon as it starts. On a panel that requires a second factor, setting up again from the profile page turns the old factor off and continues on Filament's set-up page, which asks for the password again; an account without a password cannot replace its factor there.
+As through the API, setting up again switches the old factor off as soon as it starts. On a panel that requires a second factor, setting up again from the profile page turns the old factor off and continues on Filament's set-up page, which asks for the password again. An account without a password can neither replace nor turn off its factor on such a panel, because it could not set one up there afterwards.
 
 ---
 

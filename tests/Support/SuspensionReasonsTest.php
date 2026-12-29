@@ -55,6 +55,19 @@ final class SuspensionReasonsTest extends TestCase
         ];
     }
 
+    public function test_a_suspension_length_that_is_no_number_of_days_stops_the_boot(): void
+    {
+        config([
+            'magic-starter.features' => [Features::suspensions()],
+            'magic-starter.suspensions.lengths' => ['7', 30],
+        ]);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('[magic-starter.suspensions.lengths]');
+
+        (new MagicStarterServiceProvider($this->app))->boot();
+    }
+
     #[DataProvider('wrongReasons')]
     public function test_a_class_that_is_no_reason_enum_stops_the_boot(mixed $reasons): void
     {
