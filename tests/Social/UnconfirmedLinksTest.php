@@ -25,6 +25,7 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
+use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -189,6 +190,7 @@ class UnconfirmedLinksTest extends TestCase
     public function test_a_confirmed_link_survives_a_password_reset_that_signs_every_device_out(): void
     {
         $user = $this->makeUser();
+        $user->markEmailAsVerified();
         $this->link($user, 'google', 'g-1', true);
         $user->createToken('owner-phone');
 
@@ -196,6 +198,33 @@ class UnconfirmedLinksTest extends TestCase
 
         $this->assertSame('g-1', SocialAccount::query()->sole()->provider_user_id);
         $this->assertSame(0, DB::table('personal_access_tokens')->count());
+    }
+
+    /**
+     * A link confirmed under an earlier address says nothing about the address the account holds now.
+     */
+    public function test_a_password_reset_of_an_unproven_address_removes_every_link(): void
+    {
+        $user = $this->makeUser();
+        $this->link($user, 'google', 'g-1', true);
+        $this->link($user, 'microsoft', 'm-1', false);
+
+        $this->resetPassword($user)->assertOk();
+
+        $this->assertSame(0, SocialAccount::query()->count());
+    }
+
+    /**
+     * The links go with the new password, not after the application's listeners.
+     */
+    public function test_a_failing_reset_listener_leaves_no_link_behind(): void
+    {
+        $user = $this->signUpUnverified();
+        Event::listen(PasswordReset::class, fn () => throw new RuntimeException('Listener failed.'));
+
+        $this->resetPassword($user)->assertStatus(500);
+
+        $this->assertSame(0, SocialAccount::query()->count());
     }
 
     public function test_a_confirmed_link_and_its_tokens_survive_email_verification(): void

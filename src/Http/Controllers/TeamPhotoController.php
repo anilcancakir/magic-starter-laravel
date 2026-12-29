@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Http\Controllers\Concerns\FindsRecords;
 use AnilcanCakir\MagicStarter\Http\Requests\UpdateTeamPhotoRequest;
 use AnilcanCakir\MagicStarter\Http\Resources\TeamResource;
 use AnilcanCakir\MagicStarter\MagicStarter;
+use AnilcanCakir\MagicStarter\Support\Photos;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
@@ -27,16 +28,16 @@ class TeamPhotoController
         $disk = MagicStarter::teamPhotoDisk();
         $filesystem = app('filesystem')->disk($disk);
 
+        // Stored first, so a refused photo leaves the one before it.
+        $path = Photos::store(
+            $request->file('photo'),
+            (string) config('magic-starter.team_photo_path', 'team-photos'),
+            $disk,
+        );
+
         if (! empty($teamModel->profile_photo_path)) {
             $filesystem->delete((string) $teamModel->profile_photo_path);
         }
-
-        // No visibility option: on an S3-compatible CDN it rides on the write as an ACL.
-        // The disk itself decides whether the file is public.
-        $path = $request->file('photo')->store(
-            config('magic-starter.team_photo_path', 'team-photos'),
-            ['disk' => $disk],
-        );
 
         $teamModel->forceFill([
             'profile_photo_path' => $path,

@@ -9,7 +9,7 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * Refuses a signed-in account that has to prove its email address first.
  *
- * The package puts it on no route of its own; the host names it on its routes, never in
+ * The package puts it on the set-up of a second factor alone; the host names it on its routes, never in
  * `magic-starter.route_middleware`, which would close the routes that prove the address too. The service provider
  * ranks it behind the authentication, so a group that lists it first still checks the caller.
  *

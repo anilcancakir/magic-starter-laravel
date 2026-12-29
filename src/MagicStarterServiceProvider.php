@@ -1994,6 +1994,13 @@ class MagicStarterServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by($request->user()?->getAuthIdentifier() ?: $this->addressKey($request));
         });
 
+        // Decoding a photo costs far more than sending one. The team update carries one only sometimes.
+        RateLimiter::for('magic-starter-photo', function ($request) {
+            return $request->hasFile('photo')
+                ? Limit::perMinute(10)->by((string) $request->user()?->getAuthIdentifier())
+                : Limit::none();
+        });
+
         // Support desk, signed in: bucketed on the caller like the push test.
         // Only writing a conversation or a message is held to 6 a minute;
         // reads and seen receipts ride a looser bucket, because opening a

@@ -60,6 +60,8 @@ All 2FA management endpoints (`POST/DELETE two-factor-authentication`, `POST two
 
 Initiates 2FA setup for the authenticated user. Generates a TOTP secret, a set of recovery codes, and returns a QR code SVG ready to display to the user. 2FA is not yet active until confirmed; see [Confirm 2FA](#confirm-2fa).
 
+With `email-verification` on, an account that still [has to prove its address](profile.md#requires-email-verification) sets up no second factor: this endpoint and the confirm answer `403` with `code: email_unverified`. Read `requires_email_verification` on the user and offer the verification first.
+
 **Endpoint**
 
 ```

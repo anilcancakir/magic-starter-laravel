@@ -447,6 +447,20 @@ final class OtpSignInTest extends TestCase
         Event::assertDispatchedTimes(Verified::class, 1);
     }
 
+    /**
+     * A claim removes the phone whatever features are on.
+     */
+    public function test_a_claim_drops_the_phone_while_phone_codes_are_off(): void
+    {
+        config(['magic-starter.features' => [Features::emailOtp()]]);
+        $user = $this->makeUser(['phone' => self::PHONE]);
+
+        $this->requestCode(['email' => self::EMAIL])->assertOk();
+        $this->submitCode(['email' => self::EMAIL, 'code' => $this->outbox->codes[self::EMAIL]])->assertOk();
+
+        $this->assertNull($user->fresh()->phone);
+    }
+
     public function test_a_claim_hands_the_account_to_a_listener_once_every_way_in_is_gone(): void
     {
         $user = $this->makeUser([

@@ -5,6 +5,7 @@ namespace AnilcanCakir\MagicStarter\Social;
 use AnilcanCakir\MagicStarter\Contracts\RevokesApiTokens;
 use AnilcanCakir\MagicStarter\Models\SocialAccount;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -48,9 +49,11 @@ class UnconfirmedLinks
      * The caller commits before it hands the result to {@see self::revokeGrants()},
      * so no network call runs while the rows are locked.
      *
+     * @param  bool  $withConfirmed  Delete the confirmed links too, for an account whose address nobody proved: they
+     *                               were confirmed under another address.
      * @return Collection<int, Model> the links deleted
      */
-    public function detach(Authenticatable $user): Collection
+    public function detach(Authenticatable $user, bool $withConfirmed = false): Collection
     {
         if (! method_exists($user, 'socialAccounts')) {
             return new Collection;
@@ -63,7 +66,7 @@ class UnconfirmedLinks
         // 1. Lock the rows first, so a concurrent sign-in cannot refresh a
         //    link between the read and the delete.
         $links = $user->socialAccounts()
-            ->where('owner_confirmed', false)
+            ->when(! $withConfirmed, fn (Builder $query): Builder => $query->where('owner_confirmed', false))
             ->lockForUpdate()
             ->get();
 

@@ -48,6 +48,8 @@ Nothing requires Filament at runtime. `filament/filament` (`^4.13.3|^5.8.3`), `l
 <a name="installation"></a>
 ## Installation
 
+The panel needs PHP 8.3: on 8.2 no release of Filament's `openspout` dependency without a known advisory installs. The API itself runs on 8.2.
+
 ```bash
 composer require filament/filament
 php artisan magic-starter:filament:install

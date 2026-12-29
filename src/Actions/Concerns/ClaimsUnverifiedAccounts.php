@@ -58,7 +58,8 @@ trait ClaimsUnverifiedAccounts
             'password' => null,
         ])->setRememberToken(Str::random(60));
 
-        if (Features::hasPhoneOtpFeatures()) {
+        // Whatever features are on; a model without the column has nothing to remove.
+        if (array_key_exists('phone', $user->getAttributes())) {
             $user->forceFill([
                 'phone' => null,
             ]);

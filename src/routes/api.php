@@ -49,6 +49,7 @@ use AnilcanCakir\MagicStarter\Http\Controllers\TwoFactorChallengeController;
 use AnilcanCakir\MagicStarter\Http\Controllers\TwoFactorRecoveryCodeController;
 use AnilcanCakir\MagicStarter\Http\Middleware\EnforceSuspension;
 use AnilcanCakir\MagicStarter\Http\Middleware\RequireTokenAbility;
+use AnilcanCakir\MagicStarter\Http\Middleware\RequireVerifiedEmail;
 use AnilcanCakir\MagicStarter\Support\PendingSignUps;
 use AnilcanCakir\MagicStarter\Support\SocialLinkConfirmations;
 use Illuminate\Foundation\Http\Middleware\InvokeDeferredCallbacks;
@@ -276,7 +277,8 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                 Route::get('teams', [TeamController::class, 'index']);
                 Route::post('teams', [TeamController::class, 'store']);
                 Route::get('teams/{team}', [TeamController::class, 'show']);
-                Route::put('teams/{team}', [TeamController::class, 'update']);
+                Route::put('teams/{team}', [TeamController::class, 'update'])
+                    ->middleware('throttle:magic-starter-photo');
                 Route::delete('teams/{team}', [TeamController::class, 'destroy'])
                     ->name('magic-starter.teams.destroy');
 
@@ -290,7 +292,8 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                     Route::delete('invitations/{invitation}', [TeamInvitationController::class, 'destroy']);
 
                     if (Features::enabled(Features::profilePhotos())) {
-                        Route::post('profile-photo', [TeamPhotoController::class, 'update']);
+                        Route::post('profile-photo', [TeamPhotoController::class, 'update'])
+                            ->middleware('throttle:magic-starter-photo');
                         Route::delete('profile-photo', [TeamPhotoController::class, 'delete']);
                     }
 
@@ -328,7 +331,8 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
                     ->name('magic-starter.user.destroy');
 
                 if (Features::enabled(Features::profilePhotos())) {
-                    Route::post('profile-photo', [ProfilePhotoController::class, 'update']);
+                    Route::post('profile-photo', [ProfilePhotoController::class, 'update'])
+                        ->middleware('throttle:magic-starter-photo');
                     Route::delete('profile-photo', [ProfilePhotoController::class, 'delete']);
                 }
 
@@ -417,8 +421,11 @@ Route::prefix((string) config('magic-starter.route_prefix', ''))
 
             if (Features::enabled(Features::twoFactorAuthentication())) {
                 Route::middleware('throttle:magic-starter-identity-check')->group(function (): void {
-                    Route::post('two-factor-authentication', [TwoFactorAuthenticationController::class, 'store']);
-                    Route::post('two-factor-authentication/confirm', [TwoFactorAuthenticationController::class, 'confirm']);
+                    // A second factor is set up beside a proven address.
+                    Route::middleware(RequireVerifiedEmail::class)->group(function (): void {
+                        Route::post('two-factor-authentication', [TwoFactorAuthenticationController::class, 'store']);
+                        Route::post('two-factor-authentication/confirm', [TwoFactorAuthenticationController::class, 'confirm']);
+                    });
                     Route::delete('two-factor-authentication', [TwoFactorAuthenticationController::class, 'destroy']);
 
                     Route::post('two-factor-recovery-codes/show', [TwoFactorRecoveryCodeController::class, 'index']);

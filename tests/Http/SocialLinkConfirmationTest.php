@@ -690,7 +690,7 @@ final class SocialLinkConfirmationTest extends TestCase
             ->assertJsonPath('code', 'flow_expired');
     }
 
-    public function test_the_page_of_an_expired_confirmation_says_so(): void
+    public function test_the_page_of_a_confirmation_that_is_gone_says_so(): void
     {
         $this->makeUser();
         $this->signIn();
@@ -700,9 +700,14 @@ final class SocialLinkConfirmationTest extends TestCase
         $this->get($link)->assertStatus(422)->assertDontSee('method="POST"', false);
     }
 
-    public function test_an_id_no_confirmation_can_have_finds_nothing(): void
+    public function test_an_id_no_confirmation_can_have_is_not_looked_up(): void
     {
+        DB::enableQueryLog();
+
         $this->assertNull($this->app->make(SocialLinkConfirmations::class)->waiting('not-an-id', 'token'));
+
+        // PostgreSQL refuses to compare a uuid key with other text.
+        $this->assertSame([], DB::getQueryLog());
     }
 
     public function test_nothing_fails_before_the_migration_has_run(): void

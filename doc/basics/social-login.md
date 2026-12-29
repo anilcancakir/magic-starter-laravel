@@ -354,7 +354,7 @@ A provider that does not verify an email lets someone register an address that i
 - it is created together with a new account from an **unverified** provider email (Microsoft's always are);
 - it is added while the account's address is unverified, or while the account still holds another provisional link.
 
-When the mailbox owner completes a password reset or an email verification, the provisional links are deleted, Apple grants are revoked, and every token of the account is revoked. The owner signs in with the password they just set, and whoever held the identity is locked out. A link the provider vouched for is never touched.
+When the mailbox owner completes a password reset or an email verification, the provisional links are deleted, Apple grants are revoked, and every token of the account is revoked. The owner signs in with the password they just set, and whoever held the identity is locked out. A confirmed link stays, with one exception: a password reset of an account whose address is unproven removes the confirmed links too, because they were confirmed under an earlier address. The person connects the provider again from the profile.
 
 <a name="claiming-an-unverified-account"></a>
 ### Claiming an unverified account
@@ -364,7 +364,7 @@ A password registration proves nothing about the address either, so someone can 
 When the user model implements `MustVerifyEmail`, the account's address is still unverified, and the provider vouches for exactly that address, the sign-in claims the account instead of refusing it. A provider-verified email proves control of the mailbox the same way a password reset does. In one transaction, under a lock on the user row, the claim:
 
 - removes the password and rotates the remember token, which also ends every sign-in still under way: a [sign-in handoff](sign-in-handoff.md) code, a one-time code of this flow or a two-factor challenge issued before the claim answers as an expired one, and a request that was already running can no longer change a credential or get a token;
-- revokes every token issued so far, deletes the account's approved device codes when `Features::deviceCode()` is on, and removes the phone when `Features::phoneOtp()` is on, since an OTP sign-in finds the account by it;
+- revokes every token issued so far, deletes the account's approved device codes when `Features::deviceCode()` is on, and removes the phone, since an OTP sign-in finds the account by it once `Features::phoneOtp()` is on;
 - deletes the provisional links, so a provider account the pre-registrant linked cannot hold that provider's one slot;
 - deletes the account's `push_devices` rows, so the pre-registrant's devices get no more [pushes](notifications.md#where-a-push-goes);
 - links the identity as confirmed and marks the address verified. The package's `MustVerifyEmail` trait fires `Verified`; Laravel's own trait does not.
@@ -410,7 +410,7 @@ A listener that throws rolls the claim back, so the account keeps its password, 
 | Native token endpoint | The Google ID token or the Apple nonce. The client asks the SDK for a new ID token, with a new nonce for Apple. |
 | Emailed code | The code. The person asks for a new one. |
 
-A **password reset** by the mailbox owner is not a claim and does not dispatch the event. It replaces the password, rotates the remember token, revokes every token, and deletes the approved device codes and the [provisional links](#provisional-links). To treat the data the same way there, listen for Laravel's `Illuminate\Auth\Events\PasswordReset` and act only while `$event->user->hasVerifiedEmail()` is false. The reset does not verify the address, so the check holds again on the next reset, and a later provider or emailed-code sign-in still claims the account and removes the password just set. That event runs after the new password is saved and outside a transaction, so a listener that throws does not undo the reset.
+A **password reset** by the mailbox owner is not a claim and does not dispatch the event. It replaces the password, rotates the remember token, revokes every token, and deletes the approved device codes and the [provisional links](#provisional-links), or every linked provider while the address is unproven. To treat the data the same way there, listen for Laravel's `Illuminate\Auth\Events\PasswordReset` and act only while `$event->user->hasVerifiedEmail()` is false. The reset does not verify the address, so the check holds again on the next reset, and a later provider or emailed-code sign-in still claims the account and removes the password just set. That event runs after the new password is saved and outside a transaction, so a listener that throws does not undo the reset.
 
 ---
 
@@ -440,7 +440,7 @@ The route names are `magic-starter.social-link.session`, `magic-starter.social-l
 
 ### When the mail goes out
 
-Only where the sign-in would be refused with `social_email_taken`: the provider verified the address, an account holds exactly that address, it cannot be [claimed](#claiming-an-unverified-account), and it has proved the address itself (`email_verified_at` is set and it is no guest). Confirming joins the provider to the account as it is, so an account nobody proved keeps `social_email_taken` and gets no mail; an application that never verifies addresses therefore sends none for them. With the feature on, a changed address on `PUT user/profile` loses its `email_verified_at`, as it does with `email-otp`. An `email_verified_at` left on an address changed before the feature was on, without `email-verification` or `email-otp`, still counts: clear it on such accounts before turning the feature on. Everything before that stays: a linked identity signs in, an unverified account is claimed, a new identity gets its account and token at once. An account that already has another identity of the same provider has no place for a second one, so it keeps `social_email_taken` and gets no mail.
+Only where the sign-in would be refused with `social_email_taken`: the provider verified the address, an account holds exactly that address, it cannot be [claimed](#claiming-an-unverified-account), and it has proved the address itself (`email_verified_at` is set and it is no guest). Confirming joins the provider to the account as it is, so an account nobody proved keeps `social_email_taken` and gets no mail; an application that never verifies addresses therefore sends none for them. With the feature on, a changed address on `PUT user/profile` loses its `email_verified_at`, as it does with `email-otp`. An `email_verified_at` left on an address changed before the feature was on, without `email-verification` or `email-otp`, or with `email-verification` and a user model that does not implement `MustVerifyEmail`, still counts: clear it on such accounts before turning the feature on. Everything before that stays: a linked identity signs in, an unverified account is claimed, a new identity gets its account and token at once. An account that already has another identity of the same provider has no place for a second one, so it keeps `social_email_taken` and gets no mail.
 
 > [!IMPORTANT]
 > With the feature on, an identity that is not linked yet and whose address the provider did **not** verify is refused with `social_email_unverified`, whether or not an account holds the address. No mail is sent, and no account is created for it. Microsoft never verifies an address.
@@ -497,6 +497,8 @@ A link mailed before stops working; the expiry stays.
 | 429 | `{"message": "...", "code": "social_link_resend_too_soon", "data": {"retry_after": 42}}` with a `Retry-After` header |
 | 422 | `code: social_link_handle_invalid`, once nothing waits |
 
+Every route here is also limited per network address, and that 429 carries only a `message` and the `Retry-After` header: read `data.retry_after` when it is there and the header otherwise. An address that reached its mails of the day still gets the 409 or 202 of a sent mail, with a long `retry_after`.
+
 ### The mailed link
 
 The mail names the provider and says that nothing happens unless the person confirms. It is translated (`en`, `tr`) and overridable through `lang/vendor/magic-starter/<locale>/mail.php`, key `social_link`.
@@ -507,12 +509,12 @@ A GET changes nothing, because mail scanners open links. With `magic-starter.fro
 https://app.example.com/auth/confirm-social-link?id=...&hash=...&expires=...&signature=...
 ```
 
-That page shows a button, and on a press posts to `POST {prefix}/auth/social-link/confirm/{id}/{hash}?expires=...&signature=...` with `Accept: application/json`. Without a frontend URL the link is the API's own, which renders a page with the button.
+That page says "confirm only if you just tried to sign in" beside its button, since the mail also reaches somebody whose address another person's provider account carries. On a press it posts to `POST {prefix}/auth/social-link/confirm/{id}/{hash}?expires=...&signature=...` with `Accept: application/json`. Without a frontend URL the link is the API's own, which renders a page with the button.
 
 | Status | Body | Meaning |
 |:-------|:-----|:--------|
 | 200 | `{"data": null, "message": "..."}` | Connected. No token: the session goes to the device that signed in. |
-| 403 | none | The signature is wrong or expired. |
+| 403 | `{"message": "Invalid signature."}`, without a `code` | The signature is wrong or expired. |
 | 403 | `code: account_suspended` | Nothing was connected. |
 | 409 | `code: social_account_taken` | The identity, or the account's place for that provider, was taken meanwhile. |
 | 422 | `code: social_link_invalid` | Used, replaced, or the account changed since the mail. |

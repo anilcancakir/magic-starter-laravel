@@ -7,6 +7,7 @@ use AnilcanCakir\MagicStarter\Actions\CreateUser;
 use AnilcanCakir\MagicStarter\Console\PrunePendingSignUpsCommand;
 use AnilcanCakir\MagicStarter\Contracts\CompletesPendingSignUps;
 use AnilcanCakir\MagicStarter\Contracts\CreatesUsers;
+use AnilcanCakir\MagicStarter\Events\GuestConverted;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\MagicStarterServiceProvider;
@@ -547,23 +548,55 @@ final class PendingSignUpTest extends TestCase
         $this->claimSession($handle)->assertOk()->assertJsonPath('data.user.email', 'ada@example.com');
     }
 
-    public function test_the_first_proven_of_two_sign_ups_wins_and_the_other_ends(): void
+    /**
+     * A link opened beside another waiting sign-up creates the account without a password.
+     */
+    #[TestWith(['Password-Of-1', 'first'])]
+    #[TestWith(['Password-Of-2', 'second'])]
+    public function test_a_link_opened_beside_another_waiting_sign_up_leaves_no_way_in_but_the_mailbox(
+        string $password,
+        string $opened,
+    ): void {
+        $handles = [];
+        $links = [];
+
+        foreach (['first' => 'Password-Of-1', 'second' => 'Password-Of-2'] as $name => $chosen) {
+            $handles[] = $this->register('ada@example.com', [
+                'name' => $name,
+                'password' => $chosen,
+                'password_confirmation' => $chosen,
+            ])->json('data.handle');
+            $links[$name] = $this->mailTo('ada@example.com')->link;
+        }
+
+        $this->open($links[$opened])->assertOk()->assertJsonPath('data.user.email', 'ada@example.com');
+
+        $user = PendingSignUpTestUser::query()->sole();
+        $this->assertSame($opened, $user->name);
+        $this->assertNotNull($user->email_verified_at);
+        $this->assertNull($user->password);
+        Auth::forgetGuards();
+        $this->postJson('/auth/login', ['email' => 'ada@example.com', 'password' => $password])->assertStatus(401);
+
+        foreach ($handles as $handle) {
+            $this->assertInvalidHandle($this->claimSession($handle));
+        }
+
+        // The opened link still says that it worked; the other one is over.
+        $this->open($links[$opened])->assertOk()->assertJsonPath('data', null);
+        $this->open($links[$opened === 'first' ? 'second' : 'first'])->assertStatus(422);
+    }
+
+    public function test_an_expired_sign_up_of_the_address_does_not_count_beside_a_link(): void
     {
-        $first = $this->register('ada@example.com', ['name' => 'First'])->json('data.handle');
-        $firstLink = $this->mailTo('ada@example.com')->link;
-        $second = $this->register('ada@example.com', ['name' => 'Second'])->json('data.handle');
-        $secondLink = $this->mailTo('ada@example.com')->link;
+        $this->register('ada@example.com');
+        PendingSignUp::query()->update(['expires_at' => now()->subMinute()]);
+        $handle = $this->register('ada@example.com')->json('data.handle');
 
-        $this->open($secondLink)->assertOk();
+        $this->open($this->mailTo('ada@example.com')->link)->assertOk();
 
-        $this->open($firstLink)->assertStatus(422);
-        $this->claimSession($first)->assertStatus(409);
-        $this->assertSame('Second', PendingSignUpTestUser::query()->sole()->name);
-        $this->claimSession($second)->assertOk();
-
-        // The one that lost answers like any sign-up for a used address.
-        $this->postJson('/auth/pending-sign-up/resend', ['handle' => $first])->assertStatus(202);
-        $this->assertNull($this->mailTo('ada@example.com')->link);
+        $this->assertNotNull(PendingSignUpTestUser::query()->sole()->password);
+        $this->claimSession($handle)->assertOk();
     }
 
     public function test_an_account_made_another_way_meanwhile_wins(): void
@@ -703,6 +736,65 @@ final class PendingSignUpTest extends TestCase
         // The reset routes share a limit of three a minute for one address.
         Cache::flush();
         $this->postJson('/auth/reset-password/check', $query)->assertStatus(422);
+    }
+
+    #[TestWith([true, false, null])]
+    #[TestWith([true, true, '+905551112233'])]
+    #[TestWith([false, false, '+905551112233'])]
+    public function test_a_reset_removes_the_phone_of_an_unproven_account_where_a_phone_code_signs_in(
+        bool $phoneCodes,
+        bool $isProven,
+        ?string $expected,
+    ): void {
+        config(['magic-starter.features' => [
+            ...config('magic-starter.features'),
+            ...$phoneCodes ? [Features::phoneOtp()] : [],
+        ]]);
+        $user = $this->makeUser('ada@example.com', [
+            'phone' => '+905551112233',
+            'email_verified_at' => $isProven ? now() : null,
+        ]);
+
+        $this->postJson('/auth/reset-password', [
+            'token' => Password::broker()->createToken($user),
+            'email' => 'ada@example.com',
+            'password' => 'Brand-New-123',
+            'password_confirmation' => 'Brand-New-123',
+        ])->assertOk();
+
+        $this->assertTrue(Hash::check('Brand-New-123', $user->refresh()->password));
+        $this->assertSame($expected, $user->phone);
+    }
+
+    public function test_a_reset_turns_a_guest_into_an_account_of_the_mailbox_owner(): void
+    {
+        Event::fake([GuestConverted::class]);
+        config(['magic-starter.features' => [
+            ...config('magic-starter.features'),
+            Features::phoneOtp(),
+            Features::guestAuth(),
+        ]]);
+        $user = $this->makeUser('ada@example.com', [
+            'phone' => '+905551112233',
+            'email_verified_at' => null,
+            'password' => null,
+            'is_guest' => true,
+            'device_id' => 'device-1',
+        ]);
+
+        $this->postJson('/auth/reset-password', [
+            'token' => Password::broker()->createToken($user),
+            'email' => 'ada@example.com',
+            'password' => 'Brand-New-123',
+            'password_confirmation' => 'Brand-New-123',
+        ])->assertOk();
+
+        $user->refresh();
+        $this->assertTrue(Hash::check('Brand-New-123', $user->password));
+        $this->assertFalse((bool) $user->is_guest);
+        $this->assertNull($user->device_id);
+        $this->assertNull($user->phone);
+        Event::assertDispatchedTimes(GuestConverted::class, 1);
     }
 
     public function test_an_unknown_address_and_a_bad_token_get_one_422(): void

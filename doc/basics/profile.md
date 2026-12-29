@@ -369,7 +369,9 @@ Available when the `profile-photos` feature is enabled in `config/magic-starter.
 |-------|------|-------|
 | `photo` | file | Required, image, max:1024 KB (1 MB) |
 
-The photo is stored on the disk configured by `magic-starter.profile_photo_disk` (falls back to `filesystems.default`, typically `public`) with no visibility or ACL call, so it is as public as that disk's own `visibility` setting: set `'visibility' => 'public'` on an S3 disk that serves its objects by ACL, or serve the bucket by policy. The storage path is controlled by `magic-starter.profile_photo_path` (default: `profile-photos`). If a previous photo exists, it is deleted from the disk before storing the new one.
+The photo is stored on the disk configured by `magic-starter.profile_photo_disk` (falls back to `filesystems.default`, typically `public`) with no visibility or ACL call, so it is as public as that disk's own `visibility` setting: set `'visibility' => 'public'` on an S3 disk that serves its objects by ACL, or serve the bucket by policy. The storage path is controlled by `magic-starter.profile_photo_path` (default: `profile-photos`). A previous photo is deleted from the disk once the new one is stored.
+
+The file is not kept as sent. It is turned upright, scaled down to 2048 pixels on its longest edge and re-encoded, which drops its metadata (the place it was taken included). JPEG, PNG and WebP keep their type, and any other image becomes a PNG of its first frame. A file that does not decode (an animated WebP among them), or one of more than 20 million pixels, answers `422` on `photo`. An account sends at most 10 photos a minute, team photos included; after that the answer is `429`.
 
 #### Request Example
 
@@ -533,7 +535,7 @@ public function requiresEmailVerification(): bool
 <a name="refusing-on-the-server"></a>
 ### Refusing on the Server
 
-To refuse such an account on the server too, put the middleware on your own routes. The package puts it on none:
+To refuse such an account on the server too, put the middleware on your own routes. The package puts it only on [setting up a second factor](two-factor-authentication.md#enable-2fa):
 
 ```php
 use AnilcanCakir\MagicStarter\Http\Middleware\RequireVerifiedEmail;
