@@ -20,6 +20,7 @@ final readonly class PromptDefinition
      * @param  Closure(): string  $body  The code default, the only part staff may replace.
      * @param  Closure(): string  $boundary  Appended after every body; never stored, never editable.
      * @param  list<string>  $requiredPhrases  Literals a body must contain, compared by {@see RequiredPhrases}.
+     * @param  array<string, Closure(): string>  $samples  Example inputs by their label, offered in the preview.
      */
     public function __construct(
         public string $key,
@@ -27,6 +28,7 @@ final readonly class PromptDefinition
         private Closure $body,
         private Closure $boundary,
         public array $requiredPhrases = [],
+        public array $samples = [],
     ) {}
 
     public function body(): string

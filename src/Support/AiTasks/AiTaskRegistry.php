@@ -42,8 +42,8 @@ final class AiTaskRegistry
      * @param  Closure(AiTaskStart): void|null  $run  Starts the task: it queues the work and returns quickly.
      * @param  list<string>  $covers  Other task keys whose runs one run of this task spans.
      *
-     * @throws InvalidArgumentException When the key is blank, too long or taken (letter case aside), a limit is
-     *                                  not usable or above its cap, or the schedule does not parse.
+     * @throws InvalidArgumentException When the key is blank, too long, carries a slash or is taken (letter case
+     *                                  aside), a limit is not usable or above its cap, or the schedule does not parse.
      */
     public function define(
         string $key,
@@ -58,9 +58,10 @@ final class AiTaskRegistry
         ?Closure $run = null,
         array $covers = [],
     ): void {
-        if (trim($key) === '' || mb_strlen($key) > self::MAX_KEY_LENGTH) {
+        // The key is a segment of the task's page in the admin panel.
+        if (trim($key) === '' || mb_strlen($key) > self::MAX_KEY_LENGTH || str_contains($key, '/')) {
             throw new InvalidArgumentException(
-                "The AI task key [{$key}] is blank or longer than " . self::MAX_KEY_LENGTH . ' characters.',
+                "The AI task key [{$key}] must be 1 to " . self::MAX_KEY_LENGTH . ' characters without a slash.',
             );
         }
 

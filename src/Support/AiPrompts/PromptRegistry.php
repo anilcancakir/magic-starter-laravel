@@ -25,6 +25,7 @@ final class PromptRegistry
      * @param  Closure(): string  $body
      * @param  Closure(): string  $boundary
      * @param  list<string>  $requiredPhrases
+     * @param  array<string, Closure(): string>  $samples  Example inputs staff can try a body on, by their label.
      *
      * @throws InvalidArgumentException When the key is too long or taken, or the default lacks a required phrase.
      */
@@ -34,6 +35,7 @@ final class PromptRegistry
         Closure $body,
         Closure $boundary,
         array $requiredPhrases = [],
+        array $samples = [],
     ): void {
         if (strlen($key) > self::MAX_KEY_LENGTH) {
             throw new InvalidArgumentException(
@@ -45,7 +47,7 @@ final class PromptRegistry
             throw new InvalidArgumentException("The AI prompt [{$key}] is already defined.");
         }
 
-        $definition = new PromptDefinition($key, $label, $body, $boundary, $requiredPhrases);
+        $definition = new PromptDefinition($key, $label, $body, $boundary, $requiredPhrases, $samples);
         $missing = RequiredPhrases::missing($definition->body(), $requiredPhrases);
 
         if ($missing !== []) {

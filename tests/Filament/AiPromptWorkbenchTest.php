@@ -11,6 +11,7 @@ use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\AiPromptOverrideResou
 use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\Pages\CreateAiPromptOverride;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\Pages\EditAiPromptOverride;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiPrompts\RelationManagers\VersionsRelationManager;
+use AnilcanCakir\MagicStarter\Filament\Resources\AiRuns\AiRunResource;
 use AnilcanCakir\MagicStarter\Models\AiPromptOverride;
 use AnilcanCakir\MagicStarter\Models\AiPromptOverrideVersion;
 use AnilcanCakir\MagicStarter\Models\AiRun;
@@ -291,6 +292,32 @@ class AiPromptWorkbenchTest extends FilamentTestCase
 
         $this->assertSame("A new incident wording.\n\nBoundary.", $host->calls[0][1]);
         $this->assertSame(0, AiPromptOverride::query()->count());
+    }
+
+    public function test_an_example_fills_the_sample_input_and_the_result_links_to_the_run(): void
+    {
+        $this->defineWithSamples([
+            'An outage' => static fn (): string => 'The api is down.',
+            'Too long' => static fn (): string => str_repeat('a', PromptPreviewer::MAX_SAMPLE_LENGTH + 1),
+        ]);
+        $host = $this->bindHost('Fine.');
+
+        $page = Livewire::actingAs($this->staff())->test(CreateAiPromptOverride::class)
+            ->set('data.key', 'sampled')
+            ->mountAction('preview')
+            ->set('mountedActions.0.data.example', 'An outage')
+            ->assertActionDataSet(['sample_input' => 'The api is down.'])
+            ->set('mountedActions.0.data.example', 'Too long')
+            ->assertActionDataSet(['sample_input' => 'The api is down.']);
+
+        FilamentNotification::assertNotified((string) __('magic-starter::admin_ai.refusals.sample_too_long', [
+            'max' => (string) PromptPreviewer::MAX_SAMPLE_LENGTH,
+        ]));
+
+        $page->callMountedAction()->assertMountedActionModalSeeHtml(
+            AiRunResource::getUrl('view', ['record' => AiRun::query()->sole()]),
+        );
+        $this->assertSame('The api is down.', $host->calls[0][2]);
     }
 
     public function test_a_body_missing_a_required_phrase_is_not_previewed(): void
@@ -627,6 +654,20 @@ class AiPromptWorkbenchTest extends FilamentTestCase
             fn (): string => $this->default,
             static fn (): string => 'Boundary.',
             $phrases,
+        );
+    }
+
+    /**
+     * @param  array<string, Closure(): string>  $samples
+     */
+    private function defineWithSamples(array $samples): void
+    {
+        app(PromptRegistry::class)->define(
+            'sampled',
+            'Sampled',
+            static fn (): string => 'Sample me.',
+            static fn (): string => 'Boundary.',
+            samples: $samples,
         );
     }
 

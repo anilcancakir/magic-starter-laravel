@@ -33,6 +33,7 @@ return [
         'prompt_hash' => 'Prompt hash',
         'settings_hash' => 'Settings hash',
         'source_run_id' => 'Reused run',
+        'started_by' => 'Started by',
     ],
 
     'statuses' => [
@@ -76,6 +77,8 @@ return [
         'http_status' => 'HTTP status',
         'tool_calls' => 'Tool calls',
         'error' => 'Error',
+        'arguments' => 'Arguments',
+        'result' => 'Result',
     ],
 
     'widget' => [
@@ -138,6 +141,7 @@ return [
             'reviewed' => 'I reviewed the diff against the new code default',
             'default_body' => 'Code default',
             'boundary' => 'Boundary (always appended, not editable)',
+            'example' => 'Fill in an example',
             'sample_input' => 'Sample input',
             'answer' => 'Answer',
             'run' => 'AI run',
@@ -294,6 +298,142 @@ return [
         ],
 
         'history' => 'History',
+    ],
+
+    /*
+     * The AI tasks: one row and one page for each task the host registered in code.
+     */
+    'tasks' => [
+        'navigation_label' => 'AI tasks',
+        'model_label' => 'AI task',
+        'plural_model_label' => 'AI tasks',
+        'empty' => 'The application registers no AI task.',
+
+        'columns' => [
+            'label' => 'Name',
+            'state' => 'On or off',
+            'model' => 'Model',
+            'changed' => 'Changed by staff',
+            'next_start' => 'Next start',
+            'last_run' => 'Last run',
+            'runs' => 'Runs (:days days)',
+            'failed' => 'Failed (:days days)',
+            'cost' => 'Cost (:days days)',
+        ],
+
+        'states' => [
+            'on' => 'On',
+            'off' => 'Off',
+            'faulty' => 'Faulty',
+        ],
+
+        'fault' => 'Not registered: :parts',
+        'unreadable' => 'This task could not be read. The error has been reported.',
+        'code_default' => 'Code default',
+        'no_runs' => 'No run yet.',
+
+        'parts' => [
+            'prompt' => 'Prompt',
+            'model' => 'Model',
+            'limits' => 'Limits',
+        ],
+
+        'sources' => [
+            'code' => 'Code',
+            'override' => 'Override',
+        ],
+
+        'sections' => [
+            'about' => 'Task',
+            'prompt' => 'Prompt',
+            'model' => 'Model',
+            'switch' => 'Remote switch',
+            'limits' => 'Limits',
+            'schedule' => 'Schedule',
+            'runs' => 'Last runs',
+        ],
+
+        'labels' => [
+            'description' => 'What it does',
+            'key' => 'Key',
+            'open_runs' => 'Open runs',
+            'covers' => 'Covers',
+            'fault' => 'Fault',
+            'in_force' => 'In force',
+            'source' => 'Source',
+            'spent_today' => 'Spent today (UTC)',
+            'schedule' => 'Runs by itself',
+        ],
+
+        'limits' => [
+            'none' => 'No limit',
+            'max_steps' => 'Most steps',
+            'max_tokens' => 'Most tokens of a run',
+            'max_run_cost_usd' => 'Most cost of a run',
+            'max_day_cost_usd' => 'Most cost of a day',
+            'hint' => 'Up to :cap. Leave empty for the code default.',
+            'changed' => 'Changed by staff; the code default is :default.',
+            'not_applied' => 'The stored value :value is above what the task allows and is not applied.',
+        ],
+
+        'schedule' => [
+            'none' => 'Not scheduled',
+            'daily_at' => 'Every day at :hour',
+            'every_hours' => 'Every hour|Every :hours hours',
+            'mode' => 'Schedule',
+            'default' => 'Code default (:schedule)',
+            'off' => 'Off',
+            'daily' => 'Once a day',
+            'hours' => 'Every few hours',
+            'hour' => 'At',
+            'every' => 'Hours between starts',
+            'changed' => 'Changed by staff; the code default is: :default.',
+        ],
+
+        'actions' => [
+            'open' => 'Open',
+            'all_runs' => 'All runs',
+            'all_runs_of' => 'All runs of :feature',
+            'saved' => 'Saved.',
+            'run' => [
+                'label' => 'Run now',
+                'heading' => 'Run this task now?',
+                'submit' => 'Run',
+                'success' => 'The task was started.',
+                'no_limit' => 'No day limit is set for this task.',
+                'spent_unknown' => 'Day limit: :limit. What was spent today is not recorded.',
+                'left' => 'Day limit: :limit. Spent today: :spent. Left: :left.',
+                'open' => 'A run is open right now.',
+            ],
+            'limits' => [
+                'label' => 'Edit limits',
+                'description' => 'The application reads these before a call. A saved value applies from the next one.',
+            ],
+            'schedule' => [
+                'label' => 'Edit schedule',
+                'description' => 'Times are in :timezone. A saved schedule applies from the next minute.',
+            ],
+            'reset' => [
+                'label' => 'Reset to the code defaults',
+                'heading' => 'Reset limits and schedule?',
+                'description' => 'The task answers its code limits and runs on its code schedule again.',
+                'success' => 'The task is back on its code defaults.',
+            ],
+        ],
+
+        'refusals' => [
+            'unknown_key' => 'No AI task is registered under this key.',
+            'faulty' => 'The task names something the application does not register, so it cannot start.',
+            'no_run' => 'The application gives this task no way to start it from here.',
+            'switched_off' => 'The task is switched off.',
+            'too_soon' => 'This task was started by hand a moment ago. Try again in a minute.',
+            'changed_since_loaded' => 'This task changed while you were editing. Reload the page and try again.',
+            'no_limit' => 'This task has no such limit.',
+            'count' => 'Enter a whole number from 1.',
+            'cost' => 'Enter an amount in dollars with at most eight decimals.',
+            'above_cap' => 'The most this task allows is :cap.',
+            'schedule' => 'A task runs at most once an hour: choose off, once a day or every few hours.',
+        ],
     ],
 
 ];

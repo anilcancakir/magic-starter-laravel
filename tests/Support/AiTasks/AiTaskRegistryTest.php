@@ -17,6 +17,7 @@ class AiTaskRegistryTest extends AiTaskTestCase
     {
         return [
             'blank key' => [['key' => ' ']],
+            'key with a slash' => [['key' => 'photo/estimate']],
             'long key' => [['key' => str_repeat('k', 101)]],
             'taken key in another case' => [['key' => 'DIGEST']],
             'default above its cap' => [['limits' => new AiTaskLimits(maxSteps: 6), 'caps' => new AiTaskLimits(maxSteps: 5)]],

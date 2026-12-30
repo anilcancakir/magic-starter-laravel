@@ -40,6 +40,12 @@ class RemoteSwitchForm
                 Select::make('key')
                     ->label(__('magic-starter::admin_switches.fields.key'))
                     ->options(static fn (): array => static::switchesThatAreOn())
+                    // A link from a task's page names the switch in the query.
+                    ->default(static function (): ?string {
+                        $key = request()->query('key');
+
+                        return is_string($key) && array_key_exists($key, static::switchesThatAreOn()) ? $key : null;
+                    })
                     ->required()
                     ->visibleOn('create')
                     ->columnSpanFull(),

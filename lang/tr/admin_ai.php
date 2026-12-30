@@ -33,6 +33,7 @@ return [
         'prompt_hash' => 'Prompt özeti',
         'settings_hash' => 'Ayar özeti',
         'source_run_id' => 'Yeniden kullanılan çalıştırma',
+        'started_by' => 'Başlatan',
     ],
 
     'statuses' => [
@@ -76,6 +77,8 @@ return [
         'http_status' => 'HTTP durumu',
         'tool_calls' => 'Araç çağrıları',
         'error' => 'Hata',
+        'arguments' => 'Argümanlar',
+        'result' => 'Sonuç',
     ],
 
     'widget' => [
@@ -139,6 +142,7 @@ return [
             'reviewed' => 'Yeni koddaki varsayılana göre farkı gözden geçirdim',
             'default_body' => 'Koddaki varsayılan',
             'boundary' => 'Sınır bloğu (her zaman eklenir, düzenlenemez)',
+            'example' => 'Bir örnekle doldur',
             'sample_input' => 'Örnek girdi',
             'answer' => 'Yanıt',
             'run' => 'AI çalıştırması',
@@ -295,6 +299,142 @@ return [
         ],
 
         'history' => 'Geçmiş',
+    ],
+
+    /*
+     * Yapay zekâ işleri: uygulamanın kodda kaydettiği her iş için bir satır ve bir sayfa.
+     */
+    'tasks' => [
+        'navigation_label' => 'Yapay zekâ işleri',
+        'model_label' => 'Yapay zekâ işi',
+        'plural_model_label' => 'Yapay zekâ işleri',
+        'empty' => 'Uygulama hiç yapay zekâ işi kaydetmiyor.',
+
+        'columns' => [
+            'label' => 'Ad',
+            'state' => 'Açık/kapalı',
+            'model' => 'Model',
+            'changed' => 'Personelin değiştirdiği',
+            'next_start' => 'Sonraki başlangıç',
+            'last_run' => 'Son çalışma',
+            'runs' => 'Çalışma (:days gün)',
+            'failed' => 'Başarısız (:days gün)',
+            'cost' => 'Maliyet (:days gün)',
+        ],
+
+        'states' => [
+            'on' => 'Açık',
+            'off' => 'Kapalı',
+            'faulty' => 'Hatalı',
+        ],
+
+        'fault' => 'Kayıtlı değil: :parts',
+        'unreadable' => 'Bu iş okunamadı. Hata bildirildi.',
+        'code_default' => 'Koddaki varsayılan',
+        'no_runs' => 'Henüz çalışma yok.',
+
+        'parts' => [
+            'prompt' => 'Prompt',
+            'model' => 'Model',
+            'limits' => 'Sınırlar',
+        ],
+
+        'sources' => [
+            'code' => 'Kod',
+            'override' => 'Personel ayarı',
+        ],
+
+        'sections' => [
+            'about' => 'İş',
+            'prompt' => 'Prompt',
+            'model' => 'Model',
+            'switch' => 'Uzaktan anahtar',
+            'limits' => 'Sınırlar',
+            'schedule' => 'Zamanlama',
+            'runs' => 'Son çalışmalar',
+        ],
+
+        'labels' => [
+            'description' => 'Ne yapar',
+            'key' => 'Anahtar',
+            'open_runs' => 'Açık çalışma',
+            'covers' => 'Kapsadığı işler',
+            'fault' => 'Hata',
+            'in_force' => 'Yürürlükte',
+            'source' => 'Kaynak',
+            'spent_today' => 'Bugün harcanan (UTC)',
+            'schedule' => 'Kendiliğinden çalışma',
+        ],
+
+        'limits' => [
+            'none' => 'Sınır yok',
+            'max_steps' => 'En fazla adım',
+            'max_tokens' => 'Bir çalışmada en fazla token',
+            'max_run_cost_usd' => 'Bir çalışmanın en fazla maliyeti',
+            'max_day_cost_usd' => 'Bir günün en fazla maliyeti',
+            'hint' => 'En fazla :cap. Koddaki varsayılan için boş bırakın.',
+            'changed' => 'Personel değiştirdi; koddaki varsayılan :default.',
+            'not_applied' => 'Kayıtlı :value değeri işin izin verdiğinden büyük, uygulanmıyor.',
+        ],
+
+        'schedule' => [
+            'none' => 'Zamanlanmamış',
+            'daily_at' => 'Her gün saat :hour',
+            'every_hours' => 'Her saat|:hours saatte bir',
+            'mode' => 'Zamanlama',
+            'default' => 'Koddaki varsayılan (:schedule)',
+            'off' => 'Kapalı',
+            'daily' => 'Günde bir',
+            'hours' => 'Birkaç saatte bir',
+            'hour' => 'Saat',
+            'every' => 'Başlangıçlar arası saat',
+            'changed' => 'Personel değiştirdi; koddaki varsayılan: :default.',
+        ],
+
+        'actions' => [
+            'open' => 'Aç',
+            'all_runs' => 'Tüm çalışmalar',
+            'all_runs_of' => ':feature için tüm çalışmalar',
+            'saved' => 'Kaydedildi.',
+            'run' => [
+                'label' => 'Şimdi çalıştır',
+                'heading' => 'Bu iş şimdi çalıştırılsın mı?',
+                'submit' => 'Çalıştır',
+                'success' => 'İş başlatıldı.',
+                'no_limit' => 'Bu iş için günlük sınır yok.',
+                'spent_unknown' => 'Günlük sınır: :limit. Bugün harcanan kaydedilmiyor.',
+                'left' => 'Günlük sınır: :limit. Bugün harcanan: :spent. Kalan: :left.',
+                'open' => 'Şu an açık bir çalışma var.',
+            ],
+            'limits' => [
+                'label' => 'Sınırları düzenle',
+                'description' => 'Uygulama bunları çağrıdan önce okur. Kaydedilen değer sonraki çağrıda geçerlidir.',
+            ],
+            'schedule' => [
+                'label' => 'Zamanlamayı düzenle',
+                'description' => 'Saatler :timezone dilimindedir. Kaydedilen zamanlama sonraki dakikadan itibaren geçerlidir.',
+            ],
+            'reset' => [
+                'label' => 'Koddaki varsayılanlara dön',
+                'heading' => 'Sınırlar ve zamanlama sıfırlansın mı?',
+                'description' => 'İş yeniden koddaki sınırlarıyla yanıt verir ve koddaki zamanlamayla çalışır.',
+                'success' => 'İş koddaki varsayılanlarına döndü.',
+            ],
+        ],
+
+        'refusals' => [
+            'unknown_key' => 'Bu anahtarla kayıtlı bir yapay zekâ işi yok.',
+            'faulty' => 'İş, uygulamanın kaydetmediği bir şeyi adlandırıyor; başlatılamaz.',
+            'no_run' => 'Uygulama bu iş için buradan başlatma yolu vermiyor.',
+            'switched_off' => 'İş kapalı.',
+            'too_soon' => 'Bu iş az önce elle başlatıldı. Bir dakika sonra yeniden deneyin.',
+            'changed_since_loaded' => 'Siz düzenlerken bu iş değişti. Sayfayı yenileyip yeniden deneyin.',
+            'no_limit' => 'Bu işin böyle bir sınırı yok.',
+            'count' => '1 veya daha büyük bir tam sayı girin.',
+            'cost' => 'En fazla sekiz ondalıklı bir dolar tutarı girin.',
+            'above_cap' => 'Bu işin izin verdiği en yüksek değer :cap.',
+            'schedule' => 'Bir iş en sık saatte bir çalışır: kapalı, günde bir ya da birkaç saatte bir seçin.',
+        ],
     ],
 
 ];
