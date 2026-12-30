@@ -43,7 +43,7 @@ class DeviceCodeApprovalTest extends TestCase
 
     private const OTHER_IP = '203.0.113.9';
 
-    private const TV_AGENT = 'Watchools (Flutter; tvOS)';
+    private const TV_AGENT = 'ExampleTV (Flutter; tvOS)';
 
     private const PASSWORD = 'correct horse';
 
@@ -120,7 +120,7 @@ class DeviceCodeApprovalTest extends TestCase
 
         $response = $this->lookup($user, ip: self::DEVICE_IP, country: 'de');
 
-        $this->assertSame('Watchools', SessionAgent::parse(self::TV_AGENT)['app']);
+        $this->assertSame('ExampleTV', SessionAgent::parse(self::TV_AGENT)['app']);
         $response->assertOk()->assertExactJson([
             'user_code' => self::DISPLAY_CODE,
             'device' => [

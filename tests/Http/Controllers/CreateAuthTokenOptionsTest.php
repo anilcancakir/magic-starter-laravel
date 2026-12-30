@@ -54,7 +54,7 @@ final class CreateAuthTokenOptionsTest extends TestCase
         $this->assertSame(['*'], $token->abilities);
         $this->assertNull($token->expires_at);
         $this->assertSame('198.51.100.4', $token->ip_address);
-        $this->assertSame('Watchools/1.0 (tvOS 18.0)', $token->user_agent);
+        $this->assertSame('ExampleTV/1.0 (tvOS 18.0)', $token->user_agent);
     }
 
     public function test_a_token_with_no_new_arguments_keeps_the_configured_lifetime(): void
@@ -102,7 +102,7 @@ final class CreateAuthTokenOptionsTest extends TestCase
         $this->assertSame(['app'], $token->abilities);
         $this->assertTrue($token->expires_at->equalTo(now()->addMinutes(60)));
         $this->assertSame('198.51.100.4', $token->ip_address);
-        $this->assertSame('Watchools/1.0 (tvOS 18.0)', $token->user_agent);
+        $this->assertSame('ExampleTV/1.0 (tvOS 18.0)', $token->user_agent);
         $this->assertTrue($token->can('app'));
         $this->assertFalse($token->can('*'));
     }
@@ -149,7 +149,7 @@ final class CreateAuthTokenOptionsTest extends TestCase
         ]);
         $request = Request::create('/auth/device/token', 'POST', server: [
             'REMOTE_ADDR' => '198.51.100.4',
-            'HTTP_USER_AGENT' => 'Watchools/1.0 (tvOS 18.0)',
+            'HTTP_USER_AGENT' => 'ExampleTV/1.0 (tvOS 18.0)',
         ]);
 
         $plainText = $mint(new CreateAuthTokenOptionsTestController, $user, $request);

@@ -148,7 +148,7 @@ final class DeviceCodeTest extends TestCase
             'device_code_hash' => hash('sha256', $deviceCode),
             'interval' => 5,
             'issue_ip' => '203.0.113.7',
-            'issue_user_agent' => 'Watchools/1.0 (tvOS 18.0)',
+            'issue_user_agent' => 'ExampleTV/1.0 (tvOS 18.0)',
             'issue_country' => 'TR',
             'reported_name' => 'Living room',
             'expires_at' => $expiresAt ?? now()->addMinutes(10),
