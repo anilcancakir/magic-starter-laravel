@@ -49,6 +49,14 @@ class ViewAiTask extends Page
         return $schema->components(AiTaskOverview::components($this->task()));
     }
 
+    /**
+     * Drop the cards built before an action wrote, so the response that follows it shows what is stored now.
+     */
+    public function refreshContent(): void
+    {
+        $this->cacheSchema('content', null);
+    }
+
     protected function getHeaderActions(): array
     {
         return AiTaskActions::all($this);

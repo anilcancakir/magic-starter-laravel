@@ -203,7 +203,9 @@ class AiTaskResourceTest extends FilamentTestCase
             ->callAction('editLimits', data: ['max_steps' => 8, 'max_day_cost_usd' => '3.5'])
             ->assertHasNoActionErrors()
             ->callAction('editSchedule', data: ['mode' => 'hours', 'every' => 6])
-            ->assertHasNoActionErrors();
+            ->assertHasNoActionErrors()
+            // The cards are rebuilt after the write, in the same request.
+            ->assertSee('Every 6 hours');
 
         $row = AiTaskOverride::query()->sole();
         $this->assertSame([8, '3.50000000', '0 */6 * * *', 2], [

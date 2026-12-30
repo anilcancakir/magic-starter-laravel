@@ -67,6 +67,8 @@ final class AiTaskActions
                     ['key' => $key],
                 );
 
+                $page->refreshContent();
+
                 Notification::make()->success()->title(AiTaskResource::text('actions.run.success'))->send();
             });
     }
@@ -240,6 +242,8 @@ final class AiTaskActions
                     static fn (AiTaskSettingsChange $change): array => self::auditContext($key, $change),
                 );
 
+                $page->refreshContent();
+
                 Notification::make()->success()->title(AiTaskResource::text('actions.reset.success'))->send();
             });
     }
@@ -259,6 +263,8 @@ final class AiTaskActions
             null,
             static fn (AiTaskSettingsChange $change): array => self::auditContext($key, $change),
         );
+
+        $page->refreshContent();
 
         Notification::make()->success()->title(AiTaskResource::text('actions.saved'))->send();
     }
