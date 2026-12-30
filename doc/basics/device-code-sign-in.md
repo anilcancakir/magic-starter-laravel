@@ -182,7 +182,7 @@ The approver reads the code off the TV (or follows its QR code) and looks it up 
         "agent": {
             "browser": "",
             "platform": "tvOS",
-            "app": "Watchools",
+            "app": "ExampleTV",
             "is_desktop": false,
             "is_mobile": false
         },

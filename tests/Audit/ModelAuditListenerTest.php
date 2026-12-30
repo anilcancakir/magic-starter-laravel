@@ -400,7 +400,7 @@ final class ModelAuditListenerTest extends TestCase
             'device_code_hash' => hash('sha256', 'device-code'),
             'interval' => 5,
             'issue_ip' => '198.51.100.7',
-            'issue_user_agent' => 'Watchools (Flutter; tvOS)',
+            'issue_user_agent' => 'ExampleTV (Flutter; tvOS)',
             'expires_at' => now()->subDays(2),
         ]);
         $row->forceFill([

@@ -40,7 +40,7 @@ class DeviceCodeTvTest extends TestCase
 {
     private const VERIFICATION_URI = 'https://example.test/tv';
 
-    private const TV_AGENT = 'Watchools (Flutter; tvOS)';
+    private const TV_AGENT = 'ExampleTV (Flutter; tvOS)';
 
     /**
      * @param  \Illuminate\Foundation\Application  $app
@@ -409,7 +409,7 @@ class DeviceCodeTvTest extends TestCase
         $user = $this->makeUser();
         $deviceCode = $this->seedRow(status: DeviceCodeStatus::APPROVED, user: $user);
 
-        $response = $this->poll($deviceCode, agent: 'Watchools/1.0 poll', ip: '198.51.100.4');
+        $response = $this->poll($deviceCode, agent: 'ExampleTV/1.0 poll', ip: '198.51.100.4');
 
         $response->assertOk()
             ->assertJsonPath('data.user.id', $user->getKey())
@@ -425,14 +425,14 @@ class DeviceCodeTvTest extends TestCase
 
         $this->assertInstanceOf(PersonalAccessToken::class, $token);
         $this->assertTrue($token->tokenable->is($user));
-        $this->assertSame('Watchools (tvOS)', $token->name);
+        $this->assertSame('ExampleTV (tvOS)', $token->name);
         $this->assertSame([
             'app',
             MagicStarter::OPENED_SESSION_ABILITY,
         ], $token->abilities);
         $this->assertTrue($token->expires_at->equalTo(now()->addMinutes(129600)));
         $this->assertSame('198.51.100.4', $token->ip_address);
-        $this->assertSame('Watchools/1.0 poll', $token->user_agent);
+        $this->assertSame('ExampleTV/1.0 poll', $token->user_agent);
 
         $row = DeviceCode::query()->sole();
 
@@ -442,7 +442,7 @@ class DeviceCodeTvTest extends TestCase
         Notification::assertSentTo(
             $user,
             DeviceSignedInNotification::class,
-            fn (DeviceSignedInNotification $notification): bool => $notification->device === 'Watchools (tvOS)'
+            fn (DeviceSignedInNotification $notification): bool => $notification->device === 'ExampleTV (tvOS)'
                 && (string) $notification->tokenId === (string) $token->getKey()
                 && $notification->issueCountry === 'TR',
         );
