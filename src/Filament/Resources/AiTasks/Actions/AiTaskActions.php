@@ -133,6 +133,7 @@ final class AiTaskActions
             ->visible(static fn (): bool => count($fields) > 1 && AiTaskResource::canStore())
             ->modalHeading(AiTaskResource::text('actions.limits.label'))
             ->modalDescription(AiTaskResource::text('actions.limits.description'))
+            ->modalSubmitActionLabel(AiTaskResource::text('actions.save'))
             ->fillForm(static function () use ($page): array {
                 $row = AiTaskResource::override($page->key);
                 $data = ['loaded_version' => (int) ($row->version ?? 0)];
@@ -162,6 +163,7 @@ final class AiTaskActions
             ->modalDescription(static fn (): string => AiTaskResource::text('actions.schedule.description', [
                 'timezone' => AiTaskSchedule::timezone(),
             ]))
+            ->modalSubmitActionLabel(AiTaskResource::text('actions.save'))
             ->fillForm(static function () use ($page): array {
                 $row = AiTaskResource::override($page->key);
                 $stored = $row?->schedule;

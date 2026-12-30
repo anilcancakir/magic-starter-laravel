@@ -234,6 +234,18 @@ class AiTaskResourceTest extends FilamentTestCase
         );
     }
 
+    public function test_the_hours_of_a_schedule_are_named_in_every_shipped_language(): void
+    {
+        foreach (['en' => ['Every hour', 'Every 6 hours'], 'tr' => ['Her saat', '6 saatte bir']] as $locale => $text) {
+            app()->setLocale($locale);
+
+            $this->assertSame($text, [
+                AiTaskResource::describeSchedule('0 * * * *'),
+                AiTaskResource::describeSchedule('0 */6 * * *'),
+            ]);
+        }
+    }
+
     public function test_a_limit_above_its_cap_is_refused_on_the_form(): void
     {
         Livewire::actingAs($this->staff())->test(ViewAiTask::class, ['key' => self::KEY])

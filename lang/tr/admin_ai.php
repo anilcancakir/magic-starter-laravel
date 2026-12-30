@@ -380,7 +380,7 @@ return [
         'schedule' => [
             'none' => 'Zamanlanmamış',
             'daily_at' => 'Her gün saat :hour',
-            'every_hours' => 'Her saat|:hours saatte bir',
+            'every_hours' => '{1} Her saat|[2,*] :hours saatte bir',
             'mode' => 'Zamanlama',
             'default' => 'Koddaki varsayılan (:schedule)',
             'off' => 'Kapalı',
@@ -395,6 +395,7 @@ return [
             'open' => 'Aç',
             'all_runs' => 'Tüm çalışmalar',
             'all_runs_of' => ':feature için tüm çalışmalar',
+            'save' => 'Kaydet',
             'saved' => 'Kaydedildi.',
             'run' => [
                 'label' => 'Şimdi çalıştır',

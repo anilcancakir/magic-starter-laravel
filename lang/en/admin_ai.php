@@ -379,7 +379,8 @@ return [
         'schedule' => [
             'none' => 'Not scheduled',
             'daily_at' => 'Every day at :hour',
-            'every_hours' => 'Every hour|Every :hours hours',
+            // The intervals are explicit: some locales have one plural form for every count.
+            'every_hours' => '{1} Every hour|[2,*] Every :hours hours',
             'mode' => 'Schedule',
             'default' => 'Code default (:schedule)',
             'off' => 'Off',
@@ -394,6 +395,7 @@ return [
             'open' => 'Open',
             'all_runs' => 'All runs',
             'all_runs_of' => 'All runs of :feature',
+            'save' => 'Save',
             'saved' => 'Saved.',
             'run' => [
                 'label' => 'Run now',
