@@ -302,6 +302,7 @@ The resource is registered under the key `ai_runs`, so `MagicStarterPlugin::make
 <a name="related-documentation"></a>
 ## Related Documentation
 
+- [AI Tasks](./ai-tasks.md): the task's page that joins this with its other parts.
 - [AI Prompt Overrides](./ai-prompts.md): the prompt source and hash a run records.
 - [AI Model Settings](./ai-models.md): the settings hash a run records.
 - [Admin Panel](../basics/admin-panel.md): the panel that hosts the run resource.

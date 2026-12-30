@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **One page for each AI task in the admin panel.** With the new `ai-tasks` feature (off by default), register a task with `AiTaskRegistry::define()`: its description, prompt, model settings, remote switch, limits with caps, schedule and a `run` closure. Staff see them on one page with the last runs and figures, edit limits and schedule, and start the task by hand. `magic-starter:ai-tasks:run-due` runs every minute on the package's scheduler entry and starts what is due, at most once per due minute. `ResolvesAiTaskSettings` answers the limits your code reads before a call; the package enforces none. To turn it on, list `Features::aiTasks()`, publish `create_ai_task_overrides_table.php` and migrate. With the feature off no query, route or schedule entry changes. (`src/Support/AiTasks/`, `src/Filament/Resources/AiTasks/`, `doc/guides/ai-tasks.md`)
+- **A run names who started it.** `AiRunStart` has an optional last argument `startedBy`, stored in the new nullable `ai_runs.started_by` column (`add_started_by_to_ai_runs_table.php`, published with `ai-runs`). Without the column runs are recorded as before.
+- **Examples in the prompt preview.** `PromptRegistry::define()` has an optional `samples` list (label to closure) offered as "Fill in an example".
+
+### Changed
+
+- **A run's tool calls are a list, step by step.** Each call shows its name with its arguments and result folded under their size, and the preview's run id is now a link to the run.
+
 ## [1.17.0] - 2026-12-30
 
 ### Added

@@ -101,6 +101,7 @@ Every feature is off until its key is in the `features` array of `config/magic-s
 | `ai-runs` | A log of the model calls your app makes | yes |
 | `ai-prompts` | Prompt overrides staff tune in the admin panel | yes |
 | `ai-models` | The model, fallback and limits of each AI task, chosen in the admin panel | yes |
+| `ai-tasks` | One admin page per AI task: limits, schedule, runs and "Run now" | yes |
 | `remote-switches` | Capabilities staff turn off in the admin panel, refused on the route | yes |
 | `suspensions` | Accounts staff suspend in the admin panel, refused on every signed-in route | yes |
 
@@ -154,7 +155,7 @@ With `support` on, every customer contact becomes a conversation that only its o
 
 ## AI run log and prompt overrides
 
-`ai-runs` records each model call your app makes as one run with its provider attempts, token usage, cost and masked bodies, read-only in the admin panel; `magic-starter:ai-runs:prune` runs hourly. `ai-prompts` lets you register a prompt in code with its boundary and required phrases, and staff tune its body in the admin panel with a diff against the code default and a stale check when that default changes. Every save keeps a version staff can restore, and once you bind `PreviewsPrompts` they can test a body before saving it. `ai-models` lets staff choose the model, fallback and limits of each task you register, from the models you allow, with every change kept as a version they can restore. See [AI run log](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-runs), [AI prompt overrides](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-prompts) and [AI model settings](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-models).
+`ai-runs` records each model call your app makes as one run with its provider attempts, token usage, cost and masked bodies, read-only in the admin panel; `magic-starter:ai-runs:prune` runs hourly. `ai-prompts` lets you register a prompt in code with its boundary and required phrases, and staff tune its body in the admin panel with a diff against the code default and a stale check when that default changes. Every save keeps a version staff can restore, and once you bind `PreviewsPrompts` they can test a body before saving it. `ai-models` lets staff choose the model, fallback and limits of each task you register, from the models you allow, with every change kept as a version they can restore. `ai-tasks` puts each AI task you register on one page: its parts, limits with caps, schedule, last runs and a "Run now" button. See [AI run log](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-runs), [AI prompt overrides](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-prompts), [AI model settings](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-models) and [AI tasks](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-tasks).
 
 ## Remote switches
 

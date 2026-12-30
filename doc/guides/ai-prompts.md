@@ -356,6 +356,7 @@ A database failure includes a database-backed cache store, whose failure is a `Q
 <a name="related-documentation"></a>
 ## Related Documentation
 
+- [AI Tasks](./ai-tasks.md): the task's page that joins this with its other parts.
 - [AI Run Log](./ai-runs.md): record `source` and `hash` on every run, so a change in output ties to a change in wording.
 - [AI Model Settings](./ai-models.md): choosing the model and the limits of a task the same way.
 - [Admin Panel](../basics/admin-panel.md): the panel that hosts the workbench.
