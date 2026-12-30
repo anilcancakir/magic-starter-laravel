@@ -135,6 +135,19 @@ class AiTaskResourceTest extends FilamentTestCase
             ->assertSee('quick');
     }
 
+    public function test_a_missing_overrides_table_leaves_the_pages_on_the_code_defaults_without_editors(): void
+    {
+        \Illuminate\Support\Facades\Schema::drop('ai_task_overrides');
+        $this->actingAs($this->staff());
+
+        $this->get(AiTaskResource::getUrl('index'))->assertOk();
+        Livewire::test(ViewAiTask::class, ['key' => self::KEY])
+            ->assertSee('*/5 * * * *')
+            ->assertActionHidden('editLimits')
+            ->assertActionHidden('editSchedule')
+            ->assertActionHidden('reset');
+    }
+
     public function test_a_badly_defined_task_does_not_break_the_list(): void
     {
         Exceptions::fake();

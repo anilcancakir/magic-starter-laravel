@@ -128,7 +128,7 @@ final class AiTaskActions
             ->label(AiTaskResource::text('actions.limits.label'))
             ->icon(Heroicon::OutlinedScale)
             ->color('gray')
-            ->visible(static fn (): bool => count($fields) > 1)
+            ->visible(static fn (): bool => count($fields) > 1 && AiTaskResource::canStore())
             ->modalHeading(AiTaskResource::text('actions.limits.label'))
             ->modalDescription(AiTaskResource::text('actions.limits.description'))
             ->fillForm(static function () use ($page): array {
@@ -155,7 +155,7 @@ final class AiTaskActions
             ->label(AiTaskResource::text('actions.schedule.label'))
             ->icon(Heroicon::OutlinedClock)
             ->color('gray')
-            ->visible(static fn (): bool => $page->task()->run !== null)
+            ->visible(static fn (): bool => $page->task()->run !== null && AiTaskResource::canStore())
             ->modalHeading(AiTaskResource::text('actions.schedule.label'))
             ->modalDescription(static fn (): string => AiTaskResource::text('actions.schedule.description', [
                 'timezone' => AiTaskSchedule::timezone(),

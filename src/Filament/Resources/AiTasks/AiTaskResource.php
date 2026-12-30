@@ -30,6 +30,7 @@ use Carbon\CarbonImmutable;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
 use UnitEnum;
 
@@ -289,11 +290,20 @@ class AiTaskResource extends MagicStarterResource
     }
 
     /**
-     * The task's row, or null when it has none, the table is missing or it cannot be read.
+     * Whether limits and schedules can be stored: false for an application that has not migrated, whose pages
+     * show the code defaults and offer no editor.
+     */
+    public static function canStore(): bool
+    {
+        return Schema::hasTable('ai_task_overrides');
+    }
+
+    /**
+     * The task's row, or null when it has none or the table is missing.
      */
     public static function override(string $key): ?AiTaskOverride
     {
-        return rescue(static fn (): ?AiTaskOverride => AiTaskOverride::query()->where('key', $key)->first(), null);
+        return static::canStore() ? AiTaskOverride::query()->where('key', $key)->first() : null;
     }
 
     public static function promptOverride(AiTaskDefinition $task): ?AiPromptOverride
