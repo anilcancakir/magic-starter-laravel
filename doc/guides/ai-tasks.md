@@ -75,7 +75,7 @@ public function boot(AiTaskRegistry $tasks): void
         switch: 'digest',
         limits: new AiTaskLimits(maxSteps: 6, maxTokens: 4000, maxRunCostUsd: '0.20', maxDayCostUsd: '5'),
         caps: new AiTaskLimits(maxSteps: 12, maxTokens: 16000, maxRunCostUsd: '1', maxDayCostUsd: '25'),
-        schedule: '0 6 * * *',
+        schedule: '0 6 * * 1',
         run: fn (AiTaskStart $start) => WriteDigests::dispatch($start->startedBy),
     );
 }
@@ -164,7 +164,7 @@ Staff choose off, once a day at an hour, or every 1, 2, 3, 4, 6, 8 or 12 hours, 
 
 With the [admin panel](../basics/admin-panel.md) installed, **AI tasks** is the first item of the AI group. `MagicStarterPlugin::make()->withoutResources(['ai_tasks'])` drops it.
 
-The list shows each registered task with its state, model, what staff changed, the next start, the last run, and over the last 7 days the runs, the failed share and the cost. Previews are left out of those figures. Reading never creates a row.
+The list shows each registered task with its state, model, whether staff changed its prompt, model or limits, the next start, the last run, and over the last 7 days the runs, the failed share and the cost. A schedule staff changed is marked on the task's page. Previews are left out of those figures. Reading never creates a row.
 
 A task's page shows its description, a card each for the prompt, the model and the switch with a link to their workbench, the limits and the schedule with their editors, and the last 20 runs. **Run now** asks for confirmation and names what is left of the day limit, shows whether a run is open, is disabled while the task cannot start, and refuses a second start by hand within 60 seconds. The run's page links back to the task and names who started it.
 

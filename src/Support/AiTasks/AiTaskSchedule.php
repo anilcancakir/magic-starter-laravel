@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Support\AiTasks;
 
 use Carbon\CarbonImmutable;
 use Cron\CronExpression;
+use RuntimeException;
 
 /**
  * The schedules staff can choose and the reading of a task's cron expression, in the application's schedule
@@ -69,7 +70,7 @@ final class AiTaskSchedule
     {
         try {
             $next = (new CronExpression($cron))->getNextRunDate(CarbonImmutable::now(), 0, false, self::timezone());
-        } catch (\RuntimeException) {
+        } catch (RuntimeException) {
             // An expression for a day no month has, such as 30 February, parses and is never due.
             return null;
         }
