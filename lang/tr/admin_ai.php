@@ -339,6 +339,13 @@ return [
             'limits' => 'Sınırlar',
         ],
 
+        'fault_parts' => [
+            'prompt' => 'prompt [:key]',
+            'model' => 'model [:key]',
+            'switch' => 'anahtar [:key]',
+            'task' => 'iş [:key]',
+        ],
+
         'sources' => [
             'code' => 'Kod',
             'override' => 'Personel ayarı',

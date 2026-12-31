@@ -30,6 +30,7 @@ use Carbon\CarbonImmutable;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Schema;
 use InvalidArgumentException;
 use UnitEnum;
@@ -165,11 +166,12 @@ class AiTaskResource extends MagicStarterResource
     protected static function row(AiTaskDefinition $task): array
     {
         $registry = app(AiTaskRegistry::class);
-        $faults = $registry->faults($task);
+        $faults = $registry->faults($task, static::faultPart(...));
 
         if ($faults !== []) {
             report(new InvalidArgumentException(
-                "The AI task [{$task->key}] names what nobody registered: " . implode(', ', $faults) . '.',
+                "The AI task [{$task->key}] names what nobody registered: "
+                    . implode(', ', $registry->faults($task)) . '.',
             ));
         }
 
@@ -242,6 +244,14 @@ class AiTaskResource extends MagicStarterResource
     }
 
     /**
+     * One missing part in the panel's language.
+     */
+    public static function faultPart(string $part, string $key): string
+    {
+        return static::text("fault_parts.{$part}", ['key' => $key]);
+    }
+
+    /**
      * @param  list<string>  $faults
      */
     public static function faultText(array $faults): string
@@ -310,7 +320,7 @@ class AiTaskResource extends MagicStarterResource
     {
         $key = app(AiTaskRegistry::class)->promptKey($task);
 
-        if ($key === null || ! Features::hasAiPromptFeatures()) {
+        if ($key === null || ! Features::hasAiPromptFeatures() || ! self::hasTableOf(new AiPromptOverride)) {
             return null;
         }
 
@@ -321,11 +331,19 @@ class AiTaskResource extends MagicStarterResource
     {
         $key = app(AiTaskRegistry::class)->modelKey($task);
 
-        if ($key === null || ! Features::hasAiModelFeatures()) {
+        if ($key === null || ! Features::hasAiModelFeatures() || ! self::hasTableOf(new AiModelOverride)) {
             return null;
         }
 
         return AiModelOverride::query()->where('key', $key)->first();
+    }
+
+    /**
+     * Whether a part that is switched on has been migrated: until then it has no override.
+     */
+    private static function hasTableOf(Model $model): bool
+    {
+        return Schema::hasTable($model->getTable());
     }
 
     /**

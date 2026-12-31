@@ -10,9 +10,15 @@ use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
 use AnilcanCakir\MagicStarter\Enums\AiTaskSettingsSource;
 use AnilcanCakir\MagicStarter\Features;
 use AnilcanCakir\MagicStarter\Models\AiTaskOverride;
+use AnilcanCakir\MagicStarter\Support\AiTasks\AiTaskRegistry;
 use AnilcanCakir\MagicStarter\Support\AiTasks\AiTaskRunLog;
+use AnilcanCakir\MagicStarter\Support\AiTasks\AiTaskSchedule;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
+use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 class AiTaskSettingsTest extends AiTaskTestCase
@@ -126,6 +132,96 @@ class AiTaskSettingsTest extends AiTaskTestCase
         }
 
         $this->assertSame(0, AiTaskOverride::query()->count());
+    }
+
+    public function test_the_save_refuses_what_the_task_does_not_have(): void
+    {
+        app(AiTaskRegistry::class)->define(key: 'bare', label: 'Bare', description: 'B');
+        $refused = [];
+
+        foreach ([['key' => 'nobody'], ['key' => 'bare', 'max_steps' => 1, 'schedule' => 'off']] as $input) {
+            try {
+                app(SavesAiTaskSettings::class)->save($this->staff(), ['loaded_version' => 0, ...$input]);
+            } catch (ValidationException $exception) {
+                $refused[] = array_keys($exception->errors());
+            }
+        }
+
+        $this->assertSame([['key'], ['max_steps', 'schedule']], $refused);
+    }
+
+    public function test_a_stored_schedule_that_does_not_parse_starts_nothing(): void
+    {
+        $this->override(['schedule' => 'soon']);
+
+        $settings = $this->resolve();
+
+        $this->assertNull($settings->schedule);
+        $this->assertSame(['schedule'], $settings->refused);
+    }
+
+    public function test_a_day_no_month_has_is_never_due_next(): void
+    {
+        $this->assertNull(AiTaskSchedule::next('0 0 30 2 *'));
+    }
+
+    public function test_a_deleted_override_stops_answering(): void
+    {
+        $this->override(['max_steps' => 6]);
+        $this->resolve();
+
+        AiTaskOverride::query()->sole()->delete();
+
+        $this->assertSame(5, $this->resolve()->limits->maxSteps);
+    }
+
+    public function test_without_the_runs_table_there_is_no_history(): void
+    {
+        Schema::drop('ai_run_attempts');
+        Schema::drop('ai_runs');
+        $log = app(AiTaskRunLog::class);
+
+        $this->assertNull($log->lastRun(['digest']));
+        $this->assertCount(0, $log->recent(['digest'], 5));
+    }
+
+    public function test_an_unreachable_database_is_reported_and_leaves_no_history(): void
+    {
+        Exceptions::fake();
+        Schema::shouldReceive('hasTable')->andThrow(new PDOException('Gone.'));
+
+        $this->assertFalse(app(AiTaskRunLog::class)->available());
+        Exceptions::assertReported(PDOException::class);
+    }
+
+    /**
+     * The row is locked before the version is compared: without the lock a stale save would be judged on what
+     * it read before the other write committed.
+     */
+    public function test_a_save_waits_for_the_write_beside_it(): void
+    {
+        if (DB::connection()->getDriverName() !== 'pgsql') {
+            $this->markTestSkipped('Row locks show only on PostgreSQL; run with DB_CONNECTION=pgsql.');
+        }
+
+        $this->override(['max_steps' => 6]);
+        config()->set('database.connections.ai_task_rival', config('database.connections.pgsql'));
+        $rival = DB::connection('ai_task_rival');
+        $rival->beginTransaction();
+        $rival->table('ai_task_overrides')->where('key', 'digest')->lockForUpdate()->get();
+
+        DB::statement("set lock_timeout = '300ms'");
+
+        try {
+            $this->save(['max_steps' => 7], version: 0);
+            $this->fail('The save did not wait for the lock another transaction holds.');
+        } catch (QueryException $exception) {
+            // 55P03: lock_not_available, the lock timeout and nothing else.
+            $this->assertSame('55P03', $exception->getCode());
+        } finally {
+            DB::statement('set lock_timeout = 0');
+            $rival->rollBack();
+        }
     }
 
     public function test_a_missing_table_answers_the_code_defaults(): void

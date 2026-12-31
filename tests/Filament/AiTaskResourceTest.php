@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Filament;
 
+use AnilcanCakir\MagicStarter\Contracts\ResolvesAiTaskSettings;
 use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
 use AnilcanCakir\MagicStarter\Events\AdminActionPerformed;
 use AnilcanCakir\MagicStarter\Features;
@@ -13,6 +14,8 @@ use AnilcanCakir\MagicStarter\Filament\Resources\AiTasks\AiTaskResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiTasks\Pages\ListAiTasks;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiTasks\Pages\ViewAiTask;
 use AnilcanCakir\MagicStarter\Filament\Resources\RemoteSwitches\Pages\CreateRemoteSwitch;
+use AnilcanCakir\MagicStarter\Models\AiModelOverride;
+use AnilcanCakir\MagicStarter\Models\AiPromptOverride;
 use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Models\AiTaskOverride;
 use AnilcanCakir\MagicStarter\Support\AiModels\ModelRegistry;
@@ -24,9 +27,12 @@ use AnilcanCakir\MagicStarter\Support\AiTasks\AiTaskStart;
 use AnilcanCakir\MagicStarter\Support\RemoteSwitches\RemoteSwitchRegistry;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
 use Filament\Panel;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Schema;
 use Livewire\Livewire;
+use RuntimeException;
 
 /**
  * The AI tasks resource: the list read from the registry, the page of a task, and its actions.
@@ -137,7 +143,7 @@ class AiTaskResourceTest extends FilamentTestCase
 
     public function test_a_missing_overrides_table_leaves_the_pages_on_the_code_defaults_without_editors(): void
     {
-        \Illuminate\Support\Facades\Schema::drop('ai_task_overrides');
+        Schema::drop('ai_task_overrides');
         $this->actingAs($this->staff());
 
         $this->get(AiTaskResource::getUrl('index'))->assertOk();
@@ -159,6 +165,108 @@ class AiTaskResourceTest extends FilamentTestCase
             ->assertSee('Photo');
 
         Exceptions::assertReported(\InvalidArgumentException::class);
+    }
+
+    public function test_a_missing_part_is_named_in_the_language_of_the_panel(): void
+    {
+        Exceptions::fake();
+        app()->setLocale('tr');
+        app(AiTaskRegistry::class)->define(key: 'broken', label: 'B', description: 'B', switch: 'nobody');
+
+        Livewire::actingAs($this->staff())->test(ListAiTasks::class)->assertSee('anahtar [nobody]');
+    }
+
+    public function test_a_task_that_cannot_be_read_is_listed_as_faulty(): void
+    {
+        Exceptions::fake();
+        $this->app->bind(ResolvesAiTaskSettings::class, static function (): never {
+            throw new RuntimeException('No settings.');
+        });
+
+        Livewire::actingAs($this->staff())->test(ListAiTasks::class)
+            ->assertSee('This task could not be read.');
+
+        Exceptions::assertReported(RuntimeException::class);
+    }
+
+    public function test_the_list_names_the_parts_staff_changed(): void
+    {
+        AiPromptOverride::query()->create(['key' => self::KEY, 'body' => 'Mine.', 'default_hash' => 'x']);
+        AiModelOverride::query()->create(['key' => self::KEY, 'model' => 'quick', 'max_tokens' => 800]);
+        AiTaskOverride::query()->create(['key' => self::KEY, 'version' => 1, 'max_steps' => 3]);
+
+        $this->assertSame(
+            ['Prompt', 'Model', 'Limits'],
+            AiTaskResource::rows()[self::KEY]['changed'],
+        );
+    }
+
+    public function test_a_part_that_is_not_migrated_breaks_neither_the_list_nor_the_page(): void
+    {
+        Schema::drop('ai_prompt_overrides');
+        Schema::drop('ai_model_overrides');
+        $this->actingAs($this->staff());
+
+        $this->get(AiTaskResource::getUrl('index'))->assertOk()->assertDontSee('This task could not be read.');
+        $this->get(AiTaskResource::getUrl('view', ['key' => self::KEY]))->assertOk();
+    }
+
+    public function test_a_task_with_no_parts_has_a_page_without_them(): void
+    {
+        app(AiTaskRegistry::class)->define(key: 'bare', label: 'Bare', description: 'Nothing but a name.');
+
+        $this->actingAs($this->staff())
+            ->get(AiTaskResource::getUrl('view', ['key' => 'bare']))
+            ->assertOk()
+            ->assertSee('Nothing but a name.')
+            ->assertDontSee('/create?key=bare', false);
+
+        $this->assertSame('AI task', AiTaskResource::getModelLabel());
+        $this->assertFalse(AiTaskResource::canCreate());
+        $this->assertSame('Not scheduled', AiTaskResource::describeSchedule(null));
+    }
+
+    public function test_the_next_start_is_read_in_the_timezone_the_card_names(): void
+    {
+        config(['app.schedule_timezone' => 'Europe/Istanbul']);
+        Carbon::setTestNow('2026-03-10 00:00:00');
+        app(AiTaskRegistry::class)->define(
+            key: 'morning',
+            label: 'Morning',
+            description: 'M',
+            schedule: '0 6 * * *',
+            run: static fn (): null => null,
+        );
+
+        // 06:00 in Istanbul is 03:00 in the panel's own zone.
+        Livewire::actingAs($this->staff())->test(ViewAiTask::class, ['key' => 'morning'])
+            ->assertSee('Mar 10, 2026 06:00:00')
+            ->assertDontSee('Mar 10, 2026 03:00:00');
+    }
+
+    public function test_a_daily_schedule_and_off_are_saved_from_the_page(): void
+    {
+        $page = Livewire::actingAs($this->staff())->test(ViewAiTask::class, ['key' => self::KEY])
+            ->callAction('editSchedule', data: ['mode' => 'daily', 'hour' => 6])
+            ->assertHasNoActionErrors()
+            ->assertSee('Every day at 06:00');
+
+        $page->callAction('editSchedule', data: ['mode' => 'off'])->assertHasNoActionErrors();
+
+        $this->assertSame('off', AiTaskOverride::query()->sole()->schedule);
+    }
+
+    public function test_run_now_says_when_no_day_limit_is_set(): void
+    {
+        app(AiTaskRegistry::class)->define(key: 'free', label: 'Free', description: 'F', run: static fn (): null => null);
+
+        $page = Livewire::actingAs($this->staff())->test(ViewAiTask::class, ['key' => 'free'])
+            ->mountAction('runNow');
+
+        $this->assertStringContainsString(
+            'No day limit is set',
+            (string) $page->instance()->getMountedAction()?->getModalDescription(),
+        );
     }
 
     public function test_run_now_names_the_limit_and_the_starter(): void
@@ -267,6 +375,8 @@ class AiTaskResourceTest extends FilamentTestCase
             ->assertFormSet(['key' => 'photo']);
         Livewire::withQueryParams(['key' => 'nobody'])->test(CreateAiModelOverride::class)
             ->assertFormSet(['key' => null]);
+        Livewire::withQueryParams(['key' => 'nobody'])->test(CreateAiPromptOverride::class)
+            ->assertFormSet(['key' => null, 'body' => null]);
     }
 
     private function logRun(AiRunStatus $status, string $cost): AiRun

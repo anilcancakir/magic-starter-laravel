@@ -151,27 +151,30 @@ final class AiTaskRegistry
     /**
      * What the task names that nobody registered, as `prompt [key]`; empty for a sound task.
      *
+     * @param  (Closure(string, string): string)|null  $name  How to word a part (`prompt`, `model`, `switch`
+     *                                                        or `task`) and its key; the panel translates.
      * @return list<string>
      */
-    public function faults(AiTaskDefinition $task): array
+    public function faults(AiTaskDefinition $task, ?Closure $name = null): array
     {
+        $name ??= static fn (string $part, string $key): string => "{$part} [{$key}]";
         $faults = [];
 
         if ($task->prompt !== null && $this->prompts->find($task->prompt) === null) {
-            $faults[] = "prompt [{$task->prompt}]";
+            $faults[] = $name('prompt', $task->prompt);
         }
 
         if ($task->model !== null && $this->models->find($task->model) === null) {
-            $faults[] = "model [{$task->model}]";
+            $faults[] = $name('model', $task->model);
         }
 
         if ($task->switch !== null && $this->switches->find($task->switch) === null) {
-            $faults[] = "switch [{$task->switch}]";
+            $faults[] = $name('switch', $task->switch);
         }
 
         foreach ($task->covers as $covered) {
             if ($this->find($covered) === null) {
-                $faults[] = "task [{$covered}]";
+                $faults[] = $name('task', $covered);
             }
         }
 

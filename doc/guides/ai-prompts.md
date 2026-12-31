@@ -111,6 +111,7 @@ class AiPromptServiceProvider extends ServiceProvider
 | `body` | The code default, a closure answering a string; the only part an override replaces |
 | `boundary` | Text appended after every body; code only, never stored, never editable |
 | `requiredPhrases` | Literals any body must contain, because your parser or your fence depends on them |
+| `samples` | Optional examples, label to a closure answering text, offered as "Fill in an example" when staff [test a body](#testing-an-unsaved-body) |
 
 Both texts are closures, evaluated on every call, and they must be deterministic: no locale, request, clock or config that varies from call to call. One override row pins one default hash, so a body that differs per call would leave the override stale for some calls and current for others. The hash used for [staleness](#staleness-and-the-boundary) always describes the default the code would answer right now.
 

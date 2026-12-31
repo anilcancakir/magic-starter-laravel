@@ -338,6 +338,13 @@ return [
             'limits' => 'Limits',
         ],
 
+        'fault_parts' => [
+            'prompt' => 'prompt [:key]',
+            'model' => 'model [:key]',
+            'switch' => 'switch [:key]',
+            'task' => 'task [:key]',
+        ],
+
         'sources' => [
             'code' => 'Code',
             'override' => 'Override',

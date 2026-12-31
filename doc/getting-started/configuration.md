@@ -557,7 +557,7 @@ The package puts these maintenance tasks on the scheduler: the daily `magic-star
 ],
 ```
 
-These are times, not cadences: each task keeps the cadence its retention needs, so move a daily one within the day and an hourly one within the hour. Any cron expression is accepted; one that is not valid raises from `schedule:run` instead of being replaced. A key that is missing, empty or not a string keeps the default shown in the table above, so a config published before this block existed changes nothing. `magic-starter:support:sweep` (every minute) and `billing:reconcile` (`billing.reconcile.cadence`) are not part of this block.
+These are times, not cadences: each task keeps the cadence its retention needs, so move a daily one within the day and an hourly one within the hour. Any cron expression is accepted; one that is not valid raises from `schedule:run` instead of being replaced. A key that is missing, empty or not a string keeps the default shown in the table above, so a config published before this block existed changes nothing. `magic-starter:support:sweep` (every minute), `billing:reconcile` (`billing.reconcile.cadence`) and, with `ai-tasks` on, `magic-starter:ai-tasks:run-due` (every minute; staff set each task's own time in the panel) are not part of this block.
 
 <a name="environment-variables"></a>
 ## Environment Variables

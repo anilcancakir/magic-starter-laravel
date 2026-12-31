@@ -58,7 +58,7 @@ final class AiTaskOverview
 
     private static function about(AiTaskDefinition $task): Section
     {
-        $faults = app(AiTaskRegistry::class)->faults($task);
+        $faults = app(AiTaskRegistry::class)->faults($task, AiTaskResource::faultPart(...));
         $state = AiTaskResource::state($task);
         $open = app(AiTaskRunLog::class)->openRuns($task->runKeys());
 
@@ -238,7 +238,9 @@ final class AiTaskOverview
                 TextEntry::make('next_start')
                     ->label(AiTaskResource::text('columns.next_start'))
                     ->state($next)
+                    // In the zone the card names: the panel's own would contradict the hour beside it.
                     ->dateTime()
+                    ->timezone(AiTaskSchedule::timezone())
                     ->placeholder(AiTaskResource::ABSENT),
             ]);
     }

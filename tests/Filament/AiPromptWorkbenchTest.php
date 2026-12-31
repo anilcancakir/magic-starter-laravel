@@ -308,6 +308,9 @@ class AiPromptWorkbenchTest extends FilamentTestCase
             ->set('mountedActions.0.data.example', 'An outage')
             ->assertActionDataSet(['sample_input' => 'The api is down.'])
             ->set('mountedActions.0.data.example', 'Too long')
+            ->assertActionDataSet(['sample_input' => 'The api is down.'])
+            // Clearing the choice keeps what is typed.
+            ->set('mountedActions.0.data.example', null)
             ->assertActionDataSet(['sample_input' => 'The api is down.']);
 
         FilamentNotification::assertNotified((string) __('magic-starter::admin_ai.refusals.sample_too_long', [

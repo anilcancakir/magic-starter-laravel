@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Console\RunDueAiTasksCommand;
 use AnilcanCakir\MagicStarter\Contracts\RecordsAiRuns;
 use AnilcanCakir\MagicStarter\Contracts\SavesAiTaskSettings;
 use AnilcanCakir\MagicStarter\Contracts\StartsAiTasks;
+use AnilcanCakir\MagicStarter\Enums\AiTaskRefusal;
 use AnilcanCakir\MagicStarter\Enums\AiTaskTrigger;
 use AnilcanCakir\MagicStarter\Enums\RemoteSwitchState;
 use AnilcanCakir\MagicStarter\Features;
@@ -15,6 +16,7 @@ use AnilcanCakir\MagicStarter\Models\RemoteSwitch;
 use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunStart;
 use AnilcanCakir\MagicStarter\Support\AiTasks\AiTaskRegistry;
 use AnilcanCakir\MagicStarter\Support\AiTasks\AiTaskStart;
+use AnilcanCakir\MagicStarter\Support\AiTasks\AiTaskStarter;
 use AnilcanCakir\MagicStarter\Support\RemoteSwitches\RemoteSwitchRegistry;
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Console\Scheduling\Schedule;
@@ -139,6 +141,28 @@ class AiTaskStartTest extends AiTaskTestCase
 
         $this->assertRefused('digest');
         $this->assertSame([], $this->starts);
+        $this->assertSame(0, AiTaskOverride::query()->count());
+    }
+
+    public function test_a_start_the_switch_refuses_calls_nothing_and_says_why(): void
+    {
+        app(RemoteSwitchRegistry::class)->define('digests', 'Digests', failClosed: false);
+        RemoteSwitch::query()->create(['key' => 'digests', 'state' => RemoteSwitchState::OFF]);
+        $this->define(switch: 'digests');
+
+        $refusal = app(AiTaskStarter::class)->start(
+            app(AiTaskRegistry::class)->get('digest'),
+            AiTaskTrigger::STAFF,
+        );
+
+        $this->assertSame(AiTaskRefusal::SWITCHED_OFF, $refusal);
+        $this->assertSame([], $this->starts);
+    }
+
+    public function test_a_tick_with_no_task_registered_does_nothing(): void
+    {
+        $this->tick();
+
         $this->assertSame(0, AiTaskOverride::query()->count());
     }
 

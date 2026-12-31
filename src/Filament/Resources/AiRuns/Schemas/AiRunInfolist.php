@@ -168,14 +168,10 @@ final class AiRunInfolist
     /**
      * The starter's name or email, or the raw id once the account is gone.
      */
-    private static function starterLabel(AiRun $run): ?string
+    private static function starterLabel(AiRun $run): string
     {
-        if (($run->getAttributes()['started_by'] ?? null) === null) {
-            return null;
-        }
-
         $id = (string) $run->started_by;
-        $user = rescue(static fn () => MagicStarter::userModel()::query()->find($id), null, false);
+        $user = rescue(static fn () => MagicStarter::userModel()::query()->find($id), null);
         $name = $user?->getAttribute('name') ?: $user?->getAttribute('email');
 
         return is_string($name) && $name !== '' ? $name : $id;
@@ -212,7 +208,7 @@ final class AiRunInfolist
                     ->color(static fn (AiRun $record): ?string => self::taskUrl($record) === null ? null : 'primary'),
                 TextEntry::make('started_by')
                     ->label(__('magic-starter::admin_ai.columns.started_by'))
-                    ->state(static fn (AiRun $record): ?string => self::starterLabel($record))
+                    ->state(static fn (AiRun $record): string => self::starterLabel($record))
                     // The column has a migration of its own, which an upgraded application may not have run.
                     ->visible(static fn (AiRun $record): bool => ($record->getAttributes()['started_by'] ?? null)
                         !== null),
