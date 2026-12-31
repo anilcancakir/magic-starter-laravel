@@ -296,6 +296,10 @@ class AiTaskResource extends MagicStarterResource
             $changed[] = static::text('parts.limits');
         }
 
+        if (($stored['schedule'] ?? null) !== null) {
+            $changed[] = static::text('parts.schedule');
+        }
+
         return $changed;
     }
 

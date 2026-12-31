@@ -337,6 +337,7 @@ return [
             'prompt' => 'Prompt',
             'model' => 'Model',
             'limits' => 'Sınırlar',
+            'schedule' => 'Zamanlama',
         ],
 
         'fault_parts' => [

@@ -336,6 +336,7 @@ return [
             'prompt' => 'Prompt',
             'model' => 'Model',
             'limits' => 'Limits',
+            'schedule' => 'Schedule',
         ],
 
         'fault_parts' => [

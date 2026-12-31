@@ -23,6 +23,7 @@ use AnilcanCakir\MagicStarter\Support\AiModels\ModelSettings;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptRegistry;
 use AnilcanCakir\MagicStarter\Support\AiTasks\AiTaskLimits;
 use AnilcanCakir\MagicStarter\Support\AiTasks\AiTaskRegistry;
+use AnilcanCakir\MagicStarter\Support\AiTasks\AiTaskSchedule;
 use AnilcanCakir\MagicStarter\Support\AiTasks\AiTaskStart;
 use AnilcanCakir\MagicStarter\Support\RemoteSwitches\RemoteSwitchRegistry;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
@@ -193,12 +194,24 @@ class AiTaskResourceTest extends FilamentTestCase
     {
         AiPromptOverride::query()->create(['key' => self::KEY, 'body' => 'Mine.', 'default_hash' => 'x']);
         AiModelOverride::query()->create(['key' => self::KEY, 'model' => 'quick', 'max_tokens' => 800]);
-        AiTaskOverride::query()->create(['key' => self::KEY, 'version' => 1, 'max_steps' => 3]);
+        AiTaskOverride::query()->create([
+            'key' => self::KEY,
+            'version' => 1,
+            'max_steps' => 3,
+            'schedule' => AiTaskSchedule::OFF,
+        ]);
 
         $this->assertSame(
-            ['Prompt', 'Model', 'Limits'],
+            ['Prompt', 'Model', 'Limits', 'Schedule'],
             AiTaskResource::rows()[self::KEY]['changed'],
         );
+    }
+
+    public function test_a_row_the_scheduler_wrote_is_no_change_of_staff(): void
+    {
+        AiTaskOverride::query()->create(['key' => self::KEY, 'version' => 0]);
+
+        $this->assertSame([], AiTaskResource::rows()[self::KEY]['changed']);
     }
 
     public function test_a_part_that_is_not_migrated_breaks_neither_the_list_nor_the_page(): void
