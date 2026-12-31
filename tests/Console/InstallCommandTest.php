@@ -691,6 +691,20 @@ final class InstallCommandTest extends TestCase
         );
     }
 
+    public function test_ai_tasks_feature_publishes_its_migration_and_enables_the_flag(): void
+    {
+        $this->artisan('magic-starter:install', [
+            '--features' => ['ai-runs', 'ai-tasks'],
+        ])->assertExitCode(0);
+
+        $this->assertCount(1, glob(database_path('migrations/*_create_ai_task_overrides_table.php')) ?: []);
+        $this->assertCount(1, glob(database_path('migrations/*_add_started_by_to_ai_runs_table.php')) ?: []);
+        $this->assertStringContainsString(
+            "\n        \\AnilcanCakir\\MagicStarter\\Features::aiTasks(),",
+            (string) file_get_contents(config_path('magic-starter.php')),
+        );
+    }
+
     public function test_without_ai_models_its_migrations_are_skipped(): void
     {
         $this->artisan('magic-starter:install', [

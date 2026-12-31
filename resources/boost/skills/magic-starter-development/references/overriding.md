@@ -56,6 +56,10 @@ Most apps override nothing. Extend a model with your domain relations (a `Team` 
 | `SavesAiModelSettings` | `SaveAiModelSettings` | `save(Authenticatable $actor, array $input): AiModelOverride` |
 | `RestoresAiModelSettings` | `RestoreAiModelSettings` | `restore(Authenticatable $actor, AiModelSettingsVersion $version): AiModelOverride` |
 | `ResetsAiModelSettings` | `ResetAiModelSettings` | `reset(Authenticatable $actor, AiModelOverride $override): AiModelOverride` |
+| `ResolvesAiTaskSettings` | `AiTaskSettingsResolver` | `resolve(string $key): ResolvedAiTaskSettings`, `spentToday(string $key): ?string` |
+| `SavesAiTaskSettings` | `SaveAiTaskSettings` | `save(Authenticatable $actor, array $input): AiTaskSettingsChange` |
+| `ResetsAiTaskSettings` | `ResetAiTaskSettings` | `reset(Authenticatable $actor, string $key, int $loadedVersion): AiTaskSettingsChange` |
+| `StartsAiTasks` | `StartAiTask` | `start(Authenticatable $actor, string $key): void` |
 | `RecordsStoreTransaction` | `DiscardStoreTransaction` | `record(StoreTransaction $transaction): void` |
 | `RevokesApiTokens` | `RevokeApiTokens` | `revoke(Authenticatable $user, ?string $tokenId = null): void` |
 | `CreatesGuestUsers` | `CreateGuestUser` | `create(array $input): Authenticatable` |

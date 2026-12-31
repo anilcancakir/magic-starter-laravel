@@ -277,6 +277,14 @@ class Features
     }
 
     /**
+     * Enable the AI tasks: one admin page for each registered task, with its limits, schedule and runs.
+     */
+    public static function aiTasks(): string
+    {
+        return 'ai-tasks';
+    }
+
+    /**
      * Enable the remote switches: staff turn a registered capability off, and the server refuses its routes.
      */
     public static function remoteSwitches(): string
@@ -649,6 +657,14 @@ class Features
     public static function hasAiModelFeatures(): bool
     {
         return static::enabled(static::aiModels());
+    }
+
+    /**
+     * Determine whether the AI tasks feature is enabled.
+     */
+    public static function hasAiTaskFeatures(): bool
+    {
+        return static::enabled(static::aiTasks());
     }
 
     /**

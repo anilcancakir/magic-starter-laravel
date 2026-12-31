@@ -102,6 +102,7 @@ MagicStarter::useTeamModel(\App\Models\Team::class);
 | Releases | `Features::hasReleaseFeatures()` | `releases` |
 | Announcements | `Features::hasAnnouncementFeatures()` | `announcements` |
 | AI model settings | `Features::hasAiModelFeatures()` | `ai-models` |
+| AI tasks | `Features::hasAiTaskFeatures()` | `ai-tasks` |
 | Remote switches | `Features::hasRemoteSwitchFeatures()` | `remote-switches` |
 | Account suspension | `Features::hasSuspensionFeatures()` | `suspensions` |
 
@@ -131,6 +132,7 @@ Read the matching file before you implement in that area:
 - `references/audit.md`: the audit trail, exclude and redact config, `Auditor`, pruning, what is not captured
 - `references/support-articles.md`: the knowledge base routes an in-app help page reads, the body's format, section labels, placeholders
 - `references/ai-models.md`: registering an AI task, resolving its model settings, the hash on a run, what staff may change
+- `references/ai-tasks.md`: registering a task for its admin page, limits, the schedule, `run` and who started it
 - `references/remote-switches.md`: registering a capability staff can turn off, the route middleware, the client headers, `failClosed`
 - `references/account-suspension.md`: suspending an account, the `not-suspended` middleware, open routes, the app's own reasons
 - `references/billing-setup.md`: applying the billing catalogue to App Store Connect, Google Play, RevenueCat and Stripe with `asc`, `gplay`, `rc` and `stripe` from `billing:manifest`, then `billing:doctor`; vendor writes only on the owner's request

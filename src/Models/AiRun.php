@@ -59,6 +59,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $finished_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
+ * @property string|null $started_by
  * @property-read Model|null $team
  * @property-read Model|null $subject
  * @property-read AiRun|null $sourceRun
@@ -79,6 +80,7 @@ class AiRun extends Model
         'source',
         'prompt_hash',
         'settings_hash',
+        'started_by',
         'status',
         'source_run_id',
         'provider',
@@ -229,8 +231,25 @@ class AiRun extends Model
             return null;
         }
 
-        $units = $reported->sum(static fn (string $usd): int => (int) str_replace('.', '', $usd));
+        return self::usdFromUnits((int) $reported->sum(self::usdUnits(...)));
+    }
 
+    /**
+     * A decimal string of dollars as whole 1e-8 dollar units, the unit every sum of costs is made in.
+     * Digits past the eighth decimal are dropped.
+     */
+    public static function usdUnits(string $usd): int
+    {
+        [$dollars, $fraction] = explode('.', $usd . '.');
+
+        return (int) $dollars * 100_000_000 + (int) substr(str_pad($fraction, 8, '0'), 0, 8);
+    }
+
+    /**
+     * Whole 1e-8 dollar units, zero or more, as a decimal string with eight places.
+     */
+    public static function usdFromUnits(int $units): string
+    {
         return intdiv($units, 100_000_000) . '.' . str_pad((string) ($units % 100_000_000), 8, '0', STR_PAD_LEFT);
     }
 

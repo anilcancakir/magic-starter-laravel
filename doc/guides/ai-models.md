@@ -246,6 +246,7 @@ A failed read is not cached, so the next call reads the database again. The read
 <a name="related-documentation"></a>
 ## Related Documentation
 
+- [AI Tasks](./ai-tasks.md): the task's page that joins this with its other parts.
 - [AI Run Log](./ai-runs.md): recording each call with its settings hash.
 - [AI Prompt Overrides](./ai-prompts.md): tuning the prompt of a task the same way.
 - [Admin Panel](../basics/admin-panel.md): the panel that hosts the workbench.

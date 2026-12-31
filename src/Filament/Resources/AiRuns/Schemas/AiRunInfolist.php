@@ -6,9 +6,13 @@ use AnilcanCakir\MagicStarter\Enums\AiCostSource;
 use AnilcanCakir\MagicStarter\Enums\AiPromptSource;
 use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
 use AnilcanCakir\MagicStarter\Filament\Infolists\CodeBlockEntry;
+use AnilcanCakir\MagicStarter\Filament\MagicStarterPlugin;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiRuns\AiRunResource;
+use AnilcanCakir\MagicStarter\Filament\Support\CodeBlock;
+use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Models\AiRunAttempt;
+use AnilcanCakir\MagicStarter\Support\AiTasks\AiTaskRegistry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
@@ -80,8 +84,9 @@ final class AiRunInfolist
     }
 
     /**
-     * Each attempt's tool calls in full, below the attempts table: a JSON block in a table cell is unreadable at
-     * a column's width, so the table names the tools and this section shows their arguments and results.
+     * Each attempt's tool calls as a list in the order they were made, below the attempts table: a JSON block in
+     * a table cell is unreadable at a column's width, so the table names the tools and this section shows their
+     * arguments and results, each folded under its size.
      */
     private static function toolCalls(): Section
     {
@@ -90,17 +95,86 @@ final class AiRunInfolist
             ->collapsible()
             ->visible(static fn (AiRun $record): bool => $record->attempts
                 ->contains(static fn (AiRunAttempt $attempt): bool => filled($attempt->tool_calls)))
+            ->schema(static fn (AiRun $record): array => $record->attempts
+                ->filter(static fn (AiRunAttempt $attempt): bool => filled($attempt->tool_calls))
+                ->map(static fn (AiRunAttempt $attempt): Section => self::attemptToolCalls($attempt))
+                ->values()
+                ->all());
+    }
+
+    private static function attemptToolCalls(AiRunAttempt $attempt): Section
+    {
+        $calls = [];
+
+        foreach (array_values((array) $attempt->tool_calls) as $index => $call) {
+            $call = is_array($call) ? $call : [];
+            $key = "attempt_{$attempt->attempt}_call_{$index}";
+            $name = is_string($call['name'] ?? null) ? $call['name'] : AiRunResource::ABSENT;
+
+            $calls[] = Section::make(($index + 1) . '. ' . $name)
+                ->compact()
+                ->collapsed()
+                ->schema([
+                    self::toolBody("{$key}_arguments", 'arguments', $call['arguments'] ?? null),
+                    self::toolBody("{$key}_result", 'result', $call['result'] ?? null),
+                ]);
+        }
+
+        return Section::make("#{$attempt->attempt} {$attempt->provider}")
+            ->contained(false)
+            ->schema($calls);
+    }
+
+    /**
+     * One argument list or result, folded, with its size in the heading so a long one is seen before it opens.
+     */
+    private static function toolBody(string $key, string $part, mixed $body): Section
+    {
+        $block = CodeBlock::from($body);
+        $heading = (string) __("magic-starter::admin_ai.attempts.{$part}");
+
+        return Section::make($block === null
+            ? $heading
+            : $heading . ' (' . self::size(strlen($block->source)) . ')')
+            ->compact()
+            ->collapsed()
             ->schema([
-                RepeatableEntry::make('attempts')
+                CodeBlockEntry::make($key)
                     ->hiddenLabel()
-                    ->contained(false)
-                    ->schema([
-                        CodeBlockEntry::make('tool_calls')
-                            ->label(static fn (AiRunAttempt $record): string => "#{$record->attempt} {$record->provider}")
-                            ->state(static fn (AiRunAttempt $record): mixed => $record->tool_calls)
-                            ->visible(static fn (AiRunAttempt $record): bool => filled($record->tool_calls)),
-                    ]),
+                    ->state(static fn (): mixed => $body)
+                    ->placeholder(AiRunResource::ABSENT),
             ]);
+    }
+
+    /**
+     * A byte count such as `812 B` or `12.3 KB`; written here because Laravel's formatter needs `ext-intl`.
+     */
+    private static function size(int $bytes): string
+    {
+        return $bytes < 1024 ? "{$bytes} B" : number_format($bytes / 1024, 1) . ' KB';
+    }
+
+    /**
+     * The page of the task the run belongs to, or null while AI tasks are not mounted or none claims it.
+     */
+    private static function taskUrl(AiRun $run): ?string
+    {
+        $resource = MagicStarterPlugin::get()->resourceFor('ai_tasks');
+        $task = $resource === null ? null : app(AiTaskRegistry::class)->taskOf($run->feature);
+
+        return $task === null ? null : $resource::getUrl('view', ['key' => $task->key]);
+    }
+
+    /**
+     * The starter's name or email, or the raw id once the account is gone.
+     */
+    private static function starterLabel(AiRun $run): string
+    {
+        $id = (string) $run->started_by;
+        $user = rescue(static fn () => MagicStarter::userModel()::query()->find($id), null);
+        $name = $user?->getAttribute('name') ?: $user?->getAttribute('email');
+
+        return is_string($name) && $name !== '' ? $name : $id;
     }
 
     /**
@@ -129,7 +203,15 @@ final class AiRunInfolist
             ])
             ->schema([
                 TextEntry::make('feature')
-                    ->label(__('magic-starter::admin_ai.columns.feature')),
+                    ->label(__('magic-starter::admin_ai.columns.feature'))
+                    ->url(static fn (AiRun $record): ?string => self::taskUrl($record))
+                    ->color(static fn (AiRun $record): ?string => self::taskUrl($record) === null ? null : 'primary'),
+                TextEntry::make('started_by')
+                    ->label(__('magic-starter::admin_ai.columns.started_by'))
+                    ->state(static fn (AiRun $record): string => self::starterLabel($record))
+                    // The column has a migration of its own, which an upgraded application may not have run.
+                    ->visible(static fn (AiRun $record): bool => ($record->getAttributes()['started_by'] ?? null)
+                        !== null),
                 TextEntry::make('status')
                     ->label(__('magic-starter::admin_ai.columns.status'))
                     ->badge()

@@ -47,13 +47,9 @@ class AiPromptOverrideForm
                     ->required()
                     ->live()
                     ->afterStateUpdated(static function (?string $state, Set $set): void {
-                        $definition = $state === null ? null : AiPromptOverrideResource::definition($state);
-
-                        $set('body', $definition?->body());
-                        $set('loaded_default_hash', $definition?->defaultHash());
-                        $set('loaded_version', $definition === null
-                            ? null
-                            : AiPromptOverrideVersion::newestFor($definition->key)?->getKey());
+                        foreach (static::stateFor($state) as $field => $value) {
+                            $set($field, $value);
+                        }
                     })
                     ->visible(static fn (string $operation): bool => $operation === 'create'),
                 // A prompt without an override has no page that lists its versions, so its removal is told here.
@@ -108,7 +104,7 @@ class AiPromptOverrideForm
      *
      * @return array<string, string>
      */
-    protected static function unoverriddenOptions(): array
+    public static function unoverriddenOptions(): array
     {
         $overridden = AiPromptOverride::query()->pluck('key')->all();
 
@@ -116,6 +112,24 @@ class AiPromptOverrideForm
             ->reject(static fn (PromptDefinition $definition, string $key): bool => in_array($key, $overridden, true))
             ->map(static fn (PromptDefinition $definition): string => $definition->label)
             ->all();
+    }
+
+    /**
+     * What the fields hold once a prompt is chosen: its code default, or nothing without one.
+     *
+     * @return array<string, mixed>
+     */
+    public static function stateFor(?string $key): array
+    {
+        $definition = $key === null ? null : AiPromptOverrideResource::definition($key);
+
+        return [
+            'body' => $definition?->body(),
+            'loaded_default_hash' => $definition?->defaultHash(),
+            'loaded_version' => $definition === null
+                ? null
+                : AiPromptOverrideVersion::newestFor($definition->key)?->getKey(),
+        ];
     }
 
     /**

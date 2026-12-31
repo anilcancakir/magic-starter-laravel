@@ -19,6 +19,7 @@ use AnilcanCakir\MagicStarter\Console\PruneSupportArticleImagesCommand;
 use AnilcanCakir\MagicStarter\Console\PurgeDeletedUsersCommand;
 use AnilcanCakir\MagicStarter\Console\PurgeTrashedTeamsCommand;
 use AnilcanCakir\MagicStarter\Console\ReconcileBillingEntitlements;
+use AnilcanCakir\MagicStarter\Console\RunDueAiTasksCommand;
 use AnilcanCakir\MagicStarter\Console\SupportDoctorCommand;
 use AnilcanCakir\MagicStarter\Console\SweepSupportConversationsCommand;
 use AnilcanCakir\MagicStarter\Mail\MailRoute;
@@ -262,6 +263,15 @@ class MagicStarterServiceProvider extends ServiceProvider
         $this->app->bind(Contracts\SavesAiModelSettings::class, Actions\SaveAiModelSettings::class);
         $this->app->bind(Contracts\RestoresAiModelSettings::class, Actions\RestoreAiModelSettings::class);
         $this->app->bind(Contracts\ResetsAiModelSettings::class, Actions\ResetAiModelSettings::class);
+        // The AI tasks a host registers at boot, on the terms of the models: with
+        // the ai-tasks feature off nothing is read, scheduled or mounted.
+        $this->app->singleton(Support\AiTasks\AiTaskRegistry::class);
+        $this->app->singleton(Support\AiTasks\AiTaskRunLog::class);
+        $this->app->bind(Contracts\ResolvesAiTaskSettings::class, Support\AiTasks\AiTaskSettingsResolver::class);
+        $this->app->bind(Contracts\SavesAiTaskSettings::class, Actions\SaveAiTaskSettings::class);
+        $this->app->bind(Contracts\ResetsAiTaskSettings::class, Actions\ResetAiTaskSettings::class);
+        $this->app->bind(Contracts\StartsAiTasks::class, Actions\StartAiTask::class);
+
         // The remote switches a host registers at boot, and how staff flip one.
         // Unconditional like the prompt registry: with the feature off every
         // switch is on and nothing is read.
@@ -708,6 +718,14 @@ class MagicStarterServiceProvider extends ServiceProvider
                 $this->schedulePruneAiRuns();
             }
 
+            if (Features::hasAiTaskFeatures()) {
+                $this->commands([
+                    RunDueAiTasksCommand::class,
+                ]);
+
+                $this->scheduleDueAiTasks();
+            }
+
             // Webhook claims accumulate whether or not a catalogue boots, so this
             // is gated on the feature alone, unlike the reconciler (3.4c).
             if (Features::hasBillingFeatures()) {
@@ -1122,6 +1140,24 @@ class MagicStarterServiceProvider extends ServiceProvider
                 ->name(PruneAiRunsCommand::NAME)
                 ->cron($this->scheduledTime('ai_runs_prune', '0 * * * *'))
                 ->withoutOverlapping();
+        });
+    }
+
+    /**
+     * Put `magic-starter:ai-tasks:run-due` on the schedule, every minute.
+     *
+     * Only the command reads the task settings, so building the schedule, which many artisan commands do,
+     * reads no table. The overlap lock expires after five minutes so a killed run does not stop the tasks for
+     * a day. `onOneServer()` with the cache-store caveat of {@see self::scheduleEntitlementReconciler()}.
+     */
+    private function scheduleDueAiTasks(): void
+    {
+        $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
+            $schedule->command(RunDueAiTasksCommand::NAME)
+                ->name(RunDueAiTasksCommand::NAME)
+                ->everyMinute()
+                ->withoutOverlapping(5)
+                ->onOneServer();
         });
     }
 

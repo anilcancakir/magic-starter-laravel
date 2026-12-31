@@ -23,6 +23,8 @@ final readonly class AiRunStart
      * @param  array<string, string>  $context  Named context blocks sent with the prompt.
      * @param  list<string>  $tools  The names of the tools offered to the model.
      * @param  string|null  $settingsHash  The `hash` of the resolved model settings the call is made with.
+     * @param  int|string|null  $startedBy  The key of the staff member who started the work by hand; an integer or
+     *                                      a UUID key.
      */
     public function __construct(
         public string $feature,
@@ -37,5 +39,6 @@ final readonly class AiRunStart
         public array $context = [],
         public array $tools = [],
         public ?string $settingsHash = null,
+        public int|string|null $startedBy = null,
     ) {}
 }

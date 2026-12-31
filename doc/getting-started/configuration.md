@@ -119,6 +119,7 @@ The main features and their toggle methods:
 | `campaigns` | `Features::campaigns()` | `Features::hasCampaignFeatures()` | Time-boxed Stripe promotion codes staff run from the admin panel, applied at checkout and served at `GET billing/campaign` (needs `billing`) |
 | `plan-time` | `Features::planTime()` | `Features::hasPlanTimeFeatures()` | A trial without a card and earned months that wait behind a subscription. Needs `billing`. See [Billing](../basics/billing.md#plan-time) |
 | `ai-models` | `Features::aiModels()` | `Features::hasAiModelFeatures()` | The model, fallback and limits of each AI task, chosen by staff ([details](../guides/ai-models.md)) |
+| `ai-tasks` | `Features::aiTasks()` | `Features::hasAiTaskFeatures()` | One admin page per AI task, with limits and schedule staff may change ([details](../guides/ai-tasks.md)) |
 
 <a name="programmatic-feature-checking"></a>
 ## Programmatic Feature Checking
@@ -246,6 +247,7 @@ Every key available in `config/magic-starter.php`:
 | `mail.brand.colors.dark.*` | all `null` | The same eight keys for dark mode: all eight or none |
 | `ai_prompts.previews_per_hour` | `20` | Prompt previews one staff member may run in an hour, see [Testing an Unsaved Body](../guides/ai-prompts.md#testing-an-unsaved-body) |
 | `ai_models.max_tokens_cap` | `32768` | Highest max tokens an AI task may be given, by its code defaults or by staff, see [AI Model Settings](../guides/ai-models.md#configuration) |
+| `ai_tasks.lookback_minutes` | `10` | How far back the task scheduler looks for a missed due minute, see [AI Tasks](../guides/ai-tasks.md#the-schedule) |
 | `suspensions.reasons` | `SuspensionReason::class` | Backed enum implementing `DescribesSuspension` that staff choose a suspension's reason from, see [Your Own Reasons](../guides/account-suspension.md#your-own-reasons) |
 | `suspensions.appeal_url` | `env('MAGIC_STARTER_SUSPENSION_APPEAL_URL')`, `null` | Address a suspended account is given for an appeal |
 | `suspensions.open_routes` | `EnforceSuspension::DEFAULT_OPEN_ROUTES`: the user, sign-out, deletion, confirm-identity, current-team, billing, portal and cancel routes | Names of the routes a suspended account still reaches, see [What Stays Open](../guides/account-suspension.md#what-stays-open) |
@@ -555,7 +557,7 @@ The package puts these maintenance tasks on the scheduler: the daily `magic-star
 ],
 ```
 
-These are times, not cadences: each task keeps the cadence its retention needs, so move a daily one within the day and an hourly one within the hour. Any cron expression is accepted; one that is not valid raises from `schedule:run` instead of being replaced. A key that is missing, empty or not a string keeps the default shown in the table above, so a config published before this block existed changes nothing. `magic-starter:support:sweep` (every minute) and `billing:reconcile` (`billing.reconcile.cadence`) are not part of this block.
+These are times, not cadences: each task keeps the cadence its retention needs, so move a daily one within the day and an hourly one within the hour. Any cron expression is accepted; one that is not valid raises from `schedule:run` instead of being replaced. A key that is missing, empty or not a string keeps the default shown in the table above, so a config published before this block existed changes nothing. `magic-starter:support:sweep` (every minute), `billing:reconcile` (`billing.reconcile.cadence`) and, with `ai-tasks` on, `magic-starter:ai-tasks:run-due` (every minute; staff set each task's own time in the panel) are not part of this block.
 
 <a name="environment-variables"></a>
 ## Environment Variables

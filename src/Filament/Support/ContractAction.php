@@ -42,15 +42,21 @@ class ContractAction
      * @param  string  $event  The stable dotted name {@see AdminActionPerformed} carries, such as `user.updated`.
      * @param  Model|null  $subject  The record the write targets; null on a create, where the
      *                               model the call returns becomes the subject.
-     * @param  array<string, mixed>  $context  Extra facts the audit row should carry, such as the
-     *                                         member a team action touched.
+     * @param  array<string, mixed>|Closure(TResult): array<string, mixed>  $context  Extra facts the audit row should
+     *                                                                                carry, such as the member a team action touched; a closure builds them
+     *                                                                                from what the contract answered.
      * @return TResult
      *
      * @throws Halt when the contract refused
      * @throws AuthenticationException when no panel user is signed in
      */
-    public static function run(?Action $action, Closure $call, string $event, ?Model $subject, array $context = []): mixed
-    {
+    public static function run(
+        ?Action $action,
+        Closure $call,
+        string $event,
+        ?Model $subject,
+        array|Closure $context = [],
+    ): mixed {
         $actor = Filament::auth()->user() ?? throw new AuthenticationException;
 
         try {
@@ -65,7 +71,12 @@ class ContractAction
 
         $subject ??= $result instanceof Model ? $result : null;
 
-        Event::dispatch(new AdminActionPerformed($actor, $event, $subject, $context));
+        Event::dispatch(new AdminActionPerformed(
+            $actor,
+            $event,
+            $subject,
+            $context instanceof Closure ? $context($result) : $context,
+        ));
 
         return $result;
     }

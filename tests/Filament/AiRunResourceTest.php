@@ -329,7 +329,44 @@ class AiRunResourceTest extends FilamentTestCase
         $section = (string) strstr($html, 'Tool calls');
 
         $this->assertStringNotContainsString('msl-code-key', $table);
-        $this->assertStringContainsString('<span class="msl-code-key">&quot;arguments&quot;</span>', $section);
+        $this->assertStringContainsString('<span class="msl-code-key">&quot;query&quot;</span>', $section);
+    }
+
+    public function test_the_tool_calls_are_listed_in_order_with_folded_arguments_and_results(): void
+    {
+        $run = $this->aiRun();
+        $this->attempt($run, 1, [
+            'tool_calls' => [
+                ['name' => '<i>search</i>', 'arguments' => ['query' => 'regions'], 'result' => str_repeat('x', 2048)],
+                ['name' => 'fetch', 'arguments' => [], 'result' => '<img src=x>'],
+            ],
+        ]);
+
+        Livewire::actingAs($this->staff())
+            ->test(ViewAiRun::class, ['record' => $run->getKey()])
+            ->assertSeeInOrder(['1. <i>search</i>', 'Arguments (', 'Result (2.0 KB)', '2. fetch'])
+            ->assertDontSeeHtml('<img src=x>')
+            ->assertDontSeeHtml('<i>search</i>');
+    }
+
+    public function test_the_run_names_its_starter(): void
+    {
+        $staff = $this->staff();
+        $run = $this->aiRun(['started_by' => (string) $staff->getKey()]);
+
+        Livewire::actingAs($staff)
+            ->test(ViewAiRun::class, ['record' => $run->getKey()])
+            ->assertSee('Started by')
+            ->assertSee($staff->name);
+    }
+
+    public function test_a_run_without_a_starter_shows_no_starter(): void
+    {
+        $run = $this->aiRun();
+
+        Livewire::actingAs($this->staff())
+            ->test(ViewAiRun::class, ['record' => $run->getKey()])
+            ->assertDontSee('Started by');
     }
 
     public function test_the_view_wraps_long_values_without_pre_wrapping_the_template_whitespace(): void

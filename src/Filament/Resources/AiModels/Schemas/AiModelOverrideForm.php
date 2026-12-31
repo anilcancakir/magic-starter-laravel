@@ -47,15 +47,9 @@ class AiModelOverrideForm
                     ->required()
                     ->live()
                     ->afterStateUpdated(static function (?string $state, Set $set): void {
-                        $defaults = $state === null
-                            ? null
-                            : AiModelOverrideResource::definition($state)?->defaults->toColumns();
-
-                        foreach (['model', 'fallback', 'max_tokens', 'temperature'] as $field) {
-                            $set($field, $defaults[$field] ?? null);
+                        foreach (static::stateFor($state) as $field => $value) {
+                            $set($field, $value);
                         }
-
-                        $set('loaded_version', $state === null ? null : AiModelSettingsVersion::latestNumber($state));
                     })
                     ->visible(static fn (string $operation): bool => $operation === 'create')
                     ->columnSpanFull(),
@@ -117,6 +111,24 @@ class AiModelOverrideForm
     }
 
     /**
+     * What the fields hold once a task is chosen: its code defaults, or nothing without one.
+     *
+     * @return array<string, mixed>
+     */
+    public static function stateFor(?string $key): array
+    {
+        $defaults = $key === null ? null : AiModelOverrideResource::definition($key)?->defaults->toColumns();
+
+        return [
+            'model' => $defaults['model'] ?? null,
+            'fallback' => $defaults['fallback'] ?? null,
+            'max_tokens' => $defaults['max_tokens'] ?? null,
+            'temperature' => $defaults['temperature'] ?? null,
+            'loaded_version' => $key === null ? null : AiModelSettingsVersion::latestNumber($key),
+        ];
+    }
+
+    /**
      * Settings on one read-only line, shown once there are any.
      *
      * @param  callable(?Model, mixed): (ModelSettings|null)  $settings  Takes the record and the key chosen on create.
@@ -153,7 +165,7 @@ class AiModelOverrideForm
      *
      * @return array<string, string>
      */
-    protected static function unchangedTasks(): array
+    public static function unchangedTasks(): array
     {
         $changed = AiModelOverride::query()->pluck('key')->all();
 

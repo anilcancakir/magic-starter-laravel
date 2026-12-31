@@ -67,6 +67,7 @@ return [
         // \AnilcanCakir\MagicStarter\Features::aiRuns(),
         // \AnilcanCakir\MagicStarter\Features::aiPrompts(),
         // \AnilcanCakir\MagicStarter\Features::aiModels(),
+        // \AnilcanCakir\MagicStarter\Features::aiTasks(),
         // \AnilcanCakir\MagicStarter\Features::remoteSwitches(),
         // \AnilcanCakir\MagicStarter\Features::suspensions(),
         // \AnilcanCakir\MagicStarter\Features::campaigns(),
@@ -1982,6 +1983,22 @@ return [
 
     'ai_models' => [
         'max_tokens_cap' => 32768,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | AI Tasks
+    |--------------------------------------------------------------------------
+    |
+    | With the ai-tasks feature on, the package's scheduler entry starts each
+    | registered AI task that is due, every minute. `lookback_minutes` is how far
+    | back it looks for a due minute it missed; 10 when a published block leaves
+    | it out.
+    |
+    */
+
+    'ai_tasks' => [
+        'lookback_minutes' => 10,
     ],
 
     /*
