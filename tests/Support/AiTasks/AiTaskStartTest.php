@@ -21,6 +21,7 @@ use AnilcanCakir\MagicStarter\Support\RemoteSwitches\RemoteSwitchRegistry;
 use Illuminate\Console\Scheduling\Event as ScheduledEvent;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
@@ -38,12 +39,7 @@ class AiTaskStartTest extends AiTaskTestCase
     {
         DB::enableQueryLog();
 
-        $events = collect($this->app->make(Schedule::class)->events())
-            ->filter(static fn (ScheduledEvent $event): bool => str_contains(
-                (string) $event->command,
-                RunDueAiTasksCommand::NAME,
-            ))
-            ->values();
+        $events = $this->entries();
 
         $this->assertCount(1, $events);
         $this->assertSame('* * * * *', $events[0]->expression);
@@ -51,6 +47,79 @@ class AiTaskStartTest extends AiTaskTestCase
         $this->assertTrue($events[0]->withoutOverlapping);
         $this->assertSame(5, $events[0]->expiresAt);
         $this->assertSame([], DB::getQueryLog());
+    }
+
+    public function test_the_entry_is_skipped_while_no_task_can_be_due(): void
+    {
+        $this->assertFalse($this->entryRuns());
+
+        app(AiTaskRegistry::class)->define(key: 'logged', label: 'L', description: 'L', schedule: '0 10 * * *');
+        $this->override(['schedule' => '0 10 * * *'], 'logged');
+        $this->define('manual', schedule: null, schedulable: false);
+        $this->override(['schedule' => '0 10 * * *'], 'manual');
+        $this->define(schedule: null);
+        $this->override(['schedule' => 'off', 'max_steps' => 6]);
+        $this->override(['schedule' => '0 10 * * *'], 'nobody');
+
+        $this->assertFalse($this->entryRuns());
+    }
+
+    public function test_the_entry_runs_for_a_code_schedule_and_for_one_staff_saved(): void
+    {
+        $this->define(schedule: null);
+        $this->assertFalse($this->entryRuns());
+
+        $this->override(['schedule' => '0 11 * * *']);
+        $this->assertTrue($this->entryRuns());
+
+        AiTaskOverride::query()->delete();
+        $this->define('coded', '0 12 * * *');
+        $this->assertTrue($this->entryRuns());
+    }
+
+    public function test_without_the_overrides_table_the_code_schedules_decide_about_the_entry(): void
+    {
+        Schema::drop('ai_task_overrides');
+        $this->define(schedule: null);
+        $this->assertFalse($this->entryRuns());
+
+        $this->define('coded', '0 12 * * *');
+        $this->assertTrue($this->entryRuns());
+    }
+
+    public function test_a_database_that_fails_lets_the_command_start_to_report_it(): void
+    {
+        $this->define(schedule: null);
+        config([
+            'database.connections.dead' => ['driver' => 'sqlite', 'database' => '/nowhere/at/all.sqlite'],
+            'database.default' => 'dead',
+        ]);
+
+        $this->assertTrue($this->entryRuns());
+    }
+
+    public function test_a_read_that_fails_after_the_table_was_found_lets_the_command_start(): void
+    {
+        $this->define(schedule: null);
+        DB::connection()->beforeExecuting(static function (string $query): void {
+            if (str_contains($query, 'from "ai_task_overrides"')) {
+                throw new PDOException('connection lost');
+            }
+        });
+
+        $this->assertTrue($this->entryRuns());
+    }
+
+    public function test_a_task_that_takes_no_schedule_is_started_by_hand_and_never_by_a_stored_one(): void
+    {
+        $this->define(schedule: null, schedulable: false);
+        $this->override(['schedule' => '0 10 * * *']);
+
+        $this->tick();
+        $this->assertSame([], $this->starts);
+
+        app(StartsAiTasks::class)->start($this->staff(), 'digest');
+        $this->assertCount(1, $this->starts);
     }
 
     public function test_a_due_task_is_started_once_by_two_schedulers(): void
@@ -261,6 +330,27 @@ class AiTaskStartTest extends AiTaskTestCase
         $this->tick();
 
         $this->assertSame([], $this->starts);
+    }
+
+    /**
+     * @return Collection<int, ScheduledEvent>
+     */
+    private function entries(): Collection
+    {
+        return collect($this->app->make(Schedule::class)->events())
+            ->filter(static fn (ScheduledEvent $event): bool => str_contains(
+                (string) $event->command,
+                RunDueAiTasksCommand::NAME,
+            ))
+            ->values();
+    }
+
+    /**
+     * Whether `schedule:run` would start the command now.
+     */
+    private function entryRuns(): bool
+    {
+        return $this->entries()->sole()->filtersPass($this->app);
     }
 
     private function assertRefused(string $key): void

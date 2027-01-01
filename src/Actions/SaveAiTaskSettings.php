@@ -56,6 +56,8 @@ class SaveAiTaskSettings implements SavesAiTaskSettings
 
             if ($values['schedule'] !== null && $task->run === null) {
                 $errors['schedule'] = $this->message('no_run');
+            } elseif ($values['schedule'] !== null && ! $task->schedulable) {
+                $errors['schedule'] = $this->message('not_schedulable');
             } elseif ($values['schedule'] !== null
                 && ! (is_string($schedule) && AiTaskSchedule::isSaveable($schedule))) {
                 $errors['schedule'] = $this->message('schedule');

@@ -28,6 +28,7 @@ class AiTaskRegistryTest extends AiTaskTestCase
                 'caps' => new AiTaskLimits(maxRunCostUsd: '1'),
             ]],
             'schedule that does not parse' => [['schedule' => 'every day']],
+            'schedule of a task that takes none' => [['schedule' => '0 10 * * *', 'schedulable' => false]],
         ];
     }
 

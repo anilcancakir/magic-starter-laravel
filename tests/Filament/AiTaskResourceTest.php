@@ -298,6 +298,53 @@ class AiTaskResourceTest extends FilamentTestCase
         $this->assertSame('off', AiTaskOverride::query()->sole()->schedule);
     }
 
+    public function test_a_task_that_takes_no_schedule_offers_run_now_and_no_schedule(): void
+    {
+        $this->defineManual();
+
+        Livewire::actingAs($this->staff())->test(ViewAiTask::class, ['key' => 'manual'])
+            ->assertActionVisible('runNow')
+            ->assertActionEnabled('runNow')
+            ->assertActionVisible('editLimits')
+            ->assertActionHidden('editSchedule')
+            ->assertActionHidden('reset')
+            ->assertDontSee('Runs by itself');
+        Livewire::test(ViewAiTask::class, ['key' => self::KEY])
+            ->assertActionVisible('editSchedule')
+            ->assertSee('Runs by itself');
+    }
+
+    public function test_a_schedule_stored_for_a_task_that_takes_none_is_not_shown_and_can_be_reset(): void
+    {
+        $this->defineManual();
+        AiTaskOverride::query()->create(['key' => 'manual', 'version' => 1, 'schedule' => '0 6 * * *']);
+        $this->actingAs($this->staff());
+
+        $row = AiTaskResource::rows()['manual'];
+        $this->assertSame([[], null], [$row['changed'], $row['next_start']]);
+
+        Livewire::test(ViewAiTask::class, ['key' => 'manual'])
+            ->assertDontSee('Runs by itself')
+            ->assertActionVisible('reset')
+            ->callAction('reset')
+            ->assertHasNoActionErrors();
+
+        $this->assertNull(AiTaskOverride::query()->sole()->schedule);
+    }
+
+    private function defineManual(): void
+    {
+        app(AiTaskRegistry::class)->define(
+            key: 'manual',
+            label: 'Manual',
+            description: 'M',
+            limits: new AiTaskLimits(maxSteps: 5),
+            caps: new AiTaskLimits(maxSteps: 10),
+            run: static fn (): null => null,
+            schedulable: false,
+        );
+    }
+
     public function test_run_now_says_when_no_day_limit_is_set(): void
     {
         app(AiTaskRegistry::class)->define(key: 'free', label: 'Free', description: 'F', run: static fn (): null => null);

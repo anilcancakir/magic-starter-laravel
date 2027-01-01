@@ -14,6 +14,7 @@ final readonly class AiTaskDefinition
      * @param  Closure|string  $description  One sentence; a closure is called on every read, so it may translate.
      * @param  Closure(AiTaskStart): void|null  $run  Queues the work and returns.
      * @param  list<string>  $covers  Other tasks whose runs one run of this task spans.
+     * @param  bool  $schedulable  Whether the package may start it by itself; false leaves only Run now.
      */
     public function __construct(
         public string $key,
@@ -27,6 +28,7 @@ final readonly class AiTaskDefinition
         public ?string $schedule,
         public ?Closure $run,
         public array $covers,
+        public bool $schedulable = true,
     ) {}
 
     public function description(): string

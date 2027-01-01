@@ -6,7 +6,7 @@ One admin page per AI task: its prompt, model, switch, limits, schedule and runs
 
 ## Register
 
-`app(AiTaskRegistry::class)->define()` in a provider's `boot()`: `key` (no slash; a run belongs to the task whose key is its `feature`), `label`, `description` (string or closure), optional `prompt`, `model`, `switch`, `limits` with `caps` (`AiTaskLimits`, each limit set in both or neither), `schedule` (cron, schedule timezone), `run` (`Closure(AiTaskStart)`), `covers` (other task keys).
+`app(AiTaskRegistry::class)->define()` in a provider's `boot()`: `key` (no slash; a run belongs to the task whose key is its `feature`), `label`, `description` (string or closure), optional `prompt`, `model`, `switch`, `limits` with `caps` (`AiTaskLimits`, each limit set in both or neither), `schedule` (cron, schedule timezone), `run` (`Closure(AiTaskStart)`), `covers` (other task keys), `schedulable` (default `true`; `false` leaves only "Run now" and cannot be combined with `schedule`).
 
 `run` dispatches a job and returns. Pass `$start->startedBy` to every `AiRunStart`. Make the job `ShouldBeUnique` if two runs must not overlap: the package never refuses a start because a run is open.
 
@@ -20,7 +20,7 @@ When a feature's prompts or answers hold what a person wrote, set `MagicStarter:
 
 ## Schedule
 
-`magic-starter:ai-tasks:run-due` is registered every minute by the package; only Laravel's scheduler has to run. It needs a shared cache store across servers.
+`magic-starter:ai-tasks:run-due` is registered every minute by the package; only Laravel's scheduler has to run. The entry is skipped while no schedulable task has a schedule, in code or saved by staff. A task you start from your own schedule takes `schedulable: false`, so staff get no schedule editor that competes with it. It needs a shared cache store across servers.
 
 ## Staff
 

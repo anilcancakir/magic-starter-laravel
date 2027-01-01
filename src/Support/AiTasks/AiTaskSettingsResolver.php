@@ -101,7 +101,8 @@ final class AiTaskSettingsResolver implements ChecksAiTaskDayLimits, ResolvesAiT
         }
 
         $schedule = $task->schedule;
-        $value = $stored['schedule'] ?? null;
+        // One stored before the task stopped taking a schedule is not staff's mistake, so it is not refused.
+        $value = $task->schedulable ? ($stored['schedule'] ?? null) : null;
 
         if ($value !== null) {
             $schedule = null;

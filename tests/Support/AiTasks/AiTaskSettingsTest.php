@@ -152,6 +152,46 @@ class AiTaskSettingsTest extends AiTaskTestCase
         $this->assertSame([['key'], ['max_steps', 'schedule']], $refused);
     }
 
+    public function test_a_task_that_takes_no_schedule_refuses_one_and_accepts_none(): void
+    {
+        $this->define('manual', schedule: null, schedulable: false);
+        $save = fn (?string $schedule) => app(SavesAiTaskSettings::class)->save($this->staff(), [
+            'key' => 'manual',
+            'loaded_version' => 0,
+            'max_steps' => 8,
+            'schedule' => $schedule,
+        ]);
+
+        foreach (['en' => 'This task takes no schedule.', 'tr' => 'Bu iş zamanlama almıyor.'] as $locale => $message) {
+            app()->setLocale($locale);
+
+            try {
+                $save('0 6 * * *');
+                $this->fail('The schedule was accepted.');
+            } catch (ValidationException $exception) {
+                $this->assertSame(['schedule' => [$message]], $exception->errors());
+            }
+        }
+
+        $this->assertSame(0, AiTaskOverride::query()->count());
+
+        $save(null);
+
+        $this->assertSame(8, AiTaskOverride::query()->sole()->max_steps);
+    }
+
+    public function test_a_stored_schedule_of_a_task_that_takes_none_is_ignored_without_a_refusal(): void
+    {
+        $this->define('manual', schedule: null, schedulable: false);
+        $this->override(['schedule' => '0 6 * * *'], 'manual');
+
+        $settings = app(ResolvesAiTaskSettings::class)->resolve('manual');
+
+        $this->assertNull($settings->schedule);
+        $this->assertSame([], $settings->refused);
+        $this->assertSame(AiTaskSettingsSource::CODE, $settings->source);
+    }
+
     public function test_a_stored_schedule_that_does_not_parse_starts_nothing(): void
     {
         $this->override(['schedule' => 'soon']);

@@ -444,6 +444,7 @@ return [
             'cost' => 'En fazla sekiz ondalıklı bir dolar tutarı girin.',
             'above_cap' => 'Bu işin izin verdiği en yüksek değer :cap.',
             'schedule' => 'Bir iş en sık saatte bir çalışır: kapalı, günde bir ya da birkaç saatte bir seçin.',
+            'not_schedulable' => 'Bu iş zamanlama almıyor.',
         ],
     ],
 

@@ -216,7 +216,7 @@ final class AiTaskOverview
 
     private static function schedule(AiTaskDefinition $task, ResolvedAiTaskSettings $settings): ?Section
     {
-        if ($task->run === null) {
+        if ($task->run === null || ! $task->schedulable) {
             return null;
         }
 

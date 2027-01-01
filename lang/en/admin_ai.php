@@ -444,6 +444,7 @@ return [
             'cost' => 'Enter an amount in dollars with at most eight decimals.',
             'above_cap' => 'The most this task allows is :cap.',
             'schedule' => 'A task runs at most once an hour: choose off, once a day or every few hours.',
+            'not_schedulable' => 'This task takes no schedule.',
         ],
     ],
 
