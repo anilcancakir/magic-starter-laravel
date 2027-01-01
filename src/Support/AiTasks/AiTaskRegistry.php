@@ -41,9 +41,12 @@ final class AiTaskRegistry
      * @param  string|null  $schedule  A cron expression in the application's schedule timezone, or null for none.
      * @param  Closure(AiTaskStart): void|null  $run  Starts the task: it queues the work and returns quickly.
      * @param  list<string>  $covers  Other task keys whose runs one run of this task spans.
+     * @param  bool  $schedulable  False for a task the package never starts by itself: staff get no schedule editor
+     *                             and a stored schedule is ignored, while Run now stays.
      *
      * @throws InvalidArgumentException When the key is blank, too long, carries a slash or is taken (letter case
-     *                                  aside), a limit is not usable or above its cap, or the schedule does not parse.
+     *                                  aside), a limit is not usable or above its cap, or the schedule does not
+     *                                  parse or is given to a task that is not schedulable.
      */
     public function define(
         string $key,
@@ -57,6 +60,7 @@ final class AiTaskRegistry
         ?string $schedule = null,
         ?Closure $run = null,
         array $covers = [],
+        bool $schedulable = true,
     ): void {
         // The key is a segment of the task's page in the admin panel.
         if (trim($key) === '' || mb_strlen($key) > self::MAX_KEY_LENGTH || str_contains($key, '/')) {
@@ -76,6 +80,10 @@ final class AiTaskRegistry
             $this->checkLimit($key, $field, $limits->get($field), $caps->get($field));
         }
 
+        if ($schedule !== null && ! $schedulable) {
+            throw new InvalidArgumentException("The AI task [{$key}] has a schedule and is not schedulable.");
+        }
+
         if ($schedule !== null && ! CronExpression::isValidExpression($schedule)) {
             throw new InvalidArgumentException("The schedule [{$schedule}] of the AI task [{$key}] does not parse.");
         }
@@ -92,6 +100,7 @@ final class AiTaskRegistry
             $schedule,
             $run,
             $covers,
+            $schedulable,
         );
     }
 

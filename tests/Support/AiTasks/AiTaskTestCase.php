@@ -70,6 +70,7 @@ abstract class AiTaskTestCase extends TestCase
         ?string $switch = null,
         ?Closure $run = null,
         array $covers = [],
+        bool $schedulable = true,
     ): void {
         app(AiTaskRegistry::class)->define(
             key: $key,
@@ -83,6 +84,7 @@ abstract class AiTaskTestCase extends TestCase
                 $this->starts[] = $start;
             },
             covers: $covers,
+            schedulable: $schedulable,
         );
     }
 

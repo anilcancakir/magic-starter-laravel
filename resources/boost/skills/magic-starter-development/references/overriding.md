@@ -4,7 +4,7 @@
 
 - `src/MagicStarterServiceProvider.php`: `register()` binds every contract to its default action
 - `src/Contracts/`: one interface per action; these are the override surface
-- `src/MagicStarter.php`: `useUserModel()`, `useTeamModel()`, `useMembershipModel()`, `useTeamInvitationModel()`, `ignoreRoutes()`, `serializeUserUsing()`, `useRegisterRules()`, `useProfileRules()`
+- `src/MagicStarter.php`: `useUserModel()`, `useTeamModel()`, `useMembershipModel()`, `useTeamInvitationModel()`, `ignoreRoutes()`, `serializeUserUsing()`, `useRegisterRules()`, `useProfileRules()`, `keepAiRunTextsUsing()`
 - `config/magic-starter.php`: feature flags, model classes, the identity strategy
 
 ## What to Watch For
@@ -57,6 +57,7 @@ Most apps override nothing. Extend a model with your domain relations (a `Team` 
 | `RestoresAiModelSettings` | `RestoreAiModelSettings` | `restore(Authenticatable $actor, AiModelSettingsVersion $version): AiModelOverride` |
 | `ResetsAiModelSettings` | `ResetAiModelSettings` | `reset(Authenticatable $actor, AiModelOverride $override): AiModelOverride` |
 | `ResolvesAiTaskSettings` | `AiTaskSettingsResolver` | `resolve(string $key): ResolvedAiTaskSettings`, `spentToday(string $key): ?string` |
+| `ChecksAiTaskDayLimits` | `AiTaskSettingsResolver` | `isPastDayLimit(string $key): bool` |
 | `SavesAiTaskSettings` | `SaveAiTaskSettings` | `save(Authenticatable $actor, array $input): AiTaskSettingsChange` |
 | `ResetsAiTaskSettings` | `ResetAiTaskSettings` | `reset(Authenticatable $actor, string $key, int $loadedVersion): AiTaskSettingsChange` |
 | `StartsAiTasks` | `StartAiTask` | `start(Authenticatable $actor, string $key): void` |

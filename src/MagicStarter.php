@@ -7,6 +7,7 @@ use AnilcanCakir\MagicStarter\Models\SocialAccount;
 use AnilcanCakir\MagicStarter\Models\Team;
 use AnilcanCakir\MagicStarter\Models\TeamInvitation;
 use AnilcanCakir\MagicStarter\Models\TeamUser;
+use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
@@ -65,6 +66,11 @@ class MagicStarter
      * @var (callable(Request): array<string, mixed>)|null
      */
     protected static $profileRules = null;
+
+    /**
+     * @var (Closure(string): bool)|null
+     */
+    protected static ?Closure $keepAiRunTexts = null;
 
     /**
      * Package model classes mapped to their App\Models equivalents.
@@ -581,6 +587,42 @@ class MagicStarter
     }
 
     /**
+     * Say whose texts the AI run log may keep, by the `feature` of the run.
+     *
+     * ```php
+     * MagicStarter::keepAiRunTextsUsing(fn (string $feature): bool => $feature === 'digest.weekly');
+     * ```
+     *
+     * A prompt preview asks with the key of the prompt.
+     *
+     * For a feature it does not answer true for, {@see Support\AiRuns\AiRunRecorder} stores `[masked]` in place of
+     * the input, the output, the error messages and the arguments and results of the tool calls, and leaves the
+     * context and the structured answer out. The instructions are kept as the application's own wording, so one
+     * that renders personal data into them hands over the template instead. A throw is reported and stores no text.
+     *
+     * Covers every run that recorder writes, the package's prompt previews included, and not a
+     * {@see Contracts\RecordsAiRuns} of your own. Without a closure every text is kept.
+     *
+     * @param  (Closure(string): bool)|null  $keeps  Null clears it.
+     */
+    public static function keepAiRunTextsUsing(?Closure $keeps): static
+    {
+        static::$keepAiRunTexts = $keeps;
+
+        return new static;
+    }
+
+    /**
+     * The closure given to {@see self::keepAiRunTextsUsing()}, or null.
+     *
+     * @return (Closure(string): bool)|null
+     */
+    public static function aiRunTextsKeeper(): ?Closure
+    {
+        return static::$keepAiRunTexts;
+    }
+
+    /**
      * Reset all static configuration to defaults.
      */
     public static function reset(): void
@@ -590,5 +632,6 @@ class MagicStarter
         static::$serializeUser = null;
         static::$registerRules = null;
         static::$profileRules = null;
+        static::$keepAiRunTexts = null;
     }
 }

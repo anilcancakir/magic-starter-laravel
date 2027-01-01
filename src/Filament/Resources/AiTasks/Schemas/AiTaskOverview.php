@@ -216,7 +216,7 @@ final class AiTaskOverview
 
     private static function schedule(AiTaskDefinition $task, ResolvedAiTaskSettings $settings): ?Section
     {
-        if ($task->run === null) {
+        if ($task->run === null || ! $task->schedulable) {
             return null;
         }
 
@@ -261,6 +261,7 @@ final class AiTaskOverview
             ->all();
 
         $columns = ['started_at', 'feature', 'source', 'status', 'model', 'cost_usd'];
+        $cacheShare = AiTaskResource::cacheShare($log->figures($task->runKeys()));
 
         return Section::make(AiTaskResource::text('sections.runs'))
             ->columnSpanFull()
@@ -271,6 +272,10 @@ final class AiTaskOverview
                     ->hiddenLabel()
                     ->state(AiTaskResource::text('no_runs'))
                     ->visible($runs === []),
+                TextEntry::make('cache_share')
+                    ->label(AiTaskResource::text('columns.cache', ['days' => (string) AiTaskRunLog::FIGURE_DAYS]))
+                    ->state($cacheShare)
+                    ->visible($cacheShare !== null),
                 RepeatableEntry::make('recent_runs')
                     ->hiddenLabel()
                     ->visible($runs !== [])

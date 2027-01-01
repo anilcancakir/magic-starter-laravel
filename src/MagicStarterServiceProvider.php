@@ -55,6 +55,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Laravel\Cashier\Cashier;
@@ -63,6 +64,7 @@ use LogicException;
 use RuntimeException;
 use SocialiteProviders\Manager\SocialiteWasCalled;
 use SocialiteProviders\Microsoft\MicrosoftExtendSocialite;
+use Throwable;
 
 /**
  * Service provider for the Magic Starter package.
@@ -268,6 +270,7 @@ class MagicStarterServiceProvider extends ServiceProvider
         $this->app->singleton(Support\AiTasks\AiTaskRegistry::class);
         $this->app->singleton(Support\AiTasks\AiTaskRunLog::class);
         $this->app->bind(Contracts\ResolvesAiTaskSettings::class, Support\AiTasks\AiTaskSettingsResolver::class);
+        $this->app->bind(Contracts\ChecksAiTaskDayLimits::class, Support\AiTasks\AiTaskSettingsResolver::class);
         $this->app->bind(Contracts\SavesAiTaskSettings::class, Actions\SaveAiTaskSettings::class);
         $this->app->bind(Contracts\ResetsAiTaskSettings::class, Actions\ResetAiTaskSettings::class);
         $this->app->bind(Contracts\StartsAiTasks::class, Actions\StartAiTask::class);
@@ -1146,9 +1149,11 @@ class MagicStarterServiceProvider extends ServiceProvider
     /**
      * Put `magic-starter:ai-tasks:run-due` on the schedule, every minute.
      *
-     * Only the command reads the task settings, so building the schedule, which many artisan commands do,
-     * reads no table. The overlap lock expires after five minutes so a killed run does not stop the tasks for
-     * a day. `onOneServer()` with the cache-store caveat of {@see self::scheduleEntitlementReconciler()}.
+     * Building the schedule, which many artisan commands do, reads no table: the task settings are read by the
+     * command and, inside `schedule:run` alone, by {@see self::anyAiTaskCanBeDue()}, which spares a PHP process
+     * a minute while nothing is scheduled. The overlap lock expires after five minutes so a killed run does not
+     * stop the tasks for a day. `onOneServer()` with the cache-store caveat of
+     * {@see self::scheduleEntitlementReconciler()}.
      */
     private function scheduleDueAiTasks(): void
     {
@@ -1156,9 +1161,43 @@ class MagicStarterServiceProvider extends ServiceProvider
             $schedule->command(RunDueAiTasksCommand::NAME)
                 ->name(RunDueAiTasksCommand::NAME)
                 ->everyMinute()
+                ->when(fn (): bool => $this->anyAiTaskCanBeDue())
                 ->withoutOverlapping(5)
                 ->onOneServer();
         });
+    }
+
+    /**
+     * Whether a registered task has a schedule at all, in code or stored by staff. Which one is in force and
+     * whether it is due stays the command's question.
+     *
+     * Never throws: an exception in a `when()` ends `schedule:run` and with it every later event of the
+     * application. Any failure answers true, so the command starts, meets it and reports it.
+     */
+    private function anyAiTaskCanBeDue(): bool
+    {
+        try {
+            $tasks = array_filter(
+                $this->app->make(Support\AiTasks\AiTaskRegistry::class)->all(),
+                static fn (Support\AiTasks\AiTaskDefinition $task): bool => $task->run !== null && $task->schedulable,
+            );
+
+            foreach ($tasks as $task) {
+                if ($task->schedule !== null) {
+                    return true;
+                }
+            }
+
+            return $tasks !== []
+                && Schema::hasTable('ai_task_overrides')
+                && Models\AiTaskOverride::query()
+                    ->whereIn('key', array_map(strval(...), array_keys($tasks)))
+                    ->whereNotNull('schedule')
+                    ->where('schedule', '!=', Support\AiTasks\AiTaskSchedule::OFF)
+                    ->exists();
+        } catch (Throwable) {
+            return true;
+        }
     }
 
     /**

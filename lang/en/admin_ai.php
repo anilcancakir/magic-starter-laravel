@@ -190,7 +190,8 @@ return [
                 'heading' => 'Test the unsaved body',
                 'description' => 'Runs the body in the editor, with the boundary, against your sample input. '
                     . 'The body is not saved as an override and no user sees the answer. When it is on, '
-                    . 'the AI run log keeps the prompt, the sample input and the answer.',
+                    . 'the AI run log keeps the prompt, and the sample input and the answer unless the application '
+                    . 'masks them.',
                 'submit' => 'Run',
             ],
             'promoted' => [
@@ -319,6 +320,7 @@ return [
             'runs' => 'Runs (:days days)',
             'failed' => 'Failed (:days days)',
             'cost' => 'Cost (:days days)',
+            'cache' => 'Input from cache (:days days)',
         ],
 
         'states' => [
@@ -443,6 +445,7 @@ return [
             'cost' => 'Enter an amount in dollars with at most eight decimals.',
             'above_cap' => 'The most this task allows is :cap.',
             'schedule' => 'A task runs at most once an hour: choose off, once a day or every few hours.',
+            'not_schedulable' => 'This task takes no schedule.',
         ],
     ],
 

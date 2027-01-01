@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Support\AiTasks;
 
+use AnilcanCakir\MagicStarter\Contracts\ChecksAiTaskDayLimits;
 use AnilcanCakir\MagicStarter\Contracts\ResetsAiTaskSettings;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesAiTaskSettings;
 use AnilcanCakir\MagicStarter\Contracts\SavesAiTaskSettings;
@@ -9,6 +10,7 @@ use AnilcanCakir\MagicStarter\Enums\AiPromptSource;
 use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
 use AnilcanCakir\MagicStarter\Enums\AiTaskSettingsSource;
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Models\AiTaskOverride;
 use AnilcanCakir\MagicStarter\Support\AiTasks\AiTaskRegistry;
 use AnilcanCakir\MagicStarter\Support\AiTasks\AiTaskRunLog;
@@ -150,6 +152,46 @@ class AiTaskSettingsTest extends AiTaskTestCase
         $this->assertSame([['key'], ['max_steps', 'schedule']], $refused);
     }
 
+    public function test_a_task_that_takes_no_schedule_refuses_one_and_accepts_none(): void
+    {
+        $this->define('manual', schedule: null, schedulable: false);
+        $save = fn (?string $schedule) => app(SavesAiTaskSettings::class)->save($this->staff(), [
+            'key' => 'manual',
+            'loaded_version' => 0,
+            'max_steps' => 8,
+            'schedule' => $schedule,
+        ]);
+
+        foreach (['en' => 'This task takes no schedule.', 'tr' => 'Bu iş zamanlama almıyor.'] as $locale => $message) {
+            app()->setLocale($locale);
+
+            try {
+                $save('0 6 * * *');
+                $this->fail('The schedule was accepted.');
+            } catch (ValidationException $exception) {
+                $this->assertSame(['schedule' => [$message]], $exception->errors());
+            }
+        }
+
+        $this->assertSame(0, AiTaskOverride::query()->count());
+
+        $save(null);
+
+        $this->assertSame(8, AiTaskOverride::query()->sole()->max_steps);
+    }
+
+    public function test_a_stored_schedule_of_a_task_that_takes_none_is_ignored_without_a_refusal(): void
+    {
+        $this->define('manual', schedule: null, schedulable: false);
+        $this->override(['schedule' => '0 6 * * *'], 'manual');
+
+        $settings = app(ResolvesAiTaskSettings::class)->resolve('manual');
+
+        $this->assertNull($settings->schedule);
+        $this->assertSame([], $settings->refused);
+        $this->assertSame(AiTaskSettingsSource::CODE, $settings->source);
+    }
+
     public function test_a_stored_schedule_that_does_not_parse_starts_nothing(): void
     {
         $this->override(['schedule' => 'soon']);
@@ -263,8 +305,32 @@ class AiTaskSettingsTest extends AiTaskTestCase
         $this->logRun('digest', cost: '9', at: now()->subDays(8));
         $log = app(AiTaskRunLog::class);
 
-        $this->assertSame(['runs' => 2, 'failed' => 1, 'cost' => '0.75000000'], $log->figures(['batch', 'digest']));
+        $this->assertSame([
+            'runs' => 2,
+            'failed' => 1,
+            'cost' => '0.75000000',
+            'cache_input' => 0,
+            'cache_read' => 0,
+        ], $log->figures(['batch', 'digest']));
         $this->assertSame(AiRunStatus::FAILED, $log->lastRun(['batch', 'digest'])?->status);
+    }
+
+    public function test_the_figures_sum_the_cache_tokens_of_the_runs_that_reported_both(): void
+    {
+        $this->logRun('digest')->update(['input_tokens' => 1000, 'cache_read_tokens' => 400]);
+        $this->logRun('digest')->update(['input_tokens' => 500, 'cache_read_tokens' => 0]);
+        $this->logRun('digest')->update(['input_tokens' => 9000]);
+        $this->logRun('digest')->update(['cache_read_tokens' => 9000]);
+        $this->logRun('digest', source: AiPromptSource::PREVIEW)
+            ->update(['input_tokens' => 9000, 'cache_read_tokens' => 9000]);
+
+        $figures = app(AiTaskRunLog::class)->figures(['digest']);
+
+        $this->assertSame([4, 1500, 400], [
+            $figures['runs'] ?? null,
+            $figures['cache_input'] ?? null,
+            $figures['cache_read'] ?? null,
+        ]);
     }
 
     public function test_without_the_run_log_nothing_is_spent_or_counted(): void
@@ -273,6 +339,88 @@ class AiTaskSettingsTest extends AiTaskTestCase
 
         $this->assertNull(app(ResolvesAiTaskSettings::class)->spentToday('digest'));
         $this->assertNull(app(AiTaskRunLog::class)->figures(['digest']));
+    }
+
+    /**
+     * @return array<string, array{string, bool}>
+     */
+    public static function spentAgainstTheLimit(): array
+    {
+        return [
+            'just under' => ['1.99999999', false],
+            'at the limit' => ['2', true],
+            'over' => ['2.00000001', true],
+        ];
+    }
+
+    #[DataProvider('spentAgainstTheLimit')]
+    public function test_a_task_is_past_its_day_limit_once_the_spend_reaches_it(string $spent, bool $past): void
+    {
+        $this->logRun('digest', cost: '1');
+        $this->logRun('digest', cost: '9', at: now()->startOfDay()->subSecond());
+        $this->logRun('digest', cost: AiRun::usdFromUnits(AiRun::usdUnits($spent) - AiRun::usdUnits('1')));
+
+        $this->assertSame($past, $this->isPastDayLimit());
+    }
+
+    public function test_the_day_limit_staff_saved_is_the_one_compared(): void
+    {
+        $this->logRun('digest', cost: '2.5');
+        $this->assertTrue($this->isPastDayLimit());
+
+        $this->save(['max_day_cost_usd' => '3']);
+
+        $this->assertFalse($this->isPastDayLimit());
+    }
+
+    public function test_a_day_limit_of_nothing_is_reached_at_once(): void
+    {
+        $this->save(['max_day_cost_usd' => '0']);
+
+        $this->assertTrue($this->isPastDayLimit());
+    }
+
+    public function test_a_task_without_a_day_limit_is_never_past_it(): void
+    {
+        app(AiTaskRegistry::class)->define(key: 'bare', label: 'Bare', description: 'B');
+        $this->logRun('bare', cost: '1000');
+
+        $this->assertFalse($this->isPastDayLimit('bare'));
+    }
+
+    public function test_a_spend_that_is_not_recorded_is_never_past_the_day_limit(): void
+    {
+        $this->logRun('digest', cost: '1000');
+        config(['magic-starter.features' => [Features::aiTasks()]]);
+
+        $this->assertFalse($this->isPastDayLimit());
+
+        config(['magic-starter.features' => [Features::aiTasks(), Features::aiRuns()]]);
+        $this->assertTrue($this->isPastDayLimit());
+
+        Schema::drop('ai_run_attempts');
+        Schema::drop('ai_runs');
+        $this->app->forgetInstance(AiTaskRunLog::class);
+
+        $this->assertFalse($this->isPastDayLimit());
+    }
+
+    public function test_a_database_that_fails_under_the_day_limit_is_not_hidden(): void
+    {
+        DB::connection()->beforeExecuting(static function (string $query): void {
+            if (str_contains($query, 'from "ai_runs"')) {
+                throw new PDOException('connection lost');
+            }
+        });
+
+        $this->expectException(PDOException::class);
+
+        $this->isPastDayLimit();
+    }
+
+    private function isPastDayLimit(string $key = 'digest'): bool
+    {
+        return app(ChecksAiTaskDayLimits::class)->isPastDayLimit($key);
     }
 
     private function resolve(): \AnilcanCakir\MagicStarter\Support\AiTasks\ResolvedAiTaskSettings

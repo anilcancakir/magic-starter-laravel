@@ -35,7 +35,7 @@ class AppServiceProvider extends ServiceProvider
 
 - `AnilcanCakir\MagicStarter\MagicStarterServiceProvider`: auto-discovered; binds the `Contracts\*` interfaces to their `Actions\*` defaults, loads the routes with each one gated by its feature, registers the named rate limiters (`magic-starter-auth-login` and the rest) and the console commands.
 - `Features`: the toggle keys (`teams()`, `twoFactorAuthentication()`, `socialLogin()`, `billing()`, `support()`, ...), `enabled(string)` and one `has...Features()` check per key. Keys live in `config('magic-starter.features')`.
-- `MagicStarter`: model resolution `userModel()`, `teamModel()`, `membershipModel()`, `teamInvitationModel()`, `socialAccountModel()`, `billableModel()`, which pick up a published `App\Models\*`; overrides `useUserModel()`, `useTeamModel()`; `ignoreRoutes()`; `serializeUserUsing()`; `useRegisterRules()` and `useProfileRules()` for an app's own request fields.
+- `MagicStarter`: model resolution `userModel()`, `teamModel()`, `membershipModel()`, `teamInvitationModel()`, `socialAccountModel()`, `billableModel()`, which pick up a published `App\Models\*`; overrides `useUserModel()`, `useTeamModel()`; `ignoreRoutes()`; `serializeUserUsing()`; `useRegisterRules()` and `useProfileRules()` for an app's own request fields; `keepAiRunTextsUsing()` for whose texts the AI run log keeps.
 - `Contracts\*`: one interface per action (`CreatesUsers`, `UpdatesUserProfiles`, `CreatesTeams`, `InvitesTeamMembers`, `SchedulesUserDeletion`, `SendsOtpCodes`, `WritesEntitlement`, ...). `RespondsToSupport`, `AssistsSupportStaff`, `DescribesSupportPage` and `ReportsUsage` ship unbound and switch their feature path on when the host binds them.
 - `Contracts\RecordsStoreTransaction`: receives a `Support\StoreTransaction` per verified App Store or Google Play purchase and refund; the default discards it.
 - Sales record (`sales-record` feature, off by default, needs `billing`): one `MagicStarter::billingSaleModel()` row per store and Stripe sale and refund, listed read-only in the panel; no route answers it.
@@ -46,7 +46,7 @@ class AppServiceProvider extends ServiceProvider
 - Support AI: `Support\SupportAi\Tools\SupportToolRegistry`, the `SupportTool` contract, `UntrustedText`, `ProposeBillingChangeTool`.
 - AI prompts and runs: `Support\AiPrompts\PromptRegistry`, the `ResolvesPrompts` and `RecordsAiRuns` contracts, and `PreviewsPrompts`, which ships unbound and adds a test run to the prompt workbench when the host binds it.
 - AI model settings: `Support\AiModels\ModelRegistry`, `ModelSettings` and the `ResolvesModelSettings` contract.
-- AI tasks: `Support\AiTasks\AiTaskRegistry`, `AiTaskLimits`, `AiTaskStart` and the `ResolvesAiTaskSettings` contract.
+- AI tasks: `Support\AiTasks\AiTaskRegistry`, `AiTaskLimits`, `AiTaskStart`, the `ResolvesAiTaskSettings` contract, and `ChecksAiTaskDayLimits` for a task past its day limit.
 - Remote switches: `Support\RemoteSwitches\RemoteSwitchRegistry`, `RemoteSwitches`, `ClientContext`, the `remote-switch:<key>` middleware and the `UpdatesRemoteSwitches` contract.
 - Account suspension: `Support\Suspensions\Suspension`, the `not-suspended` middleware, the `SuspendsUsers`, `LiftsSuspensions` and `DescribesSuspension` contracts, the `UserSuspended` and `UserSuspensionLifted` events.
 - Admin panel: `Filament\MagicStarterPlugin` (`horizon()`, `pulse()`, `telescope()`), `Filament\Concerns\AuthorizesAdminPanel`. With two-factor on, `Filament\Auth\TwoFactorAuthentication` asks the code at the panel login and lets staff set the same factor up on the profile page; it is then asked at the API sign-in too.
@@ -100,7 +100,7 @@ class AppServiceProvider extends ServiceProvider
 - [Support proposals](https://anilcancakir.com/magic-starter-laravel/docs/basics/support-proposals.md): subscription changes staff approve.
 - [Admin panel](https://anilcancakir.com/magic-starter-laravel/docs/basics/admin-panel.md): the Filament plugin, the gate, ejecting a resource.
 - [Audit trail](https://anilcancakir.com/magic-starter-laravel/docs/basics/audit.md): recording, redaction, pruning.
-- [AI run log](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-runs.md): recording model calls, cost, masking, pruning.
+- [AI run log](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-runs.md): recording model calls, cost, masking, personal texts, pruning.
 - [AI prompt overrides](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-prompts.md): registering prompts and the admin workbench.
 - [AI model settings](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-models.md): registering tasks, choosing their model and limits, versions.
 - [AI tasks](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-tasks.md): one admin page per task, its limits, schedule and runs.

@@ -2,9 +2,11 @@
 
 namespace AnilcanCakir\MagicStarter\Support\AiTasks;
 
+use AnilcanCakir\MagicStarter\Contracts\ChecksAiTaskDayLimits;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesAiTaskSettings;
 use AnilcanCakir\MagicStarter\Enums\AiTaskSettingsSource;
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Models\AiTaskOverride;
 use AnilcanCakir\MagicStarter\Support\RareWarning;
 use Cron\CronExpression;
@@ -26,7 +28,7 @@ use PDOException;
  * defaults with one warning per process. The scheduler does not use this map, it reads the rows itself, so it
  * can tell a missing table from a database that cannot answer.
  */
-final class AiTaskSettingsResolver implements ResolvesAiTaskSettings
+final class AiTaskSettingsResolver implements ChecksAiTaskDayLimits, ResolvesAiTaskSettings
 {
     /** How long the cached map of overrides lives at most, however a write reaches the database. */
     public const CACHE_TTL_SECONDS = 300;
@@ -51,6 +53,19 @@ final class AiTaskSettingsResolver implements ResolvesAiTaskSettings
     public function spentToday(string $key): ?string
     {
         return $this->runs->spentToday($this->registry->get($key)->runKeys());
+    }
+
+    public function isPastDayLimit(string $key): bool
+    {
+        $limit = $this->resolve($key)->limits->maxDayCostUsd;
+
+        if ($limit === null) {
+            return false;
+        }
+
+        $spent = $this->spentToday($key);
+
+        return $spent !== null && AiRun::usdUnits($spent) >= AiRun::usdUnits($limit);
     }
 
     /**
@@ -86,7 +101,8 @@ final class AiTaskSettingsResolver implements ResolvesAiTaskSettings
         }
 
         $schedule = $task->schedule;
-        $value = $stored['schedule'] ?? null;
+        // One stored before the task stopped taking a schedule is not staff's mistake, so it is not refused.
+        $value = $task->schedulable ? ($stored['schedule'] ?? null) : null;
 
         if ($value !== null) {
             $schedule = null;

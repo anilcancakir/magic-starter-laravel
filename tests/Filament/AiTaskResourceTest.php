@@ -142,6 +142,35 @@ class AiTaskResourceTest extends FilamentTestCase
             ->assertSee('quick');
     }
 
+    public function test_the_share_of_the_input_read_from_the_cache_is_in_the_list_and_on_the_page(): void
+    {
+        $this->logRun(AiRunStatus::SUCCEEDED, '0')->update(['input_tokens' => 800, 'cache_read_tokens' => 300]);
+        $this->logRun(AiRunStatus::SUCCEEDED, '0')->update(['input_tokens' => 9000]);
+        $this->actingAs($this->staff());
+
+        $this->assertSame('37.5%', AiTaskResource::rows()[self::KEY]['cache_share']);
+        Livewire::test(ListAiTasks::class)->assertSee('Input from cache (7 days)')->assertSee('37.5%');
+        Livewire::test(ViewAiTask::class, ['key' => self::KEY])
+            ->assertSee('Input from cache (7 days)')
+            ->assertSee('37.5%');
+    }
+
+    public function test_without_a_run_that_reported_both_figures_no_cache_share_is_shown(): void
+    {
+        $this->logRun(AiRunStatus::SUCCEEDED, '0')->update(['input_tokens' => 9000]);
+        $this->actingAs($this->staff());
+
+        $this->assertNull(AiTaskResource::rows()[self::KEY]['cache_share']);
+        Livewire::test(ViewAiTask::class, ['key' => self::KEY])->assertDontSee('Input from cache');
+    }
+
+    public function test_a_cache_nothing_was_read_from_is_shown_as_zero(): void
+    {
+        $this->logRun(AiRunStatus::SUCCEEDED, '0')->update(['input_tokens' => 9000, 'cache_read_tokens' => 0]);
+
+        $this->assertSame('0%', AiTaskResource::rows()[self::KEY]['cache_share']);
+    }
+
     public function test_a_missing_overrides_table_leaves_the_pages_on_the_code_defaults_without_editors(): void
     {
         Schema::drop('ai_task_overrides');
@@ -267,6 +296,53 @@ class AiTaskResourceTest extends FilamentTestCase
         $page->callAction('editSchedule', data: ['mode' => 'off'])->assertHasNoActionErrors();
 
         $this->assertSame('off', AiTaskOverride::query()->sole()->schedule);
+    }
+
+    public function test_a_task_that_takes_no_schedule_offers_run_now_and_no_schedule(): void
+    {
+        $this->defineManual();
+
+        Livewire::actingAs($this->staff())->test(ViewAiTask::class, ['key' => 'manual'])
+            ->assertActionVisible('runNow')
+            ->assertActionEnabled('runNow')
+            ->assertActionVisible('editLimits')
+            ->assertActionHidden('editSchedule')
+            ->assertActionHidden('reset')
+            ->assertDontSee('Runs by itself');
+        Livewire::test(ViewAiTask::class, ['key' => self::KEY])
+            ->assertActionVisible('editSchedule')
+            ->assertSee('Runs by itself');
+    }
+
+    public function test_a_schedule_stored_for_a_task_that_takes_none_is_not_shown_and_can_be_reset(): void
+    {
+        $this->defineManual();
+        AiTaskOverride::query()->create(['key' => 'manual', 'version' => 1, 'schedule' => '0 6 * * *']);
+        $this->actingAs($this->staff());
+
+        $row = AiTaskResource::rows()['manual'];
+        $this->assertSame([[], null], [$row['changed'], $row['next_start']]);
+
+        Livewire::test(ViewAiTask::class, ['key' => 'manual'])
+            ->assertDontSee('Runs by itself')
+            ->assertActionVisible('reset')
+            ->callAction('reset')
+            ->assertHasNoActionErrors();
+
+        $this->assertNull(AiTaskOverride::query()->sole()->schedule);
+    }
+
+    private function defineManual(): void
+    {
+        app(AiTaskRegistry::class)->define(
+            key: 'manual',
+            label: 'Manual',
+            description: 'M',
+            limits: new AiTaskLimits(maxSteps: 5),
+            caps: new AiTaskLimits(maxSteps: 10),
+            run: static fn (): null => null,
+            schedulable: false,
+        );
     }
 
     public function test_run_now_says_when_no_day_limit_is_set(): void

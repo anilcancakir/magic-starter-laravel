@@ -485,6 +485,8 @@ MagicStarter::useTeamModel(\App\Models\Team::class);
 
 `MagicStarter::serializeUserUsing()` belongs to the same family: it registers extra fields for `UserResource` to publish, which is how an application exposes a column it added to `users`. See [Publishing Your Own Columns](../basics/profile.md#publishing-your-own-columns).
 
+`MagicStarter::keepAiRunTextsUsing()` says, by feature, whose texts the AI run log may keep. See [Personal Texts](../guides/ai-runs.md#personal-texts).
+
 <a name="two-factor-authentication-settings"></a>
 ## Two-Factor Authentication Settings
 

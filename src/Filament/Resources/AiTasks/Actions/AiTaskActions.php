@@ -158,7 +158,9 @@ final class AiTaskActions
             ->label(AiTaskResource::text('actions.schedule.label'))
             ->icon(Heroicon::OutlinedClock)
             ->color('gray')
-            ->visible(static fn (): bool => $page->task()->run !== null && AiTaskResource::canStore())
+            ->visible(static fn (): bool => $page->task()->run !== null
+                && $page->task()->schedulable
+                && AiTaskResource::canStore())
             ->modalHeading(AiTaskResource::text('actions.schedule.label'))
             ->modalDescription(static fn (): string => AiTaskResource::text('actions.schedule.description', [
                 'timezone' => AiTaskSchedule::timezone(),

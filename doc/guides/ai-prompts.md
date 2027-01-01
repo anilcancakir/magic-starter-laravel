@@ -283,7 +283,7 @@ What the package does around your call:
 | Same checks as a save | A blank or over-long body, a missing required phrase or a changed code default is refused before your code runs. |
 | Sample input | Required, 8,000 characters at most. |
 | Limit | `ai_prompts.previews_per_hour` for each staff member, 20 by default. A failed preview counts; a refused body and a `PromptPreviewRefused` of yours do not. |
-| Run log | With [`ai-runs`](ai-runs.md) on, each preview is one run whose `source` is `preview` and whose `feature` is the prompt key. The package stores the sample input on that run and nowhere else. |
+| Run log | With [`ai-runs`](ai-runs.md) on, each preview is one run whose `source` is `preview` and whose `feature` is the prompt key. The package stores the sample input on that run and nowhere else, and not there either when your application [masks the texts](ai-runs.md#personal-texts) of that key. |
 | Failure | Any exception but that refusal. Staff read that the preview failed, never why. Your exception handler gets a `PromptPreviewFailed` with the class and the code of the exception and the file and line that threw it, without its message or the exception itself: a provider's message often quotes the prompt or the sample. The run keeps the class only. |
 
 To see the message of a failure, catch it in your binding, log what is safe to log and throw it again.
