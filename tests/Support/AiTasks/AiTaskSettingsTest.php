@@ -263,8 +263,32 @@ class AiTaskSettingsTest extends AiTaskTestCase
         $this->logRun('digest', cost: '9', at: now()->subDays(8));
         $log = app(AiTaskRunLog::class);
 
-        $this->assertSame(['runs' => 2, 'failed' => 1, 'cost' => '0.75000000'], $log->figures(['batch', 'digest']));
+        $this->assertSame([
+            'runs' => 2,
+            'failed' => 1,
+            'cost' => '0.75000000',
+            'cache_input' => 0,
+            'cache_read' => 0,
+        ], $log->figures(['batch', 'digest']));
         $this->assertSame(AiRunStatus::FAILED, $log->lastRun(['batch', 'digest'])?->status);
+    }
+
+    public function test_the_figures_sum_the_cache_tokens_of_the_runs_that_reported_both(): void
+    {
+        $this->logRun('digest')->update(['input_tokens' => 1000, 'cache_read_tokens' => 400]);
+        $this->logRun('digest')->update(['input_tokens' => 500, 'cache_read_tokens' => 0]);
+        $this->logRun('digest')->update(['input_tokens' => 9000]);
+        $this->logRun('digest')->update(['cache_read_tokens' => 9000]);
+        $this->logRun('digest', source: AiPromptSource::PREVIEW)
+            ->update(['input_tokens' => 9000, 'cache_read_tokens' => 9000]);
+
+        $figures = app(AiTaskRunLog::class)->figures(['digest']);
+
+        $this->assertSame([4, 1500, 400], [
+            $figures['runs'] ?? null,
+            $figures['cache_input'] ?? null,
+            $figures['cache_read'] ?? null,
+        ]);
     }
 
     public function test_without_the_run_log_nothing_is_spent_or_counted(): void

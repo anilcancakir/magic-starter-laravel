@@ -164,9 +164,9 @@ Staff choose off, once a day at an hour, or every 1, 2, 3, 4, 6, 8 or 12 hours, 
 
 With the [admin panel](../basics/admin-panel.md) installed, **AI tasks** is the first item of the AI group. `MagicStarterPlugin::make()->withoutResources(['ai_tasks'])` drops it.
 
-The list shows each registered task with its state, model, whether staff changed its prompt, model, limits or schedule, the next start, the last run, and over the last 7 days the runs, the failed share and the cost. Previews are left out of those figures. Reading never creates a row.
+The list shows each registered task with its state, model, whether staff changed its prompt, model, limits or schedule, the next start, the last run, and over the last 7 days the runs, the failed share, the cost and how much of the input the provider read from its cache. Previews are left out of those figures. The cache share is `cache_read_tokens` over `input_tokens` of the runs that reported both; when none did, the list shows a dash and the task's page leaves it out. Reading never creates a row.
 
-A task's page shows its description, a card each for the prompt, the model and the switch with a link to their workbench, the limits and the schedule with their editors, and the last 20 runs. **Run now** asks for confirmation and names what is left of the day limit, shows whether a run is open, is disabled while the task cannot start, and refuses a second start by hand within 60 seconds. The run's page links back to the task and names who started it.
+A task's page shows its description, a card each for the prompt, the model and the switch with a link to their workbench, the limits and the schedule with their editors, the cache share and the last 20 runs. **Run now** asks for confirmation and names what is left of the day limit, shows whether a run is open, is disabled while the task cannot start, and refuses a second start by hand within 60 seconds. The run's page links back to the task and names who started it.
 
 ---
 

@@ -320,6 +320,7 @@ return [
             'runs' => 'Çalışma (:days gün)',
             'failed' => 'Başarısız (:days gün)',
             'cost' => 'Maliyet (:days gün)',
+            'cache' => 'Önbellekten giriş (:days gün)',
         ],
 
         'states' => [

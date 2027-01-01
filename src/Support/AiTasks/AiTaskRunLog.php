@@ -69,8 +69,11 @@ class AiTaskRunLog
     /**
      * The runs of the last {@see self::FIGURE_DAYS} days: how many, how many failed and what they cost.
      *
+     * `cache_input` and `cache_read` are the input tokens and those among them the provider read from its cache,
+     * summed over the runs that reported both; a run that left either null says nothing about the cache.
+     *
      * @param  list<string>  $features
-     * @return array{runs: int, failed: int, cost: string}|null
+     * @return array{runs: int, failed: int, cost: string, cache_input: int, cache_read: int}|null
      */
     public function figures(array $features): ?array
     {
@@ -78,14 +81,18 @@ class AiTaskRunLog
             return null;
         }
 
+        $qualifies = 'input_tokens is not null and cache_read_tokens is not null';
+
         $totals = $this->query($features)
             ->where('source', '!=', AiPromptSource::PREVIEW->value)
             ->where('started_at', '>=', now()->subDays(self::FIGURE_DAYS))
             ->toBase()
             ->selectRaw(
-                'count(*) as runs,
+                "count(*) as runs,
                 coalesce(sum(case when status = ? then 1 else 0 end), 0) as failed,
-                coalesce(sum(round(cost_usd * 100000000)), 0) as units',
+                coalesce(sum(round(cost_usd * 100000000)), 0) as units,
+                coalesce(sum(case when {$qualifies} then input_tokens else 0 end), 0) as cache_input,
+                coalesce(sum(case when {$qualifies} then cache_read_tokens else 0 end), 0) as cache_read",
                 [AiRunStatus::FAILED->value],
             )
             ->first();
@@ -94,6 +101,8 @@ class AiTaskRunLog
             'runs' => (int) ($totals->runs ?? 0),
             'failed' => (int) ($totals->failed ?? 0),
             'cost' => AiRun::usdFromUnits((int) round((float) ($totals->units ?? 0))),
+            'cache_input' => (int) ($totals->cache_input ?? 0),
+            'cache_read' => (int) ($totals->cache_read ?? 0),
         ];
     }
 

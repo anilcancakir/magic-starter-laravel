@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 - **Say whose texts the AI run log may keep.** `MagicStarter::keepAiRunTextsUsing(fn (string $feature): bool => ...)` decides by the run's `feature`. For one it does not answer `true` for, the package's recorder stores `[masked]` in place of the input, the output, the error messages and the arguments and results of the tool calls, and no context or structured answer; the instructions, tool names, model, tokens, cost, times and statuses stay. A throw is reported and stores no text. Without a closure every row is written as before. (`src/MagicStarter.php`, `src/Support/AiRuns/AiRunRecorder.php`, `doc/guides/ai-runs.md`)
+- **How much of an AI task's input came from the provider's cache.** The task list and a task's page show the cache share of the last 7 days, over the runs that reported both their input and their cache read tokens, and no figure when none did. `AiTaskRunLog::figures()` answers the two sums as `cache_input` and `cache_read`. (`src/Support/AiTasks/AiTaskRunLog.php`, `src/Filament/Resources/AiTasks/`, `lang/*/admin_ai.php`)
 
 ## [1.18.0] - 2026-12-31
 

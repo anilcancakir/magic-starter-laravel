@@ -142,6 +142,35 @@ class AiTaskResourceTest extends FilamentTestCase
             ->assertSee('quick');
     }
 
+    public function test_the_share_of_the_input_read_from_the_cache_is_in_the_list_and_on_the_page(): void
+    {
+        $this->logRun(AiRunStatus::SUCCEEDED, '0')->update(['input_tokens' => 800, 'cache_read_tokens' => 300]);
+        $this->logRun(AiRunStatus::SUCCEEDED, '0')->update(['input_tokens' => 9000]);
+        $this->actingAs($this->staff());
+
+        $this->assertSame('37.5%', AiTaskResource::rows()[self::KEY]['cache_share']);
+        Livewire::test(ListAiTasks::class)->assertSee('Input from cache (7 days)')->assertSee('37.5%');
+        Livewire::test(ViewAiTask::class, ['key' => self::KEY])
+            ->assertSee('Input from cache (7 days)')
+            ->assertSee('37.5%');
+    }
+
+    public function test_without_a_run_that_reported_both_figures_no_cache_share_is_shown(): void
+    {
+        $this->logRun(AiRunStatus::SUCCEEDED, '0')->update(['input_tokens' => 9000]);
+        $this->actingAs($this->staff());
+
+        $this->assertNull(AiTaskResource::rows()[self::KEY]['cache_share']);
+        Livewire::test(ViewAiTask::class, ['key' => self::KEY])->assertDontSee('Input from cache');
+    }
+
+    public function test_a_cache_nothing_was_read_from_is_shown_as_zero(): void
+    {
+        $this->logRun(AiRunStatus::SUCCEEDED, '0')->update(['input_tokens' => 9000, 'cache_read_tokens' => 0]);
+
+        $this->assertSame('0%', AiTaskResource::rows()[self::KEY]['cache_share']);
+    }
+
     public function test_a_missing_overrides_table_leaves_the_pages_on_the_code_defaults_without_editors(): void
     {
         Schema::drop('ai_task_overrides');

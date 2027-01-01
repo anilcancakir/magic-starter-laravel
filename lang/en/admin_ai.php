@@ -319,6 +319,7 @@ return [
             'runs' => 'Runs (:days days)',
             'failed' => 'Failed (:days days)',
             'cost' => 'Cost (:days days)',
+            'cache' => 'Input from cache (:days days)',
         ],
 
         'states' => [

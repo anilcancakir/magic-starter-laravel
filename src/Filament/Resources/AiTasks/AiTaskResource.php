@@ -128,6 +128,9 @@ class AiTaskResource extends MagicStarterResource
                 TextColumn::make('cost')
                     ->label(static::text('columns.cost', ['days' => (string) AiTaskRunLog::FIGURE_DAYS]))
                     ->placeholder(static::ABSENT),
+                TextColumn::make('cache_share')
+                    ->label(static::text('columns.cache', ['days' => (string) AiTaskRunLog::FIGURE_DAYS]))
+                    ->placeholder(static::ABSENT),
             ])
             ->emptyStateHeading(static::text('empty'));
     }
@@ -195,6 +198,7 @@ class AiTaskResource extends MagicStarterResource
             'runs' => $figures['runs'] ?? null,
             'failed_share' => static::share($figures),
             'cost' => $figures === null ? null : AiRunResource::usd($figures['cost'], 4),
+            'cache_share' => static::cacheShare($figures),
         ];
     }
 
@@ -217,6 +221,7 @@ class AiTaskResource extends MagicStarterResource
             'runs' => null,
             'failed_share' => null,
             'cost' => null,
+            'cache_share' => null,
         ];
     }
 
@@ -462,11 +467,25 @@ class AiTaskResource extends MagicStarterResource
      */
     protected static function share(?array $figures): ?string
     {
-        if ($figures === null || $figures['runs'] === 0) {
-            return null;
-        }
+        return $figures === null ? null : self::percentage($figures['failed'], $figures['runs']);
+    }
 
-        return rtrim(rtrim(number_format($figures['failed'] / $figures['runs'] * 100, 1), '0'), '.') . '%';
+    /**
+     * How much of the input the provider read from its cache, or null when no run reported both figures.
+     *
+     * @param  array{cache_input: int, cache_read: int}|null  $figures
+     */
+    public static function cacheShare(?array $figures): ?string
+    {
+        return $figures === null ? null : self::percentage($figures['cache_read'], $figures['cache_input']);
+    }
+
+    /**
+     * A percentage such as `33.3%` or `50%`, or null when there is nothing to divide by.
+     */
+    private static function percentage(int $part, int $whole): ?string
+    {
+        return $whole === 0 ? null : rtrim(rtrim(number_format($part / $whole * 100, 1), '0'), '.') . '%';
     }
 
     protected static function since(AiRun $run): ?string
