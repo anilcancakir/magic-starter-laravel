@@ -190,7 +190,8 @@ return [
                 'heading' => 'Test the unsaved body',
                 'description' => 'Runs the body in the editor, with the boundary, against your sample input. '
                     . 'The body is not saved as an override and no user sees the answer. When it is on, '
-                    . 'the AI run log keeps the prompt, the sample input and the answer.',
+                    . 'the AI run log keeps the prompt, and the sample input and the answer unless the application '
+                    . 'masks them.',
                 'submit' => 'Run',
             ],
             'promoted' => [

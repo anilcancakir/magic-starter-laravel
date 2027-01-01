@@ -191,7 +191,7 @@ return [
                 'heading' => 'Kaydedilmemiş gövdeyi dene',
                 'description' => 'Düzenleyicideki gövdeyi sınır bloğuyla birlikte örnek girdinizle çalıştırır. '
                     . 'Gövde geçersiz kılma olarak kaydedilmez ve yanıtı hiçbir kullanıcı görmez. Açıksa '
-                    . 'AI çalıştırma günlüğü promptu, örnek girdiyi ve yanıtı saklar.',
+                    . 'AI çalıştırma günlüğü promptu saklar; örnek girdiyi ve yanıtı da, uygulama maskelemiyorsa.',
                 'submit' => 'Çalıştır',
             ],
             'promoted' => [
