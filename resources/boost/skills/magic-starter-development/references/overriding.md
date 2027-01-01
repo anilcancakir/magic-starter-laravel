@@ -57,6 +57,7 @@ Most apps override nothing. Extend a model with your domain relations (a `Team` 
 | `RestoresAiModelSettings` | `RestoreAiModelSettings` | `restore(Authenticatable $actor, AiModelSettingsVersion $version): AiModelOverride` |
 | `ResetsAiModelSettings` | `ResetAiModelSettings` | `reset(Authenticatable $actor, AiModelOverride $override): AiModelOverride` |
 | `ResolvesAiTaskSettings` | `AiTaskSettingsResolver` | `resolve(string $key): ResolvedAiTaskSettings`, `spentToday(string $key): ?string` |
+| `ChecksAiTaskDayLimits` | `AiTaskSettingsResolver` | `isPastDayLimit(string $key): bool` |
 | `SavesAiTaskSettings` | `SaveAiTaskSettings` | `save(Authenticatable $actor, array $input): AiTaskSettingsChange` |
 | `ResetsAiTaskSettings` | `ResetAiTaskSettings` | `reset(Authenticatable $actor, string $key, int $loadedVersion): AiTaskSettingsChange` |
 | `StartsAiTasks` | `StartAiTask` | `start(Authenticatable $actor, string $key): void` |

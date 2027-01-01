@@ -46,7 +46,7 @@ class AppServiceProvider extends ServiceProvider
 - Support AI: `Support\SupportAi\Tools\SupportToolRegistry`, the `SupportTool` contract, `UntrustedText`, `ProposeBillingChangeTool`.
 - AI prompts and runs: `Support\AiPrompts\PromptRegistry`, the `ResolvesPrompts` and `RecordsAiRuns` contracts, and `PreviewsPrompts`, which ships unbound and adds a test run to the prompt workbench when the host binds it.
 - AI model settings: `Support\AiModels\ModelRegistry`, `ModelSettings` and the `ResolvesModelSettings` contract.
-- AI tasks: `Support\AiTasks\AiTaskRegistry`, `AiTaskLimits`, `AiTaskStart` and the `ResolvesAiTaskSettings` contract.
+- AI tasks: `Support\AiTasks\AiTaskRegistry`, `AiTaskLimits`, `AiTaskStart`, the `ResolvesAiTaskSettings` contract, and `ChecksAiTaskDayLimits` for a task past its day limit.
 - Remote switches: `Support\RemoteSwitches\RemoteSwitchRegistry`, `RemoteSwitches`, `ClientContext`, the `remote-switch:<key>` middleware and the `UpdatesRemoteSwitches` contract.
 - Account suspension: `Support\Suspensions\Suspension`, the `not-suspended` middleware, the `SuspendsUsers`, `LiftsSuspensions` and `DescribesSuspension` contracts, the `UserSuspended` and `UserSuspensionLifted` events.
 - Admin panel: `Filament\MagicStarterPlugin` (`horizon()`, `pulse()`, `telescope()`), `Filament\Concerns\AuthorizesAdminPanel`. With two-factor on, `Filament\Auth\TwoFactorAuthentication` asks the code at the panel login and lets staff set the same factor up on the profile page; it is then asked at the API sign-in too.

@@ -22,6 +22,7 @@ One place in the admin panel for each AI task of your application: what it is, i
 | Feature | `Features::aiTasks()`, then `php artisan magic-starter:install --features=ai-tasks` and `php artisan migrate`. |
 | Register | `AiTaskRegistry::define()` in a service provider's `boot()`. |
 | Read | `ResolvesAiTaskSettings::resolve($key)` answers `limits`, `schedule`, `source` and `refused`; `spentToday($key)` today's cost. |
+| Day limit | `ChecksAiTaskDayLimits::isPastDayLimit($key)`, asked before a call. |
 | Schedule | `magic-starter:ai-tasks:run-due`, registered every minute while the feature is on. |
 | Panel | `AiTaskResource`, under the key `ai_tasks`, first in the AI group. |
 | Audit | `ai_task.saved`, `ai_task.reset`, `ai_task.started`, with the key in the context. |
@@ -139,6 +140,16 @@ app(ResolvesAiTaskSettings::class)->spentToday('digest.weekly'); // decimal stri
 
 Money is a decimal string, never a float. A null limit means the task has none, and staff cannot set one. `spentToday` sums the runs started since midnight UTC, previews included. The package enforces nothing: check the limits before you call the model.
 
+For the day limit, ask the package instead of comparing the two strings yourself:
+
+```php
+if (app(ChecksAiTaskDayLimits::class)->isPastDayLimit('digest.weekly')) {
+    return;
+}
+```
+
+`isPastDayLimit` is true once `spentToday` has reached `maxDayCostUsd`. It is false for a task without a day limit, and also while the spend is not recorded (the run log off, or its table missing), so the day limit needs the run log. A run counts once it has finished, so calls made side by side can together pass the limit. When the database fails while the spend is read, the exception reaches you. If you bind your own `ResolvesAiTaskSettings`, bind `ChecksAiTaskDayLimits` too: the package's answer reads its own resolver.
+
 Each stored value of staff is judged alone. One the task no longer accepts, such as a limit above a lowered cap, is ignored, named in `refused` and shown as not applied, and the code default answers for that value only. A refused limit never brings the code schedule back.
 
 Staff save through `SavesAiTaskSettings` and reset through `ResetsAiTaskSettings`; "Run now" goes through `StartsAiTasks`. Swap any of them like another [action contract](../architecture/action-contracts.md). A save made from an older version than the stored one is refused, so an old form never undoes a newer change. There is no table of versions: the old and the new values go into the audit context.
@@ -198,7 +209,7 @@ An example longer than the preview accepts is refused. Typing by hand stays poss
 |:----------|:-------------|
 | The `ai_task_overrides` table is missing | The code defaults answer and the scheduler runs the code schedules, with a warning. |
 | The database cannot be read | `resolve()` answers the code defaults with one warning; the scheduler starts nothing and reports it. |
-| The run log is off or its table missing | No figures, and `spentToday` answers null. |
+| The run log is off or its table missing | No figures, `spentToday` answers null and `isPastDayLimit` false. |
 
 ---
 

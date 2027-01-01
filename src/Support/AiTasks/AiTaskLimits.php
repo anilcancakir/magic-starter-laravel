@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Support\AiTasks;
 
+use AnilcanCakir\MagicStarter\Contracts\ChecksAiTaskDayLimits;
 use AnilcanCakir\MagicStarter\Models\AiRun;
 
 /**
@@ -9,7 +10,7 @@ use AnilcanCakir\MagicStarter\Models\AiRun;
  * A null is no limit: the task has none and staff cannot set one.
  *
  * Money is a decimal string with at most eight places, never a float. The package enforces none of these;
- * the application reads them before a call.
+ * the application reads them before a call, and asks {@see ChecksAiTaskDayLimits::isPastDayLimit()} about the day.
  */
 final readonly class AiTaskLimits
 {

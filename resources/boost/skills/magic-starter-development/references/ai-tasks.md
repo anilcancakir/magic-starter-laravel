@@ -12,7 +12,7 @@ One admin page per AI task: its prompt, model, switch, limits, schedule and runs
 
 ## Read
 
-`ResolvesAiTaskSettings::resolve($key)` answers `limits` (`maxSteps`, `maxTokens`, `maxRunCostUsd`, `maxDayCostUsd`; costs are decimal strings, null means no limit), `schedule`, `source`, `refused`. `spentToday($key)` answers today's cost from the run log (UTC day) or null. The package enforces no limit: check them before the call.
+`ResolvesAiTaskSettings::resolve($key)` answers `limits` (`maxSteps`, `maxTokens`, `maxRunCostUsd`, `maxDayCostUsd`; costs are decimal strings, null means no limit), `schedule`, `source`, `refused`. `spentToday($key)` answers today's cost from the run log (UTC day) or null. The package enforces no limit: check them before the call. For the day limit ask `ChecksAiTaskDayLimits::isPastDayLimit($key)`; it is false without the run log, which the day limit needs.
 
 ## Personal texts in the run log
 

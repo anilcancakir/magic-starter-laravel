@@ -268,6 +268,7 @@ class MagicStarterServiceProvider extends ServiceProvider
         $this->app->singleton(Support\AiTasks\AiTaskRegistry::class);
         $this->app->singleton(Support\AiTasks\AiTaskRunLog::class);
         $this->app->bind(Contracts\ResolvesAiTaskSettings::class, Support\AiTasks\AiTaskSettingsResolver::class);
+        $this->app->bind(Contracts\ChecksAiTaskDayLimits::class, Support\AiTasks\AiTaskSettingsResolver::class);
         $this->app->bind(Contracts\SavesAiTaskSettings::class, Actions\SaveAiTaskSettings::class);
         $this->app->bind(Contracts\ResetsAiTaskSettings::class, Actions\ResetAiTaskSettings::class);
         $this->app->bind(Contracts\StartsAiTasks::class, Actions\StartAiTask::class);

@@ -2,6 +2,7 @@
 
 namespace AnilcanCakir\MagicStarter\Tests\Support\AiTasks;
 
+use AnilcanCakir\MagicStarter\Contracts\ChecksAiTaskDayLimits;
 use AnilcanCakir\MagicStarter\Contracts\ResetsAiTaskSettings;
 use AnilcanCakir\MagicStarter\Contracts\ResolvesAiTaskSettings;
 use AnilcanCakir\MagicStarter\Contracts\SavesAiTaskSettings;
@@ -9,6 +10,7 @@ use AnilcanCakir\MagicStarter\Enums\AiPromptSource;
 use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
 use AnilcanCakir\MagicStarter\Enums\AiTaskSettingsSource;
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Models\AiTaskOverride;
 use AnilcanCakir\MagicStarter\Support\AiTasks\AiTaskRegistry;
 use AnilcanCakir\MagicStarter\Support\AiTasks\AiTaskRunLog;
@@ -297,6 +299,88 @@ class AiTaskSettingsTest extends AiTaskTestCase
 
         $this->assertNull(app(ResolvesAiTaskSettings::class)->spentToday('digest'));
         $this->assertNull(app(AiTaskRunLog::class)->figures(['digest']));
+    }
+
+    /**
+     * @return array<string, array{string, bool}>
+     */
+    public static function spentAgainstTheLimit(): array
+    {
+        return [
+            'just under' => ['1.99999999', false],
+            'at the limit' => ['2', true],
+            'over' => ['2.00000001', true],
+        ];
+    }
+
+    #[DataProvider('spentAgainstTheLimit')]
+    public function test_a_task_is_past_its_day_limit_once_the_spend_reaches_it(string $spent, bool $past): void
+    {
+        $this->logRun('digest', cost: '1');
+        $this->logRun('digest', cost: '9', at: now()->startOfDay()->subSecond());
+        $this->logRun('digest', cost: AiRun::usdFromUnits(AiRun::usdUnits($spent) - AiRun::usdUnits('1')));
+
+        $this->assertSame($past, $this->isPastDayLimit());
+    }
+
+    public function test_the_day_limit_staff_saved_is_the_one_compared(): void
+    {
+        $this->logRun('digest', cost: '2.5');
+        $this->assertTrue($this->isPastDayLimit());
+
+        $this->save(['max_day_cost_usd' => '3']);
+
+        $this->assertFalse($this->isPastDayLimit());
+    }
+
+    public function test_a_day_limit_of_nothing_is_reached_at_once(): void
+    {
+        $this->save(['max_day_cost_usd' => '0']);
+
+        $this->assertTrue($this->isPastDayLimit());
+    }
+
+    public function test_a_task_without_a_day_limit_is_never_past_it(): void
+    {
+        app(AiTaskRegistry::class)->define(key: 'bare', label: 'Bare', description: 'B');
+        $this->logRun('bare', cost: '1000');
+
+        $this->assertFalse($this->isPastDayLimit('bare'));
+    }
+
+    public function test_a_spend_that_is_not_recorded_is_never_past_the_day_limit(): void
+    {
+        $this->logRun('digest', cost: '1000');
+        config(['magic-starter.features' => [Features::aiTasks()]]);
+
+        $this->assertFalse($this->isPastDayLimit());
+
+        config(['magic-starter.features' => [Features::aiTasks(), Features::aiRuns()]]);
+        $this->assertTrue($this->isPastDayLimit());
+
+        Schema::drop('ai_run_attempts');
+        Schema::drop('ai_runs');
+        $this->app->forgetInstance(AiTaskRunLog::class);
+
+        $this->assertFalse($this->isPastDayLimit());
+    }
+
+    public function test_a_database_that_fails_under_the_day_limit_is_not_hidden(): void
+    {
+        DB::connection()->beforeExecuting(static function (string $query): void {
+            if (str_contains($query, 'from "ai_runs"')) {
+                throw new PDOException('connection lost');
+            }
+        });
+
+        $this->expectException(PDOException::class);
+
+        $this->isPastDayLimit();
+    }
+
+    private function isPastDayLimit(string $key = 'digest'): bool
+    {
+        return app(ChecksAiTaskDayLimits::class)->isPastDayLimit($key);
     }
 
     private function resolve(): \AnilcanCakir\MagicStarter\Support\AiTasks\ResolvedAiTaskSettings
