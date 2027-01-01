@@ -9,6 +9,7 @@ use AnilcanCakir\MagicStarter\Enums\AiCostSource;
 use AnilcanCakir\MagicStarter\Enums\AiPromptSource;
 use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreview;
 use AnilcanCakir\MagicStarter\Support\AiPrompts\PromptPreviewer;
@@ -78,6 +79,13 @@ class PromptPreviewerTest extends TestCase
         $this->app->instance(PreviewsPrompts::class, $this->host());
     }
 
+    protected function tearDown(): void
+    {
+        MagicStarter::keepAiRunTextsUsing(null);
+
+        parent::tearDown();
+    }
+
     public function test_the_host_gets_the_body_with_the_boundary_and_the_sample_input(): void
     {
         $preview = $this->preview($this->staff('a'));
@@ -108,6 +116,20 @@ class PromptPreviewerTest extends TestCase
         $this->assertSame('The answer.', $run->output);
         $this->assertSame('0.00042000', $run->cost_usd);
         $this->assertNotNull($run->duration_ms);
+    }
+
+    public function test_a_preview_of_a_feature_whose_texts_are_not_kept_is_masked(): void
+    {
+        MagicStarter::keepAiRunTextsUsing(static fn (string $feature): bool => $feature !== self::KEY);
+
+        $preview = $this->preview($this->staff('a'));
+
+        $run = AiRun::query()->sole();
+        $this->assertSame('The answer.', $preview->text);
+        $this->assertSame('[masked]', $run->input);
+        $this->assertSame('[masked]', $run->output);
+        $this->assertSame(self::BODY . "\n\n" . self::BOUNDARY, $run->instructions);
+        $this->assertSame('0.00042000', $run->cost_usd);
     }
 
     public function test_without_the_run_log_a_preview_answers_and_records_nothing(): void

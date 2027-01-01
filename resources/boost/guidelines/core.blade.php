@@ -121,6 +121,7 @@ Both are optional. Read `references/admin-panel.md` and `references/audit.md` of
 6. **Password reset URL**: the package sets it with `ResetPassword::createUrlUsing()` in its `boot()`. A second `createUrlUsing()` in the app replaces it without a warning, so set `magic-starter.frontend_url` instead.
 7. **Request user resolver**: a controller that issues a token and serializes the user in the same response has to set the user resolver itself; `AuthenticatesUsers::authenticatedResponse()` does it on both `$request` and `app('request')`.
 8. **Model config source order**: `userModel()` resolves `MagicStarter::useUserModel()`, then `magic-starter.models.user`, then `auth.providers.users.model`. The other models read only their own key, and a published `App\Models\Team`, `TeamUser` or `TeamInvitation` replaces the package default.
+9. **Personal texts in the AI run log**: the recorder stores prompts and answers, masking only secrets. Name the features whose texts may be kept with `MagicStarter::keepAiRunTextsUsing(fn (string $feature): bool => ...)` in a provider's `boot()`; `instructions` are always stored, so hand over the template.
 
 ### Overriding Actions
 

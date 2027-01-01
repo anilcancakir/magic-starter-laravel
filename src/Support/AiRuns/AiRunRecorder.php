@@ -6,6 +6,7 @@ use AnilcanCakir\MagicStarter\Contracts\DiscardsAiRuns;
 use AnilcanCakir\MagicStarter\Contracts\RecordsAiRuns;
 use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
 use AnilcanCakir\MagicStarter\Features;
+use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Models\AiRunAttempt;
 use Closure;
@@ -45,6 +46,11 @@ use Throwable;
  *   with a `[truncated N bytes]` marker. Masking comes before the cap, and the
  *   lookahead keeps a secret that crosses the cap whole while it is masked. In
  *   an array body (context, structured, tool calls) this applies to each string.
+ * - For a feature whose texts {@see MagicStarter::keepAiRunTextsUsing()} does not
+ *   keep, no body but the instructions is stored. The answer is taken when the run
+ *   opens and remembered until it is finished or discarded; for a run another
+ *   process opened it is asked again with the `feature` of the row. Whenever the
+ *   answer cannot be known, the texts are not stored.
  *
  * Bound as a singleton, so each table check costs one query per worker.
  */
@@ -54,6 +60,17 @@ class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
      * The cap when the published config leaves `max_body_bytes` out.
      */
     public const DEFAULT_MAX_BODY_BYTES = 262144;
+
+    /**
+     * Stored in place of each text the application does not let the log keep.
+     */
+    public const MASKED_TEXT = '[masked]';
+
+    /**
+     * How many open runs keep their answer in memory. A worker lives long and a run may never be finished; the
+     * answer of an older one is found again through its row.
+     */
+    public const REMEMBERED_RUNS = 256;
 
     /**
      * Text kept past the cap while masking, so a secret that starts before the
@@ -109,17 +126,32 @@ class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
      */
     private array $seenTables = [];
 
+    /**
+     * Whether the texts of an open run are kept, by its key, oldest first; see {@see self::REMEMBERED_RUNS}.
+     *
+     * @var array<int|string, bool>
+     */
+    private array $keptTexts = [];
+
     public function start(AiRunStart $start): int|string|null
     {
         if (! Features::hasAiRunFeatures()) {
             return null;
         }
 
-        return $this->insert([
-            ...$this->opening($start),
+        $keeps = $this->keepsTexts($this->feature($start));
+
+        $run = $this->insert([
+            ...$this->opening($start, $keeps),
             'status' => AiRunStatus::RUNNING,
             'started_at' => now(),
         ]);
+
+        if ($run !== null) {
+            $this->remember($run, $keeps);
+        }
+
+        return $run;
     }
 
     public function hit(AiRunStart $start, int|string $sourceRunId): int|string|null
@@ -132,7 +164,7 @@ class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
         // the decimal column's zero and no cost source, which AiRun::foldAttempts() also answers
         // for a run with no attempts.
         return $this->insert([
-            ...$this->opening($start),
+            ...$this->opening($start, $this->keepsTexts($this->feature($start))),
             'status' => AiRunStatus::CACHE_HIT,
             'source_run_id' => $sourceRunId,
             'input_tokens' => 0,
@@ -155,6 +187,7 @@ class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
         }
 
         $masker = SecretMasker::fromConfig();
+        $keeps = $this->keepsTextsOf($run);
 
         $attributes = [
             'ai_run_id' => $run,
@@ -173,8 +206,8 @@ class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
             'cost_usd' => $attempt->costUsd,
             'cost_source' => $attempt->costSource,
             'duration_ms' => $attempt->durationMs,
-            'tool_calls' => $this->toolCalls($masker, $attempt->toolCalls),
-            'error_message' => $this->body($masker, $attempt->errorMessage),
+            'tool_calls' => $this->toolCalls($masker, $keeps, $attempt->toolCalls),
+            'error_message' => $this->text($masker, $keeps, $attempt->errorMessage),
             'started_at' => $attempt->startedAt,
             'finished_at' => now(),
         ];
@@ -192,14 +225,16 @@ class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
         }
 
         $masker = SecretMasker::fromConfig();
+        $keeps = $this->keepsTextsOf($run);
+        unset($this->keptTexts[$run]);
 
         $closing = [
             'status' => $outcome->status,
             'duration_ms' => $outcome->durationMs,
             'error_class' => $this->meta('error_class', $outcome->errorClass),
-            'output' => $this->body($masker, $outcome->output),
-            'structured' => $this->body($masker, $outcome->structured),
-            'error_message' => $this->body($masker, $outcome->errorMessage),
+            'output' => $this->text($masker, $keeps, $outcome->output),
+            'structured' => $keeps ? $this->body($masker, $outcome->structured) : null,
+            'error_message' => $this->text($masker, $keeps, $outcome->errorMessage),
             'finished_at' => now(),
         ];
 
@@ -229,6 +264,8 @@ class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
             return;
         }
 
+        unset($this->keptTexts[$run]);
+
         $this->write(self::RUNS, static fn () => AiRun::query()->whereKey($run)->delete(), [
             'run' => $run,
         ]);
@@ -239,7 +276,7 @@ class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
      *
      * @return array<string, mixed>
      */
-    private function opening(AiRunStart $start): array
+    private function opening(AiRunStart $start, bool $keeps): array
     {
         $masker = SecretMasker::fromConfig();
 
@@ -247,17 +284,112 @@ class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
             'team_id' => $this->meta('team_id', $start->teamId),
             'subject_type' => $this->meta('subject_type', $start->subjectType),
             'subject_id' => $this->meta('subject_id', $start->subjectId),
-            'feature' => (string) $this->meta('feature', $start->feature),
+            'feature' => $this->feature($start),
             'source' => $start->source,
             'prompt_hash' => $this->meta('prompt_hash', $start->promptHash),
             ...$this->laterColumn('settings_hash', $start->settingsHash),
             ...$this->laterColumn('started_by', $start->startedBy),
             'model' => $this->meta('model', $start->model),
             'instructions' => $this->body($masker, $start->instructions),
-            'input' => $this->body($masker, $start->input),
-            'context' => $this->body($masker, $start->context),
+            'input' => $this->text($masker, $keeps, $start->input),
+            'context' => $keeps ? $this->body($masker, $start->context) : [],
             'tools' => $this->storable($start->tools, PHP_INT_MAX),
         ];
+    }
+
+    /**
+     * The feature as its column holds it, which is also the name the application's rule is asked with: a run
+     * another process opened offers no other.
+     */
+    private function feature(AiRunStart $start): string
+    {
+        return (string) $this->meta('feature', $start->feature);
+    }
+
+    /**
+     * Whether the application lets the log keep the texts of a feature. Only a true keeps them: a throw is
+     * reported and, like any other answer, stores none.
+     */
+    private function keepsTexts(string $feature): bool
+    {
+        $keeper = MagicStarter::aiRunTextsKeeper();
+
+        if ($keeper === null) {
+            return true;
+        }
+
+        try {
+            return $keeper($feature) === true;
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return false;
+        }
+    }
+
+    /**
+     * {@see self::keepsTexts()} for an open run, whose row is read once when this process did not open it.
+     */
+    private function keepsTextsOf(int|string $run): bool
+    {
+        if (isset($this->keptTexts[$run])) {
+            return $this->keptTexts[$run];
+        }
+
+        if (MagicStarter::aiRunTextsKeeper() === null) {
+            return true;
+        }
+
+        $feature = $this->storedFeature($run);
+
+        if ($feature === null) {
+            return false;
+        }
+
+        $keeps = $this->keepsTexts($feature);
+        $this->remember($run, $keeps);
+
+        return $keeps;
+    }
+
+    /**
+     * The `feature` on the run's row, or null when it cannot be read. In a transaction of its own for the
+     * reason {@see self::write()} has one.
+     */
+    private function storedFeature(int|string $run): ?string
+    {
+        if (! $this->tableExists(self::RUNS)) {
+            return null;
+        }
+
+        try {
+            return DB::transaction(static fn (): ?string => AiRun::query()->whereKey($run)->value('feature'));
+        } catch (PDOException $exception) {
+            Log::error('The feature of an AI run could not be read; its texts are not stored.', [
+                'run' => $run,
+                'table' => self::RUNS,
+                'exception' => $this->rootMessage($exception),
+            ]);
+
+            return null;
+        }
+    }
+
+    private function remember(int|string $run, bool $keeps): void
+    {
+        // Taken out first, so a key a rolled-back insert gave away counts as new.
+        unset($this->keptTexts[$run]);
+
+        if (MagicStarter::aiRunTextsKeeper() === null) {
+            return;
+        }
+
+        $this->keptTexts[$run] = $keeps;
+
+        // Not array_shift(), which would renumber integer keys.
+        if (count($this->keptTexts) > self::REMEMBERED_RUNS) {
+            unset($this->keptTexts[array_key_first($this->keptTexts)]);
+        }
     }
 
     /**
@@ -304,12 +436,12 @@ class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
      * @param  list<array{name: string, arguments: mixed, result: mixed}>  $calls
      * @return list<array{name: string, arguments: mixed, result: mixed}>
      */
-    private function toolCalls(SecretMasker $masker, array $calls): array
+    private function toolCalls(SecretMasker $masker, bool $keeps, array $calls): array
     {
         return array_map(fn (array $call): array => [
             'name' => $this->scrub($call['name']),
-            'arguments' => $this->body($masker, $call['arguments']),
-            'result' => $this->body($masker, $call['result']),
+            'arguments' => $this->text($masker, $keeps, $call['arguments']),
+            'result' => $this->text($masker, $keeps, $call['result']),
         ], $calls);
     }
 
@@ -323,6 +455,14 @@ class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
         }
 
         return mb_substr($this->scrub((string) $value), 0, self::WIDTHS[$column], 'UTF-8');
+    }
+
+    /**
+     * A body that may hold personal text: itself, or {@see self::MASKED_TEXT} when its run keeps none.
+     */
+    private function text(SecretMasker $masker, bool $keeps, mixed $body): mixed
+    {
+        return $keeps || $body === null ? $this->body($masker, $body) : self::MASKED_TEXT;
     }
 
     /**

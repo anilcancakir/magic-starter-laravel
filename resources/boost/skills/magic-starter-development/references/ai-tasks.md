@@ -14,6 +14,10 @@ One admin page per AI task: its prompt, model, switch, limits, schedule and runs
 
 `ResolvesAiTaskSettings::resolve($key)` answers `limits` (`maxSteps`, `maxTokens`, `maxRunCostUsd`, `maxDayCostUsd`; costs are decimal strings, null means no limit), `schedule`, `source`, `refused`. `spentToday($key)` answers today's cost from the run log (UTC day) or null. The package enforces no limit: check them before the call.
 
+## Personal texts in the run log
+
+When a feature's prompts or answers hold what a person wrote, set `MagicStarter::keepAiRunTextsUsing(fn (string $feature): bool => ...)` in a provider's `boot()`. For a feature it does not answer `true` for, the recorder stores `[masked]` instead of the input, output, error messages, tool arguments and results, and no context or structured answer. `instructions` are always kept: pass the template to `AiRunStart`, never a text with personal data rendered in. An app's own `RecordsAiRuns` is not covered, so do not replace the recorder to mask.
+
 ## Schedule
 
 `magic-starter:ai-tasks:run-due` is registered every minute by the package; only Laravel's scheduler has to run. It needs a shared cache store across servers.

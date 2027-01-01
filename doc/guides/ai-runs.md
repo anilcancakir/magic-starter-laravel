@@ -10,6 +10,7 @@ A record of every model call your application makes, one run per logical call an
 - [Recording a Cache Hit](#recording-a-cache-hit)
 - [Tokens and Cost](#tokens-and-cost)
 - [Masking](#masking)
+- [Personal Texts](#personal-texts)
 - [Pruning](#pruning)
 - [Admin Panel](#admin-panel)
 - [Related Documentation](#related-documentation)
@@ -21,6 +22,7 @@ A record of every model call your application makes, one run per logical call an
 |:-----|:------|
 | Feature | `Features::aiRuns()`, then `php artisan magic-starter:install --features=ai-runs` and `php artisan migrate`. |
 | Contract | `AnilcanCakir\MagicStarter\Contracts\RecordsAiRuns`; your code makes the call and hands it plain values. |
+| Personal texts | `MagicStarter::keepAiRunTextsUsing()` says, by feature, whose texts are stored; all of them without it. |
 | Retention | `ai_runs.retention_days`, 30 by default; the prune blanks bodies and keeps the metadata. |
 | Abandoned | `ai_runs.abandon_after_minutes`, 30 by default, closes a run that lost its caller. |
 | Prune | `php artisan magic-starter:ai-runs:prune`, hourly while the feature is on. |
@@ -271,6 +273,37 @@ Add your own through `extra_patterns` and `extra_keys`, which extend the default
 ```
 
 Each string is first cut to `max_body_bytes` plus 64 KiB, so masking a multi-megabyte body stays fast, then masked, then cut to `max_body_bytes` on a character boundary with a `[truncated N bytes]` marker that counts every byte missing from the original. Masking comes before the final cut, and the extra 64 KiB keeps a secret that crosses the cap whole while the patterns read it. In an array body this applies to each string in it.
+
+---
+
+<a name="personal-texts"></a>
+## Personal Texts
+
+Masking finds secrets, not what people write. To keep the texts of a feature out of the log, say so in a service provider's `boot()`:
+
+```php
+use AnilcanCakir\MagicStarter\MagicStarter;
+
+MagicStarter::keepAiRunTextsUsing(
+    fn (string $feature): bool => ! in_array($feature, ['diary.coach', 'photo.estimate'], true),
+);
+```
+
+The closure gets the run's `feature` as it is stored, cut to 100 characters, and answers whether its texts may be kept. For any answer but `true`:
+
+| Stored as | What |
+|:----------|:-----|
+| `[masked]` | `input`, `output`, `error_message` of the run and of each attempt, and the `arguments` and `result` of each tool call. A value you did not give stays `null`. |
+| Left out | `context` is `[]` and `structured` is `null`. |
+| As given | `instructions`, the names of the tools offered and called, `prompt_hash`, model, tokens, cost, times, statuses, `error_class`, `finish_reason`, and the team, the subject and the starter. |
+
+The instructions are kept, masked for secrets only, because they are your own wording. If you render personal data into them, hand the template to `AiRunStart` and not the rendered text.
+
+- Without a closure every text is stored, masked for secrets as above.
+- A closure that throws is reported, the texts are not stored and the call goes on.
+- The answer is taken in `start()` and kept in memory until `finish()`. When another process records the attempt or finishes the run, the recorder reads the run's `feature` once and asks again; a run it cannot read stores no text.
+- It covers every run the package's recorder writes: `start()`, `hit()`, `attempt()` and `finish()`, and with them the [prompt preview](ai-prompts.md#testing-an-unsaved-body). Your own `RecordsAiRuns` implementation is not covered.
+- Rows written before you set it keep their texts until the prune blanks them.
 
 ---
 

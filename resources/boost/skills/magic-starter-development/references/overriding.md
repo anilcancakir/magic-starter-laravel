@@ -4,7 +4,7 @@
 
 - `src/MagicStarterServiceProvider.php`: `register()` binds every contract to its default action
 - `src/Contracts/`: one interface per action; these are the override surface
-- `src/MagicStarter.php`: `useUserModel()`, `useTeamModel()`, `useMembershipModel()`, `useTeamInvitationModel()`, `ignoreRoutes()`, `serializeUserUsing()`, `useRegisterRules()`, `useProfileRules()`
+- `src/MagicStarter.php`: `useUserModel()`, `useTeamModel()`, `useMembershipModel()`, `useTeamInvitationModel()`, `ignoreRoutes()`, `serializeUserUsing()`, `useRegisterRules()`, `useProfileRules()`, `keepAiRunTextsUsing()`
 - `config/magic-starter.php`: feature flags, model classes, the identity strategy
 
 ## What to Watch For
