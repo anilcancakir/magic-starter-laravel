@@ -19,7 +19,8 @@ interface ChecksAiTaskDayLimits
      * spend is not recorded (the ai-runs feature off, or its table missing), so the limit holds only with the
      * run log. A run counts once it has finished: what an open one will cost is not in it.
      *
-     * A database failure while the spend is read propagates, as it does from `spentToday()`.
+     * A database failure while the spend is summed propagates, as it does from `spentToday()`. One that already
+     * stops the first check for the table is reported and counts as a missing table, so the answer is false.
      *
      * @throws InvalidArgumentException When no task is defined under the key.
      */

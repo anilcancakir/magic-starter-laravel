@@ -149,7 +149,7 @@ if (app(ChecksAiTaskDayLimits::class)->isPastDayLimit('digest.weekly')) {
 }
 ```
 
-`isPastDayLimit` is true once `spentToday` has reached `maxDayCostUsd`. It is false for a task without a day limit, and also while the spend is not recorded (the run log off, or its table missing), so the day limit needs the run log. A run counts once it has finished, so calls made side by side can together pass the limit. When the database fails while the spend is read, the exception reaches you. If you bind your own `ResolvesAiTaskSettings`, bind `ChecksAiTaskDayLimits` too: the package's answer reads its own resolver.
+`isPastDayLimit` is true once `spentToday` has reached `maxDayCostUsd`. It is false for a task without a day limit, and also while the spend is not recorded (the run log off, or its table missing), so the day limit needs the run log. A run counts once it has finished, so calls made side by side can together pass the limit. When the database fails while the spend is summed, the exception reaches you; when it fails already at the first look for the table, the failure is reported and the answer is false, as for a missing table. If you bind your own `ResolvesAiTaskSettings`, bind `ChecksAiTaskDayLimits` too: the package's answer reads its own resolver.
 
 Each stored value of staff is judged alone. One the task no longer accepts, such as a limit above a lowered cap, is ignored, named in `refused` and shown as not applied, and the code default answers for that value only. A refused limit never brings the code schedule back.
 

@@ -16,7 +16,7 @@ One admin page per AI task: its prompt, model, switch, limits, schedule and runs
 
 ## Personal texts in the run log
 
-When a feature's prompts or answers hold what a person wrote, set `MagicStarter::keepAiRunTextsUsing(fn (string $feature): bool => ...)` in a provider's `boot()`. For a feature it does not answer `true` for, the recorder stores `[masked]` instead of the input, output, error messages, tool arguments and results, and no context or structured answer. `instructions` are always kept: pass the template to `AiRunStart`, never a text with personal data rendered in. An app's own `RecordsAiRuns` is not covered, so do not replace the recorder to mask.
+When a feature's prompts or answers hold what a person wrote, set `MagicStarter::keepAiRunTextsUsing(fn (string $feature): bool => ...)` in a provider's `boot()`, as a list of the features whose texts may be kept (a prompt preview asks with the prompt's key, not the task's). For a feature it does not answer `true` for, the recorder stores `[masked]` instead of the input, output, error messages, tool arguments and results, and no context or structured answer. `instructions` are always kept: pass the template to `AiRunStart`, never a text with personal data rendered in. An app's own `RecordsAiRuns` is not covered, so do not replace the recorder to mask.
 
 ## Schedule
 

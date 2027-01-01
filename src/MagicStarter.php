@@ -590,8 +590,10 @@ class MagicStarter
      * Say whose texts the AI run log may keep, by the `feature` of the run.
      *
      * ```php
-     * MagicStarter::keepAiRunTextsUsing(fn (string $feature): bool => $feature !== 'diary.coach');
+     * MagicStarter::keepAiRunTextsUsing(fn (string $feature): bool => $feature === 'digest.weekly');
      * ```
+     *
+     * A prompt preview asks with the key of the prompt.
      *
      * For a feature it does not answer true for, {@see Support\AiRuns\AiRunRecorder} stores `[masked]` in place of
      * the input, the output, the error messages and the arguments and results of the tool calls, and leaves the

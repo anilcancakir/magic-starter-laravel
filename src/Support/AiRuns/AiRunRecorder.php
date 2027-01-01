@@ -52,7 +52,8 @@ use Throwable;
  *   process opened it is asked again with the `feature` of the row. Whenever the
  *   answer cannot be known, the texts are not stored.
  *
- * Bound as a singleton, so each table check costs one query per worker.
+ * Bound as a singleton, so each table check costs one query per worker. Both memories are by table and by run
+ * key alone: an application that switches databases within a worker forgets the instance at each switch.
  */
 class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
 {

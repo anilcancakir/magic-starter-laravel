@@ -279,15 +279,17 @@ Each string is first cut to `max_body_bytes` plus 64 KiB, so masking a multi-meg
 <a name="personal-texts"></a>
 ## Personal Texts
 
-Masking finds secrets, not what people write. To keep the texts of a feature out of the log, say so in a service provider's `boot()`:
+Masking finds secrets, not what people write. To keep them out of the log, name the features whose texts it may hold in a service provider's `boot()`:
 
 ```php
 use AnilcanCakir\MagicStarter\MagicStarter;
 
 MagicStarter::keepAiRunTextsUsing(
-    fn (string $feature): bool => ! in_array($feature, ['diary.coach', 'photo.estimate'], true),
+    fn (string $feature): bool => in_array($feature, ['digest.weekly', 'catalogue.research'], true),
 );
 ```
+
+A list of what may be kept is the safe way round: a feature you forget is masked. A prompt preview is recorded under the key of the prompt, which can differ from the task's key, so a list of what to mask has to name both.
 
 The closure gets the run's `feature` as it is stored, cut to 100 characters, and answers whether its texts may be kept. For any answer but `true`:
 
