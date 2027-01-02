@@ -227,6 +227,33 @@ class AiRunPictureTest extends TestCase
         AiRun::flushEventListeners();
     }
 
+    public function test_no_file_is_written_for_a_run_whose_row_is_gone(): void
+    {
+        $run = $this->recorder()->start(new AiRunStart(feature: 'meal.scan'));
+        AiRun::query()->whereKey($run)->delete();
+
+        $this->recorder()->finish($run, new AiRunOutcome(AiRunStatus::SUCCEEDED, pictures: [$this->picture()]));
+
+        $this->assertSame([], Storage::disk(self::DISK)->allFiles());
+    }
+
+    public function test_a_file_is_deleted_when_the_row_goes_while_it_is_written(): void
+    {
+        $disk = Mockery::mock(Filesystem::class);
+        $disk->shouldReceive('put')->once()->andReturnUsing(static function (): bool {
+            AiRun::query()->delete();
+
+            return true;
+        });
+        $disk->shouldReceive('delete')->once()->andReturnTrue();
+        Storage::set(self::DISK, $disk);
+
+        $run = $this->recorder()->start(new AiRunStart(feature: 'meal.scan', pictures: [$this->picture()]));
+
+        $this->assertNotNull($run);
+        $this->assertSame(0, AiRun::query()->count());
+    }
+
     public function test_a_host_rollback_leaves_no_file(): void
     {
         $this->rolledBack(function (): void {

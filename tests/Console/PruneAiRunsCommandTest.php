@@ -372,6 +372,23 @@ final class PruneAiRunsCommandTest extends TestCase
         Exceptions::assertReported(RuntimeException::class);
     }
 
+    public function test_a_row_that_goes_while_its_pictures_are_deleted_does_not_stop_the_prune(): void
+    {
+        $this->migratePictures();
+        $this->seedPicture($this->seedRun(daysOld: 31), 'gone');
+        $disk = Mockery::mock(Filesystem::class);
+        $disk->shouldReceive('delete')->once()->andReturnUsing(static function (): bool {
+            AiRun::query()->delete();
+
+            return true;
+        });
+        Storage::set('ai-pictures', $disk);
+
+        $this->artisan(PruneAiRunsCommand::NAME)
+            ->expectsOutputToContain('Deleted 1 AI run picture.')
+            ->assertSuccessful();
+    }
+
     public function test_it_is_scheduled_hourly_without_overlapping_while_the_feature_is_on(): void
     {
         Artisan::call('schedule:list');
