@@ -69,6 +69,7 @@ return [
         'output' => 'Çıktı',
         'structured' => 'Yapılandırılmış çıktı',
         'error_message' => 'Hata',
+        'pictures' => 'Görseller',
         'attempts' => 'Denemeler',
     ],
 

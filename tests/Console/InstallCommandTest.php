@@ -649,6 +649,12 @@ final class InstallCommandTest extends TestCase
         $this->assertCount(1, $runs);
         $this->assertCount(1, $attempts);
         $this->assertCount(1, glob(database_path('migrations/*_add_settings_hash_to_ai_runs_table.php')) ?: []);
+        $pictures = glob(database_path('migrations/*_add_pictures_to_ai_runs_table.php')) ?: [];
+        $this->assertCount(1, $pictures);
+        $this->assertTrue(
+            basename($runs[0]) < basename($pictures[0]),
+            'The pictures column is added to ai_runs, so the runs migration must be stamped first.',
+        );
         $this->assertTrue(
             basename($runs[0]) < basename($attempts[0]),
             'The attempts table points at ai_runs, so the runs migration must be stamped first.',

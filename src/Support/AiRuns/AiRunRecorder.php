@@ -10,6 +10,7 @@ use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Models\AiRunAttempt;
 use Closure;
+use Illuminate\Database\DatabaseTransactionsManager;
 use Illuminate\Database\DeadlockException;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\JsonEncodingException;
@@ -46,14 +47,19 @@ use Throwable;
  *   with a `[truncated N bytes]` marker. Masking comes before the cap, and the
  *   lookahead keeps a secret that crosses the cap whole while it is masked. In
  *   an array body (context, structured, tool calls) this applies to each string.
+ * - Pictures are files on `magic-starter.ai_runs.pictures.disk`, described by the `pictures` column. They are
+ *   written once the run row exists and deleted again when the column cannot be saved or a transaction the host
+ *   holds open rolls back. Any failure around them is reported and never thrown.
  * - For a feature whose texts {@see MagicStarter::keepAiRunTextsUsing()} does not
- *   keep, no body but the instructions is stored. The answer is taken when the run
+ *   keep, no body but the instructions is stored, and no picture. The answer is taken when the run
  *   opens and remembered until it is finished or discarded; for a run another
  *   process opened it is asked again with the `feature` of the row. Whenever the
  *   answer cannot be known, the texts are not stored.
  *
  * Bound as a singleton, so each table check costs one query per worker. Both memories are by table and by run
  * key alone: an application that switches databases within a worker forgets the instance at each switch.
+ *
+ * @phpstan-import-type AiRunPictureEntry from AiRun
  */
 class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
 {
@@ -150,6 +156,7 @@ class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
 
         if ($run !== null) {
             $this->remember($run, $keeps);
+            $this->storePictures($run, 'input', $start->pictures, $keeps);
         }
 
         return $run;
@@ -164,8 +171,10 @@ class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
         // A hit has no attempt to fold, so its zero spend is written here: every token column 0,
         // the decimal column's zero and no cost source, which AiRun::foldAttempts() also answers
         // for a run with no attempts.
-        return $this->insert([
-            ...$this->opening($start, $this->keepsTexts($this->feature($start))),
+        $keeps = $this->keepsTexts($this->feature($start));
+
+        $run = $this->insert([
+            ...$this->opening($start, $keeps),
             'status' => AiRunStatus::CACHE_HIT,
             'source_run_id' => $sourceRunId,
             'input_tokens' => 0,
@@ -179,6 +188,12 @@ class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
             'started_at' => now(),
             'finished_at' => now(),
         ]);
+
+        if ($run !== null) {
+            $this->storePictures($run, 'input', $start->pictures, $keeps);
+        }
+
+        return $run;
     }
 
     public function attempt(int|string|null $run, AiRunAttemptData $attempt): void
@@ -257,6 +272,8 @@ class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
         }, [
             'run' => $run,
         ]);
+
+        $this->storePictures($run, 'output', $outcome->pictures, $keeps);
     }
 
     public function discard(int|string|null $run): void
@@ -267,9 +284,127 @@ class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
 
         unset($this->keptTexts[$run]);
 
-        $this->write(self::RUNS, static fn () => AiRun::query()->whereKey($run)->delete(), [
+        $pictures = [];
+
+        $deleted = $this->write(self::RUNS, static function () use ($run, &$pictures): void {
+            $pictures = AiRun::query()->lockForUpdate()->find($run)?->storedPictures() ?? [];
+
+            AiRun::query()->whereKey($run)->delete();
+        }, [
             'run' => $run,
         ]);
+
+        // The delete fires no model event, and the files go only once the row is gone for good.
+        if ($deleted && $pictures !== []) {
+            DB::afterCommit(static fn () => AiRunPictureStore::deleteAll($pictures));
+        }
+    }
+
+    /**
+     * Write the pictures of one side and add them to the run's row, in that order: a file is part of no
+     * transaction, so it is written only for a row that exists and deleted again when the row cannot name it.
+     * Never throws.
+     *
+     * @param  'input'|'output'  $side
+     * @param  list<AiRunPicture>  $pictures
+     */
+    private function storePictures(int|string $run, string $side, array $pictures, bool $keeps): void
+    {
+        $disk = AiRunPictureStore::disk();
+
+        if ($pictures === [] || ! $keeps || $disk === null || ! $this->columnExists('pictures')) {
+            return;
+        }
+
+        $written = [];
+        $saved = false;
+
+        try {
+            $room = $this->pictureRoom($run, $side);
+            $written = AiRunPictureStore::put($disk, $run, $side, $pictures, $room);
+            $saved = $written !== [] && $this->appendPictures($run, $written);
+        } catch (Throwable $exception) {
+            report($exception);
+        }
+
+        if (! $saved) {
+            AiRunPictureStore::deleteAll($written);
+
+            return;
+        }
+
+        $this->deleteOnRollBack($written);
+    }
+
+    /**
+     * How many more pictures the run takes on this side: none when its row is not there to name them.
+     */
+    private function pictureRoom(int|string $run, string $side): int
+    {
+        $room = 0;
+
+        $this->write(self::RUNS, static function () use ($run, $side, &$room): void {
+            $row = AiRun::query()->find($run);
+
+            if ($row === null) {
+                return;
+            }
+
+            $held = array_filter($row->storedPictures(), static fn (array $picture): bool => $picture['side'] === $side);
+            $room = AiRunPictureStore::maxCount() - count($held);
+        }, [
+            'run' => $run,
+        ]);
+
+        return $room;
+    }
+
+    /**
+     * Add the entries to those the row holds, and say whether they were saved.
+     *
+     * @param  list<AiRunPictureEntry>  $written
+     */
+    private function appendPictures(int|string $run, array $written): bool
+    {
+        $found = false;
+
+        $saved = $this->write(self::RUNS, static function () use ($run, $written, &$found): void {
+            // Locked, since the prune rewrites the same column.
+            $row = AiRun::query()->lockForUpdate()->find($run);
+
+            if ($row === null) {
+                return;
+            }
+
+            $found = $row->fill([
+                'pictures' => [...$row->storedPictures(), ...$written],
+            ])->save();
+        }, [
+            'run' => $run,
+        ]);
+
+        return $saved && $found;
+    }
+
+    /**
+     * Delete the files if the host's transaction rolls back. `DB::afterRollBack()` alone registers on the
+     * innermost level, and Laravel drops the callbacks of a savepoint that committed before an outer rollback,
+     * so every open level gets one; deleting twice is harmless.
+     *
+     * @param  list<AiRunPictureEntry>  $written
+     */
+    private function deleteOnRollBack(array $written): void
+    {
+        $connection = DB::connection()->getName();
+
+        /** @var DatabaseTransactionsManager $transactions */
+        $transactions = app('db.transactions');
+
+        foreach ($transactions->getPendingTransactions() as $transaction) {
+            if ($transaction->connection === $connection) {
+                $transaction->addCallbackForRollback(static fn () => AiRunPictureStore::deleteAll($written));
+            }
+        }
     }
 
     /**

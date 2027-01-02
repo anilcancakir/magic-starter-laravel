@@ -5,6 +5,7 @@ namespace AnilcanCakir\MagicStarter\Console;
 use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
 use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Models\AiRunAttempt;
+use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunPictureStore;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -14,7 +15,7 @@ use Illuminate\Support\Str;
 
 /**
  * Blanks the bodies of the AI runs and attempts older than
- * `magic-starter.ai_runs.retention_days` and closes the runs that never finished.
+ * `magic-starter.ai_runs.retention_days`, deletes their pictures and closes the runs that never finished.
  *
  * A row is never deleted and its metadata (feature, status, usage, cost,
  * durations, timestamps) is never touched: the pass only nulls the body columns
@@ -23,6 +24,10 @@ use Illuminate\Support\Str;
  * has lost its caller and becomes `abandoned`, with its provider, model, usage
  * and cost folded from its attempts exactly as `finish()` would have, so its
  * spend still counts in every total.
+ *
+ * The pictures of a run go in a pass of their own, whatever `bodies_pruned_at` says: all of them once the
+ * bodies are due, and each one earlier when its own expiry passed. An entry leaves the row only once its file
+ * is gone, so a disk that fails is asked again by the next prune.
  *
  * The body pass writes in chunks of {@see self::CHUNK_SIZE} keys, so a log that
  * has grown for months is not rewritten by one statement that holds a table
@@ -70,7 +75,7 @@ class PruneAiRunsCommand extends Command
     /**
      * @var string
      */
-    protected $description = 'Blank the bodies of old AI runs and close the runs that never finished';
+    protected $description = 'Blank the bodies of old AI runs, delete their pictures and close the runs that never finished';
 
     /**
      * Blank the old bodies, close the abandoned runs and print how many of each.
@@ -98,7 +103,12 @@ class PruneAiRunsCommand extends Command
             $this->blankBodies($attempts, self::ATTEMPT_BODIES, $cutoff, $now, 'AI run attempt', $days);
         }
 
-        // 3. A run whose caller died stays `running` forever unless it is closed here.
+        // 3. Pictures are files, so they cannot go in the update that blanks the bodies.
+        if ($hasRuns) {
+            $this->prunePictures($runs, $cutoff, $now);
+        }
+
+        // 4. A run whose caller died stays `running` forever unless it is closed here.
         if ($hasRuns) {
             $this->abandonStaleRuns($now, $hasAttempts);
         }
@@ -156,6 +166,74 @@ class PruneAiRunsCommand extends Command
             Str::plural($label, $blanked),
             $days,
         ));
+    }
+
+    /**
+     * Delete the files of the pictures that are due and take their entries out of the rows.
+     */
+    private function prunePictures(AiRun $runs, Carbon $cutoff, Carbon $now): void
+    {
+        if (! $runs->getConnection()->getSchemaBuilder()->hasColumn($runs->getTable(), 'pictures')) {
+            return;
+        }
+
+        $deleted = 0;
+
+        AiRun::query()
+            ->select([$runs->getKeyName(), 'created_at', 'pictures'])
+            ->whereNotNull('pictures')
+            ->chunkById(self::CHUNK_SIZE, function (Collection $chunk) use ($cutoff, $now, &$deleted): void {
+                foreach ($chunk as $run) {
+                    $due = $run->created_at?->lt($cutoff) === true;
+                    $gone = [];
+
+                    foreach ($run->storedPictures() as $picture) {
+                        $expired = $picture['expires_at'] !== null && $now->gte(Carbon::parse($picture['expires_at']));
+
+                        if (($due || $expired) && AiRunPictureStore::delete($picture)) {
+                            $gone[] = $picture['id'];
+                        }
+                    }
+
+                    if ($gone !== []) {
+                        $this->forgetPictures($run, $gone);
+                        $deleted += count($gone);
+                    }
+                }
+            });
+
+        $this->components->info(sprintf(
+            'Deleted %d AI run %s.',
+            $deleted,
+            Str::plural('picture', $deleted),
+        ));
+    }
+
+    /**
+     * Take the named entries out of the run's row, read again under a lock: `finish()` may have added some
+     * meanwhile. `updated_at` stays what the recorder wrote.
+     *
+     * @param  list<string>  $ids
+     */
+    private function forgetPictures(AiRun $run, array $ids): void
+    {
+        $run->getConnection()->transaction(static function () use ($run, $ids): void {
+            $fresh = AiRun::query()->lockForUpdate()->find($run->getKey());
+
+            if ($fresh === null) {
+                return;
+            }
+
+            $left = array_values(array_filter(
+                $fresh->storedPictures(),
+                static fn (array $picture): bool => ! in_array($picture['id'], $ids, true),
+            ));
+
+            $fresh->timestamps = false;
+            $fresh->fill([
+                'pictures' => $left === [] ? null : $left,
+            ])->save();
+        });
     }
 
     /**

@@ -1939,12 +1939,22 @@ return [
     | replaced, in an array and written as `key: value` or `key=value` text,
     | matched case-insensitively.
     |
+    | `pictures` keeps the pictures a host hands to the recorder. `disk` names a
+    | private disk of `config/filesystems.php`; while it is null, the default,
+    | pictures are dropped. `max_bytes` caps one picture (5 MiB) and
+    | `max_count` the pictures of one run on one side, input or output (8).
+    |
     */
 
     'ai_runs' => [
         'retention_days' => 30,
         'abandon_after_minutes' => 30,
         'max_body_bytes' => 262144,
+        'pictures' => [
+            'disk' => null,
+            'max_bytes' => 5242880,
+            'max_count' => 8,
+        ],
         'mask' => [
             'extra_patterns' => [],
             'extra_keys' => [],

@@ -260,6 +260,7 @@ class InstallCommand extends Command
             'create_ai_run_attempts_table.php',
             'add_settings_hash_to_ai_runs_table.php',
             'add_started_by_to_ai_runs_table.php',
+            'add_pictures_to_ai_runs_table.php',
         ],
         'ai-prompts' => [
             'create_ai_prompt_overrides_table.php',

@@ -25,6 +25,11 @@ use Illuminate\Support\Carbon;
  * relations then read null. `cost_usd` reads back as a decimal string, never a
  * float, to keep eight places exact.
  *
+ * `expires_at` of a picture is an ISO 8601 time, and null keeps it as long as the bodies.
+ *
+ * @phpstan-type AiRunPictureEntry array{id: string, side: 'input'|'output', disk: string, path: string, mime: string,
+ *                                      label: string|null, size: int, expires_at: string|null}
+ *
  * @property string|int $id
  * @property string|null $team_id
  * @property string|null $subject_type
@@ -60,6 +65,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property string|null $started_by
+ * @property list<AiRunPictureEntry>|null $pictures
  * @property-read Model|null $team
  * @property-read Model|null $subject
  * @property-read AiRun|null $sourceRun
@@ -105,6 +111,7 @@ class AiRun extends Model
         'bodies_pruned_at',
         'started_at',
         'finished_at',
+        'pictures',
     ];
 
     /**
@@ -121,11 +128,25 @@ class AiRun extends Model
             'context' => 'array',
             'tools' => 'array',
             'structured' => 'array',
+            'pictures' => 'array',
             'cost_usd' => 'decimal:8',
             'bodies_pruned_at' => 'datetime',
             'started_at' => 'datetime',
             'finished_at' => 'datetime',
         ];
+    }
+
+    /**
+     * The pictures stored with the run, or none for a run without any and for an application that has not run
+     * the migration of the `pictures` column.
+     *
+     * @return list<AiRunPictureEntry>
+     */
+    public function storedPictures(): array
+    {
+        $pictures = array_key_exists('pictures', $this->getAttributes()) ? $this->getAttribute('pictures') : null;
+
+        return is_array($pictures) ? array_values($pictures) : [];
     }
 
     /**

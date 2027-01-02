@@ -12,6 +12,7 @@ use AnilcanCakir\MagicStarter\Filament\Widgets\HorizonStatusWidget;
 use AnilcanCakir\MagicStarter\Filament\Widgets\PulseSummaryWidget;
 use AnilcanCakir\MagicStarter\Filament\Widgets\StarterStatsWidget;
 use AnilcanCakir\MagicStarter\Filament\Widgets\SupportResolutionWidget;
+use AnilcanCakir\MagicStarter\Http\Controllers\Admin\AiRunPicturePanelController;
 use AnilcanCakir\MagicStarter\Http\Controllers\Admin\SupportAttachmentPanelController;
 use AnilcanCakir\MagicStarter\MagicStarter;
 use Closure;
@@ -334,7 +335,17 @@ class MagicStarterPlugin implements Plugin
         // 4. The operations tools the app opted into.
         $this->registerOperations($panel);
 
-        // 5. Staff read support files through the panel session, never a signed url.
+        // 5. Staff read the pictures of an AI run through the panel session, on the same terms.
+        if ($this->resourceFor('ai_runs') !== null) {
+            $panel->authenticatedRoutes(static function (): void {
+                Route::get(
+                    'magic-starter/ai-run-pictures/{run}/{picture}',
+                    [AiRunPicturePanelController::class, 'show'],
+                )->name('magic-starter.ai-run-picture');
+            });
+        }
+
+        // 6. Staff read support files through the panel session, never a signed url.
         if (Features::hasSupportFeatures()) {
             $panel->authenticatedRoutes(static function (): void {
                 Route::get(

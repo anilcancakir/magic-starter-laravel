@@ -19,6 +19,7 @@ final readonly class AiRunOutcome
     /**
      * @param  array<array-key, mixed>|null  $structured  The decoded structured answer, when the call asked for one.
      * @param  int|null  $durationMs  Wall time of the whole run, every attempt and wait included.
+     * @param  list<AiRunPicture>  $pictures  The pictures the model made.
      *
      * @throws InvalidArgumentException when the status is neither SUCCEEDED nor FAILED
      */
@@ -29,6 +30,7 @@ final readonly class AiRunOutcome
         public ?string $errorClass = null,
         public ?string $errorMessage = null,
         public ?int $durationMs = null,
+        public array $pictures = [],
     ) {
         if ($status !== AiRunStatus::SUCCEEDED && $status !== AiRunStatus::FAILED) {
             throw new InvalidArgumentException('A run either succeeded or failed.');

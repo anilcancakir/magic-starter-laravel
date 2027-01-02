@@ -25,6 +25,7 @@ final readonly class AiRunStart
      * @param  string|null  $settingsHash  The `hash` of the resolved model settings the call is made with.
      * @param  int|string|null  $startedBy  The key of the staff member who started the work by hand; an integer or
      *                                      a UUID key.
+     * @param  list<AiRunPicture>  $pictures  The pictures sent to the model.
      */
     public function __construct(
         public string $feature,
@@ -40,5 +41,6 @@ final readonly class AiRunStart
         public array $tools = [],
         public ?string $settingsHash = null,
         public int|string|null $startedBy = null,
+        public array $pictures = [],
     ) {}
 }
