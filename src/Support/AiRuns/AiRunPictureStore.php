@@ -26,6 +26,16 @@ final class AiRunPictureStore
     private const LABEL_WIDTH = 100;
 
     /**
+     * A century: a larger `keepFor` would overflow into the past and delete the picture at once.
+     */
+    private const MAX_KEEP_HOURS = 876600;
+
+    /**
+     * Shorter than any image, and the sniffer raises a notice on a string it cannot read a header from.
+     */
+    private const MIN_BYTES = 12;
+
+    /**
      * The types kept, as read from the bytes, with the extension each is stored under.
      */
     private const EXTENSIONS = [
@@ -71,7 +81,7 @@ final class AiRunPictureStore
                 break;
             }
 
-            if (strlen($picture->bytes) > $maxBytes) {
+            if (strlen($picture->bytes) < self::MIN_BYTES || strlen($picture->bytes) > $maxBytes) {
                 continue;
             }
 
@@ -103,7 +113,7 @@ final class AiRunPictureStore
                 'size' => strlen($picture->bytes),
                 'expires_at' => $picture->keepFor === null
                     ? null
-                    : now()->addHours($picture->keepFor)->toIso8601String(),
+                    : now()->addHours(min($picture->keepFor, self::MAX_KEEP_HOURS))->toIso8601String(),
             ];
         }
 
@@ -119,7 +129,7 @@ final class AiRunPictureStore
     {
         try {
             if (! Storage::disk($picture['disk'])->delete($picture['path'])) {
-                throw new RuntimeException("The AI run picture disk [{$picture['disk']}] refused a delete.");
+                throw new RuntimeException("The AI run picture disk [{$picture['disk']}] refused to delete [{$picture['path']}].");
             }
         } catch (Throwable $exception) {
             report($exception);

@@ -103,14 +103,15 @@ class PruneAiRunsCommand extends Command
             $this->blankBodies($attempts, self::ATTEMPT_BODIES, $cutoff, $now, 'AI run attempt', $days);
         }
 
-        // 3. Pictures are files, so they cannot go in the update that blanks the bodies.
-        if ($hasRuns) {
-            $this->prunePictures($runs, $cutoff, $now);
-        }
-
-        // 4. A run whose caller died stays `running` forever unless it is closed here.
+        // 3. A run whose caller died stays `running` forever unless it is closed here.
         if ($hasRuns) {
             $this->abandonStaleRuns($now, $hasAttempts);
+        }
+
+        // 4. Pictures are files, so they cannot go in the update that blanks the bodies. Last, so a row it cannot
+        //    lock does not keep the stale runs open.
+        if ($hasRuns) {
+            $this->prunePictures($runs, $cutoff, $now);
         }
 
         return self::SUCCESS;

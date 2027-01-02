@@ -12,9 +12,12 @@ use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunOutcome;
 use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunPicture;
 use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunStart;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\ConcreteAdminUser;
+use AnilcanCakir\MagicStarter\Tests\Fixtures\Filament\ClosedAiRunResource;
 use AnilcanCakir\MagicStarter\Tests\Fixtures\Filament\HidingAiRunResource;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
+use InvalidArgumentException;
 use Livewire\Livewire;
 
 /**
@@ -120,6 +123,41 @@ class AiRunPictureResourceTest extends FilamentTestCase
         MagicStarterPlugin::get()->resource('ai_runs', HidingAiRunResource::class);
 
         $this->actingAs($staff)->get($this->url($run, $picture['id']))->assertForbidden();
+    }
+
+    public function test_staff_the_resource_keeps_out_altogether_are_refused(): void
+    {
+        $run = $this->run_();
+        $picture = AiRun::query()->findOrFail($run)->storedPictures()[0];
+        $staff = $this->staff();
+        MagicStarterPlugin::get()->resource('ai_runs', ClosedAiRunResource::class);
+
+        $this->actingAs($staff)->get($this->url($run, $picture['id']))->assertForbidden();
+    }
+
+    public function test_a_picture_on_a_disk_that_is_no_longer_configured_is_not_found(): void
+    {
+        Exceptions::fake();
+        $run = $this->run_();
+        $record = AiRun::query()->findOrFail($run);
+        $record->pictures = [['disk' => 'removed-disk'] + $record->storedPictures()[0]];
+        $record->save();
+
+        $this->actingAs($this->staff())
+            ->get($this->url($run, $record->storedPictures()[0]['id']))
+            ->assertNotFound();
+        Exceptions::assertReported(InvalidArgumentException::class);
+    }
+
+    public function test_the_page_shows_no_section_while_the_plugin_mounts_no_run_log(): void
+    {
+        $run = $this->run_();
+        MagicStarterPlugin::get()->withoutResources(['ai_runs']);
+
+        Livewire::actingAs($this->staff())
+            ->test(ViewAiRun::class, ['record' => $run])
+            ->assertDontSee('Pictures')
+            ->assertSee('Bodies');
     }
 
     public function test_a_picture_that_is_gone_or_belongs_to_another_run_is_not_found(): void

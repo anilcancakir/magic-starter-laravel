@@ -266,9 +266,10 @@ You decide which pictures you hand over: the package neither knows nor asks what
 
 - Only jpeg, png, webp and gif are kept, judged by the bytes and never by the mime type you give. Anything else is dropped without an error, as is a picture over `max_bytes` or past `max_count`.
 - A feature whose [texts are not kept](#personal-texts) stores no picture either.
-- Each file is stored under `magic-starter/ai-runs/{run}/` with a random name, and the run's `pictures` column keeps its disk, path, type, side, label, size and expiry. A file is read and deleted from the disk it was written to, also after you change or empty the setting.
+- Each file is stored under `magic-starter/ai-runs/{run}/` with a random name, and the run's `pictures` column keeps its disk, path, type, side, label, size and expiry. A file is read and deleted from the disk it was written to, also after you change or empty the setting. Keep that disk configured until its pictures are pruned.
 - A disk that fails is reported and never fails your call. The files are deleted again when the column cannot be saved, or when a transaction you hold open rolls back.
 - The prune deletes them: see [Pruning](#pruning). `discard()` deletes them with the run. If you delete `ai_runs` rows yourself, delete their files first: the package hears of no such delete.
+- Nothing looks for files without a row. One can stay behind when a worker dies between the write and the save, when the `COMMIT` itself fails, or when the disk refuses the delete after a rollback or a `discard()` (the reported message names the path). If that matters to you, also give the disk a lifecycle rule that expires `magic-starter/ai-runs/`.
 
 ---
 
@@ -385,7 +386,7 @@ A table that does not exist is skipped, since the command can run before the mig
 With the [admin panel](../basics/admin-panel.md) installed and the feature on, the plugin adds two parts behind the panel's own access gate:
 
 - **`AiRunResource`**, a read-only list and view of every run: started time, feature, status, prompt source, team, provider, model, attempts, tokens, cost and duration, with filters for feature, status, prompt source, team and a started date range. Statuses and sources use translated labels (`admin_ai.statuses.*` and `admin_ai.sources.*`, English and Turkish). A run is a reading of what a call did, so there is no create, edit or delete.
-- **Pictures** on a run's page, above the bodies, input and output apart: a thumbnail of each with its label and size, opening in full size. The section shows only while the run has some. The file is streamed by an authenticated panel route to staff who pass `canAccessPanel()` and whom the resource lets `view` the run; override `canView()` on your own resource to narrow that. There is no public or signed URL.
+- **Pictures** on a run's page, above the bodies, input and output apart: a thumbnail of each with its label and size, opening in full size. The section shows only while the run has some. The file is streamed by an authenticated panel route to staff who pass `canAccessPanel()` and whom the resource lets in (`canAccess()`) and `view` the run (`canView()`). A resource of your own that narrows `canView()` also names its own page classes in `getPages()`, or the run's page keeps asking the package's resource. There is no public or signed URL.
 - **`AiRunStatsWidget`**, on the dashboard: for the last 7 and 30 days, the run count, the failed share, the cost and the cache hit rate. It does not poll; reload the page for fresh figures. The rate is `cache_read_tokens` over `input_tokens`, taken only over the runs that reported both figures; with no such run, or no run at all for the failed share, it shows a dash. A [prompt preview](ai-prompts.md#testing-an-unsaved-body) serves no user and counts in none of these figures; what previews cost is written under the cost of a window that had any.
 
 The resource is registered under the key `ai_runs`, so `MagicStarterPlugin::make()->withoutResources(['ai_runs'])` drops it like any other.

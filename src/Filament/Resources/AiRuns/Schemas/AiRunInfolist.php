@@ -324,7 +324,9 @@ final class AiRunInfolist
         return Section::make(__('magic-starter::admin_ai.view.pictures'))
             ->columnSpanFull()
             ->collapsible()
-            ->visible(static fn (AiRun $record): bool => $record->storedPictures() !== [])
+            // The route that serves them is mounted with the plugin's own run log.
+            ->visible(static fn (AiRun $record): bool => $record->storedPictures() !== []
+                && MagicStarterPlugin::get()->resourceFor('ai_runs') !== null)
             ->schema([
                 AiRunPicturesEntry::make('pictures')
                     ->hiddenLabel()

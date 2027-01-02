@@ -108,7 +108,11 @@ class AiRunPictureTest extends TestCase
 
     public function test_the_type_is_read_from_the_bytes_and_anything_else_is_dropped(): void
     {
+        Exceptions::fake();
+
         $run = $this->recorder()->start(new AiRunStart(feature: 'meal.scan', pictures: [
+            new AiRunPicture('', 'image/png'),
+            new AiRunPicture('GIF', 'image/gif'),
             new AiRunPicture('not a picture', 'image/png', label: 'Text'),
             new AiRunPicture('<svg xmlns="http://www.w3.org/2000/svg"/>', 'image/png'),
             new AiRunPicture(self::image('gif'), 'image/png'),
@@ -117,6 +121,7 @@ class AiRunPictureTest extends TestCase
 
         $this->assertSame(['image/gif', 'image/webp'], array_column($this->pictures($run), 'mime'));
         $this->assertCount(2, Storage::disk(self::DISK)->allFiles());
+        Exceptions::assertNothingReported();
     }
 
     public function test_a_picture_over_the_size_and_pictures_over_the_count_per_side_are_dropped(): void
@@ -287,6 +292,35 @@ class AiRunPictureTest extends TestCase
 
         $this->assertNull(AiRun::query()->find($run));
         $this->assertSame([], Storage::disk(self::DISK)->allFiles());
+    }
+
+    public function test_a_discard_waits_for_its_own_connection_and_no_other(): void
+    {
+        config(['database.connections.other' => ['driver' => 'sqlite', 'database' => ':memory:']]);
+        $recorder = $this->recorder();
+        $this->assertInstanceOf(DiscardsAiRuns::class, $recorder);
+        $run = $recorder->start(new AiRunStart(feature: 'meal.scan', pictures: [$this->picture()]));
+
+        $this->rolledBack(static function () use ($recorder, $run): void {
+            DB::connection('other')->transaction(static fn () => $recorder->discard($run));
+        });
+
+        $this->assertCount(1, Storage::disk(self::DISK)->allFiles(), 'The row came back, so its file stays.');
+
+        DB::connection('other')->beginTransaction();
+        $recorder->discard($run);
+        DB::connection('other')->rollBack();
+
+        $this->assertSame([], Storage::disk(self::DISK)->allFiles());
+    }
+
+    public function test_a_picture_kept_for_ever_by_a_huge_number_of_hours_does_not_expire(): void
+    {
+        $run = $this->recorder()->start(new AiRunStart(feature: 'meal.scan', pictures: [
+            new AiRunPicture(self::image('png'), 'image/png', keepFor: PHP_INT_MAX),
+        ]));
+
+        $this->assertTrue(Carbon::parse($this->pictures($run)[0]['expires_at'])->isFuture());
     }
 
     /**

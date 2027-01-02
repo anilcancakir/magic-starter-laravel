@@ -10,11 +10,13 @@ use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Models\AiRunAttempt;
 use Closure;
+use Illuminate\Database\DatabaseTransactionRecord;
 use Illuminate\Database\DatabaseTransactionsManager;
 use Illuminate\Database\DeadlockException;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\JsonEncodingException;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -296,7 +298,7 @@ class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
 
         // The delete fires no model event, and the files go only once the row is gone for good.
         if ($deleted && $pictures !== []) {
-            DB::afterCommit(static fn () => AiRunPictureStore::deleteAll($pictures));
+            $this->deleteOnCommit($pictures);
         }
     }
 
@@ -395,16 +397,48 @@ class AiRunRecorder implements DiscardsAiRuns, RecordsAiRuns
      */
     private function deleteOnRollBack(array $written): void
     {
+        foreach ($this->openTransactions() as $transaction) {
+            $transaction->addCallbackForRollback(static fn () => AiRunPictureStore::deleteAll($written));
+        }
+    }
+
+    /**
+     * Delete the files once the row's removal is committed, at once when no transaction holds it.
+     *
+     * @param  list<AiRunPictureEntry>  $pictures
+     */
+    private function deleteOnCommit(array $pictures): void
+    {
+        $delete = static fn () => AiRunPictureStore::deleteAll($pictures);
+        $transaction = $this->openTransactions()->last();
+
+        if ($transaction === null) {
+            $delete();
+
+            return;
+        }
+
+        $transaction->addCallback($delete);
+    }
+
+    /**
+     * The open transaction levels of the log's own connection, outermost first. `DB::afterCommit()` and
+     * `DB::afterRollBack()` take the innermost level of whichever connection, which need not be the row's.
+     *
+     * @return SupportCollection<int, DatabaseTransactionRecord>
+     */
+    private function openTransactions(): SupportCollection
+    {
         $connection = DB::connection()->getName();
 
         /** @var DatabaseTransactionsManager $transactions */
         $transactions = app('db.transactions');
 
-        foreach ($transactions->getPendingTransactions() as $transaction) {
-            if ($transaction->connection === $connection) {
-                $transaction->addCallbackForRollback(static fn () => AiRunPictureStore::deleteAll($written));
-            }
-        }
+        // Not getPendingTransactions(): under RefreshDatabase that holds the test's own wrapping transaction.
+        return $transactions->callbackApplicableTransactions()
+            ->filter(static fn (DatabaseTransactionRecord $transaction): bool => $transaction->connection
+                === $connection)
+            ->values();
     }
 
     /**
