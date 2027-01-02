@@ -378,6 +378,27 @@ class RemoteSwitchResourceTest extends FilamentTestCase
         $this->assertSame(RemoteSwitchState::OFF_FOR_PLATFORMS, $photos->refresh()->state);
     }
 
+    public function test_a_switch_that_left_the_target_state_meanwhile_is_refused_too(): void
+    {
+        $comments = $this->store('comments', RemoteSwitchState::ON);
+        $photos = $this->store('photo_upload', RemoteSwitchState::OFF);
+
+        $open = Livewire::actingAs($this->staff())->test(ListRemoteSwitches::class)
+            ->mountTableBulkAction('turnOff', [$comments, $photos]);
+
+        RemoteSwitch::query()->where('key', 'photo_upload')->sole()->update(['state' => RemoteSwitchState::ON]);
+
+        $open->callMountedTableBulkAction()->assertNotified(FilamentNotification::make()->danger()->title(
+            (string) __('magic-starter::admin_switches.bulk.refused', [
+                'switch' => 'Photo upload',
+                'reason' => (string) __('magic-starter::admin_switches.refusals.changed_since_loaded'),
+            ]),
+        ));
+
+        $this->assertSame(RemoteSwitchState::ON, $comments->refresh()->state);
+        $this->assertSame(RemoteSwitchState::ON, $photos->refresh()->state);
+    }
+
     public function test_the_confirmation_leaves_out_a_switch_that_keeps_its_state(): void
     {
         $photos = $this->store('photo_upload', RemoteSwitchState::ON);

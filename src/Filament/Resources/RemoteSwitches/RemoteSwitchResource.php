@@ -205,7 +205,7 @@ class RemoteSwitchResource extends MagicStarterResource
                 Hidden::make('loaded_rule_hashes'),
             ])
             ->fillForm(static fn (Collection $records): array => [
-                'loaded_rule_hashes' => static::changing($records, $target)->mapWithKeys(
+                'loaded_rule_hashes' => $records->mapWithKeys(
                     static fn (RemoteSwitch $record): array => [$record->key => $record->rule()->hash()],
                 )->all(),
             ])
@@ -213,8 +213,8 @@ class RemoteSwitchResource extends MagicStarterResource
             ->action(static function (array $data) use ($target, $text, $lang): void {
                 $actor = Filament::auth()->user() ?? throw new AuthenticationException;
 
-                // 1. The switches the confirmation named. The selection is filtered again on submit, so
-                //    one that left the filtered status meanwhile would be missing from it without a word.
+                // 1. The switches that were selected when the confirmation opened. The selection is filtered
+                //    again on submit, so one that left the filtered status would be missing without a word.
                 $hashes = $data['loaded_rule_hashes'] ?? [];
                 $changing = static::changing(
                     RemoteSwitch::query()->whereIn('key', array_map(strval(...), array_keys($hashes)))
