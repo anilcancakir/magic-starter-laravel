@@ -54,6 +54,30 @@ return [
         'create' => 'Bir özelliği kapat',
     ],
 
+    'bulk' => [
+        'turn_on' => [
+            'label' => 'Aç',
+            'heading' => 'Seçilen anahtarları aç',
+            'description' => 'Bütün istemciler için açılacak: :switches. Varsa platform veya derleme aralığı ile '
+                . 'neden temizlenir.',
+            'submit' => 'Aç',
+            'done' => ':count anahtar açıldı',
+            'unchanged' => 'Değişecek bir şey yok',
+            'unchanged_body' => 'Seçtiğin anahtarların hepsi zaten açık.',
+        ],
+        'turn_off' => [
+            'label' => 'Kapat',
+            'heading' => 'Seçilen anahtarları kapat',
+            'description' => 'Bütün istemciler için kapatılacak: :switches. Varsa platform veya derleme aralığı '
+                . 'ile neden silinir.',
+            'submit' => 'Kapat',
+            'done' => ':count anahtar kapatıldı',
+            'unchanged' => 'Değişecek bir şey yok',
+            'unchanged_body' => 'Seçtiğin anahtarların hepsi zaten herkes için kapalı.',
+        ],
+        'refused' => ':switch: :reason Seçilen anahtarların hiçbiri değiştirilmedi.',
+    ],
+
     'history' => [
         'title' => 'Geçmiş',
         'created_at' => 'Ne zaman',
