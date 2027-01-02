@@ -100,7 +100,7 @@ class AppServiceProvider extends ServiceProvider
 - [Support proposals](https://anilcancakir.com/magic-starter-laravel/docs/basics/support-proposals.md): subscription changes staff approve.
 - [Admin panel](https://anilcancakir.com/magic-starter-laravel/docs/basics/admin-panel.md): the Filament plugin, the gate, ejecting a resource.
 - [Audit trail](https://anilcancakir.com/magic-starter-laravel/docs/basics/audit.md): recording, redaction, pruning.
-- [AI run log](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-runs.md): recording model calls, cost, masking, personal texts, pruning.
+- [AI run log](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-runs.md): recording model calls, cost, pictures, masking, personal texts, pruning.
 - [AI prompt overrides](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-prompts.md): registering prompts and the admin workbench.
 - [AI model settings](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-models.md): registering tasks, choosing their model and limits, versions.
 - [AI tasks](https://anilcancakir.com/magic-starter-laravel/docs/guides/ai-tasks.md): one admin page per task, its limits, schedule and runs.

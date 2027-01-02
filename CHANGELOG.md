@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Upgrading
+
+- **Pictures of AI runs are off until you turn them on.** To use them, copy `vendor/anilcancakir/magic-starter-laravel/database/migrations/add_pictures_to_ai_runs_table.php` into `database/migrations/` under a timestamp later than your latest migration, run `php artisan migrate`, and set `magic-starter.ai_runs.pictures.disk` to a private disk. A published config needs the key added to its `ai_runs` block. Until both are done runs are recorded as before.
+
+### Added
+
+- **The pictures of an AI run are on its page.** `AiRunStart` and `AiRunOutcome` have an optional last argument `pictures`, a list of `AiRunPicture` (bytes, mime, label, `keepFor` hours): what went to the model and what it made. The recorder keeps real jpeg, png, webp and gif files on a private disk and deletes them when the host's transaction rolls back; the run's page shows them above the bodies to staff who may view the run, and the prune deletes them with the bodies or once `keepFor` ran out. A feature whose texts are not kept stores none. Hand over a person's own photo only when your privacy text covers it, and give it a short `keepFor`. (`src/Support/AiRuns/`, `src/Console/PruneAiRunsCommand.php`, `src/Filament/`, `doc/guides/ai-runs.md`)
+
 ## [1.19.0] - 2027-01-02
 
 ### Added

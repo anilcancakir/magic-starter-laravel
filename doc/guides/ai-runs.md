@@ -8,6 +8,7 @@ A record of every model call your application makes, one run per logical call an
 - [Configuration](#configuration)
 - [Recording a Run](#recording-a-run)
 - [Recording a Cache Hit](#recording-a-cache-hit)
+- [Pictures](#pictures)
 - [Tokens and Cost](#tokens-and-cost)
 - [Masking](#masking)
 - [Personal Texts](#personal-texts)
@@ -23,6 +24,7 @@ A record of every model call your application makes, one run per logical call an
 | Feature | `Features::aiRuns()`, then `php artisan magic-starter:install --features=ai-runs` and `php artisan migrate`. |
 | Contract | `AnilcanCakir\MagicStarter\Contracts\RecordsAiRuns`; your code makes the call and hands it plain values. |
 | Personal texts | `MagicStarter::keepAiRunTextsUsing()` says, by feature, whose texts are stored; all of them without it. |
+| Pictures | `ai_runs.pictures.disk` names a private disk; off while it is null, the default. |
 | Retention | `ai_runs.retention_days`, 30 by default; the prune blanks bodies and keeps the metadata. |
 | Abandoned | `ai_runs.abandon_after_minutes`, 30 by default, closes a run that lost its caller. |
 | Prune | `php artisan magic-starter:ai-runs:prune`, hourly while the feature is on. |
@@ -49,14 +51,14 @@ The package never calls a model and has no `laravel/ai` dependency. Your code ma
 ],
 ```
 
-Publish the migrations, `create_ai_runs_table.php`, `create_ai_run_attempts_table.php`, `add_settings_hash_to_ai_runs_table.php` and `add_started_by_to_ai_runs_table.php`, and run them in that order:
+Publish the migrations, `create_ai_runs_table.php`, `create_ai_run_attempts_table.php`, `add_settings_hash_to_ai_runs_table.php`, `add_started_by_to_ai_runs_table.php` and `add_pictures_to_ai_runs_table.php`, and run them in that order:
 
 ```bash
 php artisan magic-starter:install --features=ai-runs
 php artisan migrate
 ```
 
-The installer stamps the runs table first because the attempts table references it. A host that upgrades without migrating loses nothing: the recorder skips a missing table, records runs without the settings hash while that column is missing, and logs one warning per process for each.
+The installer stamps the runs table first because the attempts table references it. A host that upgrades without migrating loses nothing: the recorder skips a missing table, records runs without the settings hash or the pictures while a column is missing, and logs one warning per process for each.
 
 ---
 
@@ -68,10 +70,13 @@ The installer stamps the runs table first because the attempts table references 
 | `ai_runs.retention_days` | `30` | Days a run and its attempts keep their bodies before the prune blanks them; at least 1 |
 | `ai_runs.abandon_after_minutes` | `30` | Minutes after which a run still `running` is closed as `abandoned`; at least 1 |
 | `ai_runs.max_body_bytes` | `262144` | Bytes one stored string may hold; the rest is cut |
+| `ai_runs.pictures.disk` | `null` | A disk of `config/filesystems.php` for the [pictures](#pictures) of a run; null drops them |
+| `ai_runs.pictures.max_bytes` | `5242880` | Bytes one picture may hold; a larger one is dropped |
+| `ai_runs.pictures.max_count` | `8` | Pictures of one run on one side, input or output; the rest are dropped |
 | `ai_runs.mask.extra_patterns` | `[]` | Your own regular expressions, applied after the built-in ones |
 | `ai_runs.mask.extra_keys` | `[]` | Your own key names, masked like the built-in ones |
 
-Every key is optional. The package merges its config shallowly, so a published `ai_runs` block replaces the package one whole, and the three numbers fall back to the defaults above when the block leaves them out. The masking defaults are not config at all: they live in `SecretMasker` and always apply, so a published block can add to them but never switch them off.
+Every key is optional. The package merges its config shallowly, so a published `ai_runs` block replaces the package one whole, and the numbers fall back to the defaults above when the block leaves them out. The masking defaults are not config at all: they live in `SecretMasker` and always apply, so a published block can add to them but never switch them off.
 
 ---
 
@@ -221,6 +226,52 @@ if ($cached !== null) {
 
 ---
 
+<a name="pictures"></a>
+## Pictures
+
+Hand the recorder the pictures you sent to a model and those it made, and staff see them on the run's page. It is off until you name a disk:
+
+```php
+// config/magic-starter.php
+'ai_runs' => [
+    'pictures' => [
+        'disk' => 'local',
+    ],
+],
+```
+
+Use a private disk. The package serves the files itself and never gives a public or signed URL, but it cannot close a disk that is already open to the web.
+
+```php
+use AnilcanCakir\MagicStarter\Support\AiRuns\AiRunPicture;
+
+$run = $this->runs->start(new AiRunStart(
+    feature: 'meal.scan',
+    pictures: [
+        new AiRunPicture($bytes, 'image/jpeg', label: 'Photo', keepFor: 24),
+    ],
+));
+
+$this->runs->finish($run, new AiRunOutcome(
+    status: AiRunStatus::SUCCEEDED,
+    pictures: [
+        new AiRunPicture($drawn, 'image/png', label: 'Result'),
+    ],
+));
+```
+
+The pictures of `start()` and `hit()` are the input, those of `finish()` the output. `label` is optional, cut to 100 characters and stored as given. `keepFor` is a number of hours after which this picture is deleted although the run stays.
+
+You decide which pictures you hand over: the package neither knows nor asks what is on them. A photo of a person is personal data. Hand it over only when your privacy text covers it, and give it a short `keepFor`.
+
+- Only jpeg, png, webp and gif are kept, judged by the bytes and never by the mime type you give. Anything else is dropped without an error, as is a picture over `max_bytes` or past `max_count`.
+- A feature whose [texts are not kept](#personal-texts) stores no picture either.
+- Each file is stored under `magic-starter/ai-runs/{run}/` with a random name, and the run's `pictures` column keeps its disk, path, type, side, label, size and expiry. A file is read and deleted from the disk it was written to, also after you change or empty the setting.
+- A disk that fails is reported and never fails your call. The files are deleted again when the column cannot be saved, or when a transaction you hold open rolls back.
+- The prune deletes them: see [Pruning](#pruning). `discard()` deletes them with the run. If you delete `ai_runs` rows yourself, delete their files first: the package hears of no such delete.
+
+---
+
 <a name="tokens-and-cost"></a>
 ## Tokens and Cost
 
@@ -301,6 +352,7 @@ The closure gets the run's `feature` as it is stored, cut to 100 characters, and
 
 The instructions are kept, masked for secrets only, because they are your own wording. If you render personal data into them, hand the template to `AiRunStart` and not the rendered text.
 
+- No [picture](#pictures) of such a feature is stored.
 - Without a closure every text is stored, masked for secrets as above.
 - A closure that throws is reported, the texts are not stored and the call goes on.
 - The answer is taken in `start()` and kept in memory until `finish()`. When another process records the attempt or finishes the run, the recorder reads the run's `feature` once and asks again; a run it cannot read stores no text.
@@ -317,9 +369,10 @@ php artisan magic-starter:ai-runs:prune
 php artisan magic-starter:ai-runs:prune --days=7
 ```
 
-The command exists, and is scheduled hourly without overlapping, only while the feature is on, so the application needs the Laravel scheduler running. Hourly, because a daily sweep would leave a dead run `running` for up to a day. It does two things:
+The command exists, and is scheduled hourly without overlapping, only while the feature is on, so the application needs the Laravel scheduler running. Hourly, because a daily sweep would leave a dead run `running` for up to a day. It does three things:
 
 - **Blanks old bodies.** For runs and attempts older than `retention_days` (or `--days`, at least 1), it nulls the body columns and stamps `bodies_pruned_at`. A row is never deleted and its metadata (feature, status, usage, cost, durations, timestamps) is never touched, so spend and failure history outlive the prompts. It writes in chunks of 1000 keys.
+- **Deletes pictures.** Every picture of a run older than `retention_days` (or `--days`), and earlier each one whose `keepFor` ran out; as the command runs hourly, a picture can outlive its `keepFor` by up to an hour. A file the disk refuses to delete stays listed on the run, and the next prune tries it again; the text bodies are blanked on time either way.
 - **Closes abandoned runs.** A run still `running` after `abandon_after_minutes` (at least 1) has lost its caller, for example a worker that was killed between `start()` and `finish()`. It becomes `abandoned`, `finished_at` is stamped, and its provider, model, tokens and cost are folded from the attempts it did record, exactly as `finish()` would have, so its spend still counts. The stale runs are read in chunks of 1000 and each is closed with its own update, which only applies while the run is still `running`.
 
 A table that does not exist is skipped, since the command can run before the migrations did.
@@ -332,6 +385,7 @@ A table that does not exist is skipped, since the command can run before the mig
 With the [admin panel](../basics/admin-panel.md) installed and the feature on, the plugin adds two parts behind the panel's own access gate:
 
 - **`AiRunResource`**, a read-only list and view of every run: started time, feature, status, prompt source, team, provider, model, attempts, tokens, cost and duration, with filters for feature, status, prompt source, team and a started date range. Statuses and sources use translated labels (`admin_ai.statuses.*` and `admin_ai.sources.*`, English and Turkish). A run is a reading of what a call did, so there is no create, edit or delete.
+- **Pictures** on a run's page, above the bodies, input and output apart: a thumbnail of each with its label and size, opening in full size. The section shows only while the run has some. The file is streamed by an authenticated panel route to staff who pass `canAccessPanel()` and whom the resource lets `view` the run; override `canView()` on your own resource to narrow that. There is no public or signed URL.
 - **`AiRunStatsWidget`**, on the dashboard: for the last 7 and 30 days, the run count, the failed share, the cost and the cache hit rate. It does not poll; reload the page for fresh figures. The rate is `cache_read_tokens` over `input_tokens`, taken only over the runs that reported both figures; with no such run, or no run at all for the failed share, it shows a dash. A [prompt preview](ai-prompts.md#testing-an-unsaved-body) serves no user and counts in none of these figures; what previews cost is written under the cost of a window that had any.
 
 The resource is registered under the key `ai_runs`, so `MagicStarterPlugin::make()->withoutResources(['ai_runs'])` drops it like any other.
