@@ -54,6 +54,29 @@ return [
         'create' => 'Turn a switch off',
     ],
 
+    'bulk' => [
+        'turn_on' => [
+            'label' => 'Turn on',
+            'heading' => 'Turn on the selected switches',
+            'description' => 'Turn on for every client: :switches. Any platform or build range and the reason '
+                . 'they have are cleared.',
+            'submit' => 'Turn on',
+            'done' => ':count switch turned on|:count switches turned on',
+            'unchanged' => 'Nothing to change',
+            'unchanged_body' => 'Every selected switch is already on.',
+        ],
+        'turn_off' => [
+            'label' => 'Turn off',
+            'heading' => 'Turn off the selected switches',
+            'description' => 'Turn off for every client: :switches. A platform or build range they have is dropped, '
+                . 'and so is their reason.',
+            'submit' => 'Turn off',
+            'done' => ':count switch turned off|:count switches turned off',
+            'unchanged' => 'Nothing to change',
+            'unchanged_body' => 'Every selected switch is already off for everyone.',
+        ],
+    ],
+
     'history' => [
         'title' => 'History',
         'created_at' => 'When',

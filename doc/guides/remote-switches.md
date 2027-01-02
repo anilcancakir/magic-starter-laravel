@@ -223,7 +223,9 @@ With the [admin panel](../basics/admin-panel.md) installed, the plugin adds `Rem
 
 - "Turn a switch off" lists every registered switch that is on. Choose who it is off for, and write the reason in the locales you support.
 - The list shows each switch staff have changed, with its state. Open one to change its rule or to set it to "On", which clears the rule and the reason.
-- A row whose key you no longer register is **orphaned**. It is listed, never applied, and cannot be changed. Its state applies again if you register the key again.
+- Filter the list by status: on, off for everyone, off for chosen platforms or orphaned. A row counts under one status only, the one its status column shows.
+- Select one or more switches and press "Turn on" or "Turn off". The modal names them; turning off drops a platform or build range and the reason, turning on clears both. Every change goes through the contract with its history row, and a switch already in that state is left alone.
+- A row whose key you no longer register is **orphaned**. It is listed, never applied, and cannot be changed or selected. Its state applies again if you register the key again.
 - A save is refused when someone else changed the switch after the page was opened, so nobody undoes a change they have not seen.
 
 Both pages write through `UpdatesRemoteSwitches`, which you can swap like any other [action contract](../architecture/action-contracts.md). The default refuses an unregistered key, a platform rule without a platform, and platforms or builds on any other state. The contract does not check that the actor is staff, since the panel does, so authorise first if you call it from a route of your own.

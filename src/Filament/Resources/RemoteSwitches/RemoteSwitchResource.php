@@ -4,6 +4,7 @@ namespace AnilcanCakir\MagicStarter\Filament\Resources\RemoteSwitches;
 
 use AnilcanCakir\MagicStarter\Contracts\UpdatesRemoteSwitches;
 use AnilcanCakir\MagicStarter\Enums\ClientPlatform;
+use AnilcanCakir\MagicStarter\Enums\RemoteSwitchState;
 use AnilcanCakir\MagicStarter\Filament\AdminNavigationGroup;
 use AnilcanCakir\MagicStarter\Filament\Resources\MagicStarterResource;
 use AnilcanCakir\MagicStarter\Filament\Resources\RemoteSwitches\Pages\CreateRemoteSwitch;
@@ -17,12 +18,19 @@ use AnilcanCakir\MagicStarter\Support\RemoteSwitches\RemoteSwitchDefinition;
 use AnilcanCakir\MagicStarter\Support\RemoteSwitches\RemoteSwitchRegistry;
 use AnilcanCakir\MagicStarter\Support\RemoteSwitches\RemoteSwitchRule;
 use BackedEnum;
+use Filament\Actions\BulkAction;
+use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 use UnitEnum;
 
 /**
@@ -39,6 +47,11 @@ class RemoteSwitchResource extends MagicStarterResource
      * Shown for a column a row cannot answer.
      */
     public const ABSENT = '-';
+
+    /**
+     * The status filter's value for a key the host no longer registers.
+     */
+    public const ORPHANED = 'orphaned';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedPower;
 
@@ -110,7 +123,107 @@ class RemoteSwitchResource extends MagicStarterResource
                     ->sinceTooltip()
                     ->sortable(),
             ])
+            ->filters([
+                SelectFilter::make('status')
+                    ->label(__('magic-starter::admin_switches.columns.status'))
+                    ->options(static fn (): array => [
+                        ...collect(RemoteSwitchState::cases())->mapWithKeys(
+                            static fn (RemoteSwitchState $state): array => [$state->value => $state->label()],
+                        )->all(),
+                        static::ORPHANED => (string) __('magic-starter::admin_switches.states.orphaned'),
+                    ])
+                    ->query(static fn (Builder $query, array $data): Builder => static::whereStatus(
+                        $query,
+                        $data['value'] ?? null,
+                    )),
+            ])
+            ->toolbarActions([
+                static::bulkAction('turnOn', RemoteSwitchState::ON, 'turn_on'),
+                static::bulkAction('turnOff', RemoteSwitchState::OFF, 'turn_off'),
+            ])
+            ->checkIfRecordIsSelectableUsing(
+                static fn (RemoteSwitch $record): bool => static::definition($record->key) !== null,
+            )
             ->defaultSort('key');
+    }
+
+    /**
+     * Narrow the list to one status, as the status column shows it: a row whose key the host no
+     * longer registers is orphaned only, whatever state it stored.
+     *
+     * @param  Builder<RemoteSwitch>  $query
+     * @return Builder<RemoteSwitch>
+     */
+    protected static function whereStatus(Builder $query, mixed $status): Builder
+    {
+        $registered = array_keys(app(RemoteSwitchRegistry::class)->all());
+
+        if ($status === static::ORPHANED) {
+            return $query->whereNotIn('key', $registered);
+        }
+
+        $state = RemoteSwitchState::tryFrom((string) $status);
+
+        return $state === null ? $query : $query->where('state', $state)->whereIn('key', $registered);
+    }
+
+    /**
+     * A toolbar action that sets every selected, registered switch to one state through the contract.
+     *
+     * @param  string  $lang  The key under `admin_switches.bulk` that holds its texts.
+     */
+    protected static function bulkAction(string $name, RemoteSwitchState $target, string $lang): BulkAction
+    {
+        $text = static fn (string $key, array $replace = []): string => (string) __(
+            "magic-starter::admin_switches.bulk.{$lang}.{$key}",
+            $replace,
+        );
+
+        return BulkAction::make($name)
+            ->label($text('label'))
+            ->icon($target === RemoteSwitchState::ON ? Heroicon::OutlinedPlay : Heroicon::OutlinedPower)
+            ->color($target->color())
+            ->requiresConfirmation()
+            ->modalHeading($text('heading'))
+            ->modalDescription(static fn (Collection $records): string => $text('description', [
+                'switches' => $records
+                    ->map(static fn (RemoteSwitch $record): string => static::definition($record->key) === null
+                        ? $record->key
+                        : static::definition($record->key)->label)
+                    ->implode(', '),
+            ]))
+            ->modalSubmitActionLabel($text('submit'))
+            ->action(static function (Collection $records) use ($target, $text, $lang): void {
+                $actor = Filament::auth()->user() ?? throw new AuthenticationException;
+
+                // 1. An orphaned row is never applied, and one already in the target state would only
+                //    lose its reason to the contract's replace-everything save.
+                $changing = $records->filter(
+                    static fn (RemoteSwitch $record): bool => static::definition($record->key) !== null
+                        && $record->state !== $target,
+                );
+
+                // 2. Every change goes through the contract, so each writes its own history row.
+                $changing->each(static fn (RemoteSwitch $record): Model => static::updateRecordUsing(
+                    $record,
+                    ['state' => $target],
+                    $actor,
+                ));
+
+                // 3. Say how many changed, or that nothing had to.
+                $notification = $changing->isEmpty()
+                    ? Notification::make()->warning()->title($text('unchanged'))->body($text('unchanged_body'))
+                    : Notification::make()->success()->title(
+                        trans_choice(
+                            "magic-starter::admin_switches.bulk.{$lang}.done",
+                            $changing->count(),
+                            ['count' => $changing->count()],
+                        ),
+                    );
+
+                $notification->send();
+            })
+            ->deselectRecordsAfterCompletion();
     }
 
     public static function getRelations(): array

@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Filter the remote switches and turn several on or off at once.** The list has a status filter (on, off for everyone, off for chosen platforms, orphaned) that agrees with the status column, so an orphaned row is found under "Orphaned" only. Select one or more switches, press "Turn on" or "Turn off" and confirm in a modal that names them. Each change goes through `UpdatesRemoteSwitches` with its history row; a switch already in that state and an orphaned one are left alone. (`src/Filament/Resources/RemoteSwitches/RemoteSwitchResource.php`, `lang/*/admin_switches.php`, `doc/guides/remote-switches.md`)
+
 ## [1.20.0] - 2027-01-02
 
 ### Upgrading
