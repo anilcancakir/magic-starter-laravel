@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [1.20.0] - 2027-01-02
+
 ### Upgrading
 
 - **Pictures of AI runs are off until you turn them on.** To use them, copy `vendor/anilcancakir/magic-starter-laravel/database/migrations/add_pictures_to_ai_runs_table.php` into `database/migrations/` under a timestamp later than your latest migration, run `php artisan migrate`, and set `magic-starter.ai_runs.pictures.disk` to a private disk. A published config needs the key added to its `ai_runs` block. Until both are done runs are recorded as before.
