@@ -10,10 +10,15 @@ use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Models\AiRunAttempt;
 use AnilcanCakir\MagicStarter\Tests\TestCase;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Foundation\Application;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use Mockery;
 use Orchestra\Testbench\Attributes\DefineEnvironment;
+use RuntimeException;
 
 /**
  * `magic-starter:ai-runs:prune` blanks the bodies of runs and attempts past the
@@ -310,6 +315,80 @@ final class PruneAiRunsCommandTest extends TestCase
             ->assertSuccessful();
     }
 
+    public function test_it_deletes_the_pictures_of_a_due_run_whether_or_not_its_bodies_were_blanked(): void
+    {
+        $this->migratePictures();
+        $due = $this->seedRun(daysOld: 31, attributes: ['bodies_pruned_at' => now()]);
+        $this->seedPicture($due, 'due');
+        $recent = $this->seedRun(daysOld: 1);
+        $this->seedPicture($recent, 'recent');
+
+        $this->artisan(PruneAiRunsCommand::NAME)
+            ->expectsOutputToContain('Deleted 1 AI run picture.')
+            ->assertSuccessful();
+
+        Storage::disk('ai-pictures')->assertMissing('due');
+        Storage::disk('ai-pictures')->assertExists('recent');
+        $this->assertNull(AiRun::query()->findOrFail($due->getKey())->pictures);
+        $this->assertCount(1, AiRun::query()->findOrFail($recent->getKey())->storedPictures());
+    }
+
+    public function test_a_picture_goes_once_its_own_expiry_passed_and_the_run_keeps_the_others(): void
+    {
+        $this->migratePictures();
+        $run = $this->seedRun(daysOld: 1);
+        $this->seedPicture($run, 'expired', now()->subMinute()->toIso8601String());
+        $this->seedPicture($run, 'later', now()->addHour()->toIso8601String());
+        $this->seedPicture($run, 'with-bodies');
+        $updated = AiRun::query()->findOrFail($run->getKey())->updated_at;
+
+        $this->travel(1)->seconds();
+        $this->artisan(PruneAiRunsCommand::NAME)->assertSuccessful();
+
+        $fresh = AiRun::query()->findOrFail($run->getKey());
+        $this->assertSame(['later', 'with-bodies'], array_column($fresh->storedPictures(), 'path'));
+        $this->assertEquals($updated, $fresh->updated_at);
+        $this->assertSame('user input', $fresh->input);
+        Storage::disk('ai-pictures')->assertMissing('expired');
+    }
+
+    public function test_an_entry_whose_file_cannot_be_deleted_stays_for_the_next_prune(): void
+    {
+        $this->migratePictures();
+        $run = $this->seedRun(daysOld: 31);
+        $this->seedPicture($run, 'stuck');
+        $this->seedPicture($run, 'free');
+        Exceptions::fake();
+        $disk = Mockery::mock(Filesystem::class);
+        $disk->shouldReceive('delete')->with('stuck')->andReturnFalse();
+        $disk->shouldReceive('delete')->with('free')->andReturnTrue();
+        Storage::set('ai-pictures', $disk);
+
+        $this->artisan(PruneAiRunsCommand::NAME)->assertSuccessful();
+
+        $fresh = AiRun::query()->findOrFail($run->getKey());
+        $this->assertSame(['stuck'], array_column($fresh->storedPictures(), 'path'));
+        $this->assertNull($fresh->input, 'The text bodies are blanked on time regardless.');
+        Exceptions::assertReported(RuntimeException::class);
+    }
+
+    public function test_a_row_that_goes_while_its_pictures_are_deleted_does_not_stop_the_prune(): void
+    {
+        $this->migratePictures();
+        $this->seedPicture($this->seedRun(daysOld: 31), 'gone');
+        $disk = Mockery::mock(Filesystem::class);
+        $disk->shouldReceive('delete')->once()->andReturnUsing(static function (): bool {
+            AiRun::query()->delete();
+
+            return true;
+        });
+        Storage::set('ai-pictures', $disk);
+
+        $this->artisan(PruneAiRunsCommand::NAME)
+            ->expectsOutputToContain('Deleted 1 AI run picture.')
+            ->assertSuccessful();
+    }
+
     public function test_it_is_scheduled_hourly_without_overlapping_while_the_feature_is_on(): void
     {
         Artisan::call('schedule:list');
@@ -331,6 +410,35 @@ final class PruneAiRunsCommandTest extends TestCase
 
         $this->assertStringNotContainsString(PruneAiRunsCommand::NAME, Artisan::output());
         $this->assertArrayNotHasKey(PruneAiRunsCommand::NAME, Artisan::all());
+    }
+
+    private function migratePictures(): void
+    {
+        (require __DIR__ . '/../../database/migrations/add_pictures_to_ai_runs_table.php')->up();
+        Storage::fake('ai-pictures');
+    }
+
+    /**
+     * A file on the disk and its entry on the run, named by `$path`.
+     */
+    private function seedPicture(AiRun $run, string $path, ?string $expiresAt = null): void
+    {
+        Storage::disk('ai-pictures')->put($path, 'bytes');
+
+        $run->pictures = [
+            ...$run->storedPictures(),
+            [
+                'id' => $path,
+                'side' => 'input',
+                'disk' => 'ai-pictures',
+                'path' => $path,
+                'mime' => 'image/png',
+                'label' => null,
+                'size' => 5,
+                'expires_at' => $expiresAt,
+            ],
+        ];
+        $run->save();
     }
 
     /**

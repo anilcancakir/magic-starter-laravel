@@ -5,6 +5,7 @@ namespace AnilcanCakir\MagicStarter\Filament\Resources\AiRuns\Schemas;
 use AnilcanCakir\MagicStarter\Enums\AiCostSource;
 use AnilcanCakir\MagicStarter\Enums\AiPromptSource;
 use AnilcanCakir\MagicStarter\Enums\AiRunStatus;
+use AnilcanCakir\MagicStarter\Filament\Infolists\AiRunPicturesEntry;
 use AnilcanCakir\MagicStarter\Filament\Infolists\CodeBlockEntry;
 use AnilcanCakir\MagicStarter\Filament\MagicStarterPlugin;
 use AnilcanCakir\MagicStarter\Filament\Resources\AiRuns\AiRunResource;
@@ -13,6 +14,7 @@ use AnilcanCakir\MagicStarter\MagicStarter;
 use AnilcanCakir\MagicStarter\Models\AiRun;
 use AnilcanCakir\MagicStarter\Models\AiRunAttempt;
 use AnilcanCakir\MagicStarter\Support\AiTasks\AiTaskRegistry;
+use Filament\Facades\Filament;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
@@ -24,7 +26,7 @@ use Filament\Support\Enums\FontFamily;
 use Filament\Support\Facades\FilamentTimezone;
 
 /**
- * The run page: its metadata, the bodies that went in and came out, and one row
+ * The run page: its metadata, its pictures, the bodies that went in and came out, and one row
  * per provider call.
  *
  * Every body is null once the prune has blanked it, so each entry shows only
@@ -77,6 +79,7 @@ final class AiRunInfolist
     {
         return $schema->components([
             self::metadata(),
+            self::pictures(),
             self::bodies(),
             self::attempts(),
             self::toolCalls(),
@@ -310,6 +313,51 @@ final class AiRunInfolist
                     ->extraAttributes(AiRunResource::WRAP_ANYWHERE)
                     ->placeholder(AiRunResource::ABSENT),
             ]);
+    }
+
+    /**
+     * The stored pictures above the bodies, only while the run holds some: a run without any, and an application
+     * without the `pictures` column, show the page as before.
+     */
+    private static function pictures(): Section
+    {
+        return Section::make(__('magic-starter::admin_ai.view.pictures'))
+            ->columnSpanFull()
+            ->collapsible()
+            // The route that serves them is mounted with the plugin's own run log.
+            ->visible(static fn (AiRun $record): bool => $record->storedPictures() !== []
+                && MagicStarterPlugin::get()->resourceFor('ai_runs') !== null)
+            ->schema([
+                AiRunPicturesEntry::make('pictures')
+                    ->hiddenLabel()
+                    ->state(static fn (AiRun $record): array => self::picturesBySide($record)),
+            ]);
+    }
+
+    /**
+     * What the view shows of each picture, input first, without a side that has none.
+     *
+     * @return array<string, list<array{url: string, label: string|null, size: string}>>
+     */
+    private static function picturesBySide(AiRun $run): array
+    {
+        $sides = [
+            'input' => [],
+            'output' => [],
+        ];
+
+        foreach ($run->storedPictures() as $picture) {
+            $sides[$picture['side']][] = [
+                'url' => (string) Filament::getCurrentOrDefaultPanel()?->route('magic-starter.ai-run-picture', [
+                    'run' => $run->getKey(),
+                    'picture' => $picture['id'],
+                ]),
+                'label' => $picture['label'],
+                'size' => self::size($picture['size']),
+            ];
+        }
+
+        return array_filter($sides);
     }
 
     private static function bodies(): Section

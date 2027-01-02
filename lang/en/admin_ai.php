@@ -69,6 +69,7 @@ return [
         'output' => 'Output',
         'structured' => 'Structured output',
         'error_message' => 'Error',
+        'pictures' => 'Pictures',
         'attempts' => 'Attempts',
     ],
 
