@@ -327,6 +327,43 @@ class RemoteSwitchResourceTest extends FilamentTestCase
         $this->assertSame(1, RemoteSwitchChange::query()->count());
     }
 
+    public function test_a_switch_changed_after_the_confirmation_opened_is_refused_by_name_and_nothing_is_changed(): void
+    {
+        $comments = $this->store('comments', RemoteSwitchState::OFF);
+        $photos = $this->store('photo_upload', RemoteSwitchState::OFF_FOR_PLATFORMS, ['platforms' => ['ios']]);
+
+        $open = Livewire::actingAs($this->staff())->test(ListRemoteSwitches::class)
+            ->mountTableBulkAction('turnOn', [$comments, $photos]);
+
+        RemoteSwitch::query()->where('key', 'photo_upload')->sole()->update([
+            'state' => RemoteSwitchState::OFF,
+            'platforms' => null,
+            'reason' => ['en' => 'Incident.'],
+        ]);
+
+        $open->callMountedTableBulkAction()->assertNotified(FilamentNotification::make()->danger()->title(
+            (string) __('magic-starter::admin_switches.bulk.refused', [
+                'switch' => 'Photo upload',
+                'reason' => (string) __('magic-starter::admin_switches.refusals.changed_since_loaded'),
+            ]),
+        ));
+
+        $this->assertSame(['en' => 'Incident.'], $photos->refresh()->reason);
+        $this->assertSame(RemoteSwitchState::OFF, $comments->refresh()->state);
+        $this->assertSame(0, RemoteSwitchChange::query()->count());
+    }
+
+    public function test_the_confirmation_leaves_out_a_switch_that_keeps_its_state(): void
+    {
+        $photos = $this->store('photo_upload', RemoteSwitchState::ON);
+        $comments = $this->store('comments', RemoteSwitchState::OFF);
+
+        Livewire::actingAs($this->staff())->test(ListRemoteSwitches::class)
+            ->mountTableBulkAction('turnOff', [$photos, $comments])
+            ->assertMountedActionModalSee('Photo upload')
+            ->assertMountedActionModalDontSee('Comments');
+    }
+
     public function test_the_confirmation_names_the_selected_switches(): void
     {
         $photos = $this->store('photo_upload', RemoteSwitchState::ON);

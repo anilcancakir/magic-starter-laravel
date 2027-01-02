@@ -75,6 +75,7 @@ return [
             'unchanged' => 'Değişecek bir şey yok',
             'unchanged_body' => 'Seçtiğin anahtarların hepsi zaten herkes için kapalı.',
         ],
+        'refused' => ':switch: :reason Seçilen anahtarların hiçbiri değiştirilmedi.',
     ],
 
     'history' => [

@@ -75,6 +75,7 @@ return [
             'unchanged' => 'Nothing to change',
             'unchanged_body' => 'Every selected switch is already off for everyone.',
         ],
+        'refused' => ':switch: :reason None of the selected switches was changed.',
     ],
 
     'history' => [
