@@ -159,7 +159,7 @@ class RemoteSwitchResource extends MagicStarterResource
      */
     protected static function whereStatus(Builder $query, mixed $status): Builder
     {
-        $registered = array_keys(app(RemoteSwitchRegistry::class)->all());
+        $registered = array_map(strval(...), array_keys(app(RemoteSwitchRegistry::class)->all()));
 
         if ($status === static::ORPHANED) {
             return $query->whereNotIn('key', $registered);
@@ -205,22 +205,31 @@ class RemoteSwitchResource extends MagicStarterResource
                 Hidden::make('loaded_rule_hashes'),
             ])
             ->fillForm(static fn (Collection $records): array => [
-                'loaded_rule_hashes' => $records->mapWithKeys(
+                'loaded_rule_hashes' => static::changing($records, $target)->mapWithKeys(
                     static fn (RemoteSwitch $record): array => [$record->key => $record->rule()->hash()],
                 )->all(),
             ])
             ->databaseTransaction()
-            ->action(static function (Collection $records, array $data) use ($target, $text, $lang): void {
+            ->action(static function (array $data) use ($target, $text, $lang): void {
                 $actor = Filament::auth()->user() ?? throw new AuthenticationException;
-                $changing = static::changing($records, $target);
 
-                // 1. Every change goes through the contract, so each writes its own history row and is
+                // 1. The switches the confirmation named. The selection is filtered again on submit, so
+                //    one that left the filtered status meanwhile would be missing from it without a word.
+                $hashes = $data['loaded_rule_hashes'] ?? [];
+                $changing = static::changing(
+                    RemoteSwitch::query()->whereIn('key', array_map(strval(...), array_keys($hashes)))
+                        ->orderBy('key')
+                        ->get(),
+                    $target,
+                );
+
+                // 2. Every change goes through the contract, so each writes its own history row and is
                 //    refused when the rule is no longer the one the confirmation opened on.
                 $changing->each(static fn (RemoteSwitch $record): Model => static::saveThroughContract(
                     [
                         'key' => $record->key,
                         'state' => $target,
-                        'loaded_rule_hash' => $data['loaded_rule_hashes'][$record->key] ?? null,
+                        'loaded_rule_hash' => $hashes[$record->key],
                     ],
                     $actor,
                     $record,
@@ -230,7 +239,7 @@ class RemoteSwitchResource extends MagicStarterResource
                     ]),
                 ));
 
-                // 2. Say how many changed, or that nothing had to.
+                // 3. Say how many changed, or that nothing had to.
                 $notification = $changing->isEmpty()
                     ? Notification::make()->warning()->title($text('unchanged'))->body($text('unchanged_body'))
                     : Notification::make()->success()->title(
