@@ -231,10 +231,14 @@ class AiRunPictureTest extends TestCase
     {
         $run = $this->recorder()->start(new AiRunStart(feature: 'meal.scan'));
         AiRun::query()->whereKey($run)->delete();
+        $disk = Mockery::spy(Filesystem::class);
+        Storage::set(self::DISK, $disk);
 
         $this->recorder()->finish($run, new AiRunOutcome(AiRunStatus::SUCCEEDED, pictures: [$this->picture()]));
 
-        $this->assertSame([], Storage::disk(self::DISK)->allFiles());
+        // An empty disk would not tell a file that was never written from one written and deleted again.
+        $disk->shouldNotHaveReceived('put');
+        $disk->shouldNotHaveReceived('delete');
     }
 
     public function test_a_file_is_deleted_when_the_row_goes_while_it_is_written(): void
